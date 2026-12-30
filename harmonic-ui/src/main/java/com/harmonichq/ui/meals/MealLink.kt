@@ -4,6 +4,7 @@ import com.harmonichq.meals.Candy
 import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.Diary
 import com.harmonichq.meals.DiaryFood
+import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Meal
@@ -15,6 +16,7 @@ import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipes
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * His SparkyFitness server as Harmonic's screens see it: whether it is set up, and what it does with a meal.
@@ -82,12 +84,15 @@ interface MealLink {
 
     /**
      * Puts [food] in the place of the diary's entry with its id (#431), or throws a [MealException], after which it may have been done all the same. So may
-     * what [move] and [delete] do. Each can be asked again, and ends the same.
+     * what [move], [time] and [delete] do. Each can be asked again, and ends the same.
      */
     suspend fun correct(food: DiaryFood)
 
-    /** Moves [row] of [day] to [mealtime], a saved meal with its foods. */
-    suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime)
+    /** Moves [row] of [meal] on [day] to [mealtime], or its own when that is null, on the day [to]: a saved meal with its foods. */
+    suspend fun move(row: DiaryRow, meal: DiaryMeal, day: LocalDate, mealtime: Mealtime?, to: LocalDate)
+
+    /** [row] was eaten at [time]. */
+    suspend fun time(row: DiaryRow, time: LocalTime)
 
     /** Deletes [row], a saved meal with its foods. */
     suspend fun delete(row: DiaryRow)
@@ -121,7 +126,8 @@ interface MealLink {
         override suspend fun search(words: String): List<Found> = throw MealException(MealFailure.CantReach)
         override suspend fun day(day: LocalDate): DayFood = throw MealException(MealFailure.CantReach)
         override suspend fun correct(food: DiaryFood) = throw MealException(MealFailure.CantReach)
-        override suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) = throw MealException(MealFailure.CantReach)
+        override suspend fun time(row: DiaryRow, time: LocalTime) = throw MealException(MealFailure.CantReach)
+        override suspend fun move(row: DiaryRow, meal: DiaryMeal, day: LocalDate, mealtime: Mealtime?, to: LocalDate) = throw MealException(MealFailure.CantReach)
         override suspend fun delete(row: DiaryRow) = throw MealException(MealFailure.CantReach)
         override suspend fun delete(food: DiaryFood, of: DiaryRow) = throw MealException(MealFailure.CantReach)
         override val written = 0

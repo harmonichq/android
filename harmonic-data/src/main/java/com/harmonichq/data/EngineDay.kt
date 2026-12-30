@@ -127,6 +127,15 @@ class EngineDay internal constructor(
         if (dayAt[date] != writes || missingBeside(date).isNotEmpty()) asks.ask()
     }
 
+    override suspend fun current(date: LocalDate): DayAnswer? = try {
+        engine.day(date)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.e(e, "Harmonic engine: the day could not be read")
+        null
+    }
+
     override fun month(month: YearMonth) {
         this.month = month
         if (monthAt[month] != writes) scope.launch {

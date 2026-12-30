@@ -25,6 +25,9 @@ interface DayLink {
     /** Day [date] is on screen: answer it, if not already answered or if its answer is out of date. */
     fun open(date: LocalDate)
 
+    /** Day [date] as it is now, for another tab, whatever [state] holds of it. Null when it could not be read. */
+    suspend fun current(date: LocalDate): DayAnswer?
+
     /** The date picker reaches [month]: answer its navigator. */
     fun month(month: YearMonth)
 
@@ -45,6 +48,7 @@ interface DayLink {
     object None : DayLink {
         override val state = DayState(today = LocalDate.of(2026, 1, 1))
         override fun open(date: LocalDate) {}
+        override suspend fun current(date: LocalDate): DayAnswer? = null
         override fun month(month: YearMonth) {}
         override suspend fun answer(prompt: Prompt, answer: PromptAnswer) = false
         override suspend fun changeCarbs(entry: CarbEntry, grams: Int) = false

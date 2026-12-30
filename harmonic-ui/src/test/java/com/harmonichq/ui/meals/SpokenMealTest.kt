@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -37,6 +38,7 @@ import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Said
 import com.harmonichq.ui.day.DAY_BODY
+import com.harmonichq.ui.day.DayText
 import com.harmonichq.ui.food.FakeFood
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NowLink
@@ -45,8 +47,6 @@ import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
-import java.time.Instant
-import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -61,6 +61,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.LocalTime
 
 /** A meal he speaks into the watch (#430), beside the same Meal on the phone, against a fake SparkyFitness and a fake pump. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -751,7 +753,12 @@ class SpokenMealTest {
         for ((n, change) in listOf<() -> Unit>(
             { tap("White Rice"); figure("Carbs", "20"); tap("Save") }, { tap("White Rice"); figure("Amount", "2"); tap("Save") }, { tap("White Rice"); tap("Delete") }, { tap("Delete") },
             // It says that it failed, and may have been done all the same.
-            { meals.refused += MealFailure.CantReach; tap("Delete"); close() },
+            { tap("White Rice"); figure("Carbs", "20"); meals.refused += MealFailure.CantReach; tap("Save"); close() },
+            // Undo does not bring the offer back.
+            { tap("Delete"); tap("Undo") },
+            { pick("Amount", "All", "1/2"); tap("Save") },
+            // Eaten another day, it is none to dose for now.
+            { rule.onNode(hasText("Day") and hasText("Today") and hasClickAction()).performClick(); rule.onNodeWithContentDescription(DayText.date(today.minusDays(1)), substring = true).performClick(); stand(); tap("Save") },
         ).withIndex()) {
             // Later than the change to the one before, which has the same name.
             clockMs += 60_000
@@ -833,11 +840,17 @@ class SpokenMealTest {
         rule.onNode(hasContentDescription("Lunch", substring = true) and hasClickAction()).performClick()
         tap(name)
         tap("Delete")
-        assertEquals(listOf<Any>("delete $name"), meals.changes)
+        rule.onNodeWithText("$name deleted").assertExists()
         assertTrue(take())
     }
 
-    private fun bowl() = FakeFood.day(416, 2000, null, FakeFood.meal("Lunch", DiaryRow("d1", meals.saved.last().first.name, listOf(FakeFood.food("White Rice", "1 cup", 206, 4, 45, 0)), saved = true)))
+    private fun pick(name: String, from: String, to: String) {
+        rule.onNode(hasText(name) and hasText(from) and hasClickAction()).performClick()
+        rule.onNodeWithText(to).performClick()
+        stand()
+    }
+
+    private fun bowl() = FakeFood.day(416, 2000, null, FakeFood.meal("Lunch", DiaryRow("d${meals.saved.size}", meals.saved.last().first.name, listOf(FakeFood.food("White Rice", "1 cup", 206, 4, 45, 0).copy(id = "f${meals.saved.size}")), saved = true)))
     private fun figure(name: String, text: String) { rule.onNode(hasSetTextAction() and hasText(name)).performTextReplacement(text) }
 
     /** A meal saved from the watch as [id], opened on Food after [first] to [change] it. */

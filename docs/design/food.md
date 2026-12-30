@@ -1,5 +1,5 @@
 # Food (#431) — design lock
-Status: locked 2026-12-30 by Connor. Built, all of it
+Status: locked 2026-12-30 by Connor, and built. Revised for the food QA pass (#443), and that locked 2026-12-30 too: each line that says (QA)
 Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
 Stack: Jetpack Compose with the app's own components
 Frames: 360x780
@@ -42,11 +42,15 @@ All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no
   - Meal, which opens the shipped Meal.
 - **Over the goal:** "253 calories over" in amber. (`fd8`) (design)
 - **An earlier day,** reached as on Glucose, leads with "1,016 calorie deficit", or "calories over the burn" in amber when he ate more than it. Opened, it says "burned". It has no Meal button. Over the goal but under the burn, the number stays white and the bar's excess is amber. With nothing logged it says "0 calories eaten", with no hatching: an empty diary is not a fast. (`fd7`) (design)
-- **A food,** opened by a tap on it, owns correcting its amount, figures and meal, and deleting it. (`fd4`)
-- **A saved meal** is one row. Its panel owns its foods, its mealtime and deleting it whole. A food in it opens with Back to it and has no mealtime of its own. After a change that did not go through, Back goes to the day, read again, since the meal may be another by now. (`fd5`, `fd12`) (design)
+- **A food,** opened by a tap on it, owns correcting its amount, meal, day, time and figures, and deleting it. (`fd4`)
+- **A saved meal** is one row. Its panel owns its foods, how much of it he had, its mealtime, day and time, and deleting it whole. A food in it opens with Back to it and has no mealtime, day or time of its own. After a change that did not go through, Back goes to the day, read again, since the meal may be another by now. (`fd5`, `fd12`) (design)
 - **Correcting:** Amount is a number, with its unit beside it. Another amount scales the figures; one he types stays. Save lights once something differs and no box is empty. The whole row takes the tap. The order is Meal's own: Calories, Carbs, Protein, Fat. (design)
-- **A saved meal's mealtime** changes as soon as he picks it. Done only closes. (design)
-- **Delete** asks nothing first. While SparkyFitness is asked, the panel takes no second tap. If it does not go through, the panel stays as he left it and says why in amber, in Meal's words. That is so too while the day shows "Can't reach SparkyFitness". (design)
+- **How much of a saved meal:** All, 1/2, 3/4, 1 1/2 or Other, which he types. The foods and the calories in the panel are of that share at once, and a food does not open while a share, meal, day or time is picked for the whole. (`fd24`) (QA)
+- **A saved meal's changes** wait for Save, as a food's do. Until something differs the button is Done, which only closes. This replaces a mealtime that changed as soon as he picked it: with a share to pick beside it, a tap there would have closed the panel and lost the share. (`fd5`) (QA)
+- **Day** opens Food's calendar, up to today. **Time** opens the phone's own picker, as on Glucose. With no time in SparkyFitness it is a dash. The day's calories go with the food to the other day. (QA)
+- **Harmonic's own carbs:** while what is on the panel comes to other carbs than the one entry Harmonic has for the meal, a gray line under the title says "Harmonic still has 45 g". There is a line only when Harmonic has a single entry of exactly the meal's carbs, from its time to 2 hours after. (`fd24`) (QA)
+- **Undo:** Delete closes the panel and takes the row away, and the bar Home has for a pre-bolus stands above Meal for 10 seconds: "Apple deleted", Undo. SparkyFitness is asked after them, also when he has left Food, and the calories stay its own until it has done it. If that fails, the row is back and the bar says why. If Android ends the app before then, nothing was deleted. (`fd25`) (QA)
+- **Delete** asks nothing first. While SparkyFitness is asked, the panel takes no second tap. A food he changed does not open again until the day has been read since. If a change does not go through, the panel stays as he left it and says why in amber, in Meal's words. That is so too while the day shows "Can't reach SparkyFitness". (design)
 - **Food is read** when he opens it, comes back to the app, picks a day, and after a save, a correction or a candy written. (design)
 - **Meal** also says what is left of the day at its top, "724 calories left", or "253 calories over" in amber. The line is not there while that is not known. (`fd6`) (design)
 - **SparkyFitness not reached:** the last figures it gave stay, with the number, the row under the bar and the dials' figures in gray and the bars in color, with "Can't reach SparkyFitness", the time they are from and Try again, all in the part that stays on screen. A day never read says it alone. Meal stays. (`fd14`, `fd15`) (design)

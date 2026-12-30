@@ -462,9 +462,10 @@ internal fun Choice(text: String, on: Boolean, kind: ButtonKind, modifier: Modif
 
 /** An amount he types, and at its end how it was [read]. The phone's number keys with a space, for 1 1/2. */
 @Composable
-private fun Other(typed: String, onType: (String) -> Unit, read: String?, kind: ButtonKind) {
+internal fun Other(typed: String, onType: (String) -> Unit, read: String?, kind: ButtonKind) {
     val focus = remember { FocusRequester() }
     var field by remember { mutableStateOf(TextFieldValue(typed, TextRange(typed.length))) }
+    if (field.text != typed) field = TextFieldValue(typed, TextRange(typed.length))
     LaunchedEffect(Unit) { focus.requestFocus() }
     BasicTextField(
         value = field,

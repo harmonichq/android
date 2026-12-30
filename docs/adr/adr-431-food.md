@@ -15,6 +15,8 @@ Connor wants to see what he can still eat today. SparkyFitness already has his f
 5. **A corrected food keeps the name and figures of its entry.** SparkyFitness would take the food's present ones for an amount alone. The app sends the entry's own with it.
 6. **A change that failed can be sent again.** Its answer may have been lost after SparkyFitness made it. Correcting and moving again end the same, and a food already gone counts as deleted.
 7. **Food is there only while SparkyFitness is connected.** Connor: "this is pretty niche."
+8. **Undo comes before SparkyFitness is asked** (#443). It cannot bring back an entry it deleted with the same id and figures, so the app waits out Undo first. If Android ends the app in those 10 seconds, nothing was deleted.
+9. **"Harmonic still has 45 g" is said only when there is no doubt** (#443). Nothing ties a meal in the diary to a dose or carbs in Harmonic. So the line needs exactly one entry of the meal's carbs, from its time to 2 hours after. Late in the evening those hours run into the next day, and then nothing is said.
 
 ## Consequences
 

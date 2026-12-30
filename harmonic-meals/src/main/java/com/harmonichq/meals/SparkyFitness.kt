@@ -83,12 +83,14 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val balance = summary.child("calorieBalance")!!
         val goals = summary.child("adjustedGoals") ?: summary.child("goals") ?: JsonObject()
         val entries = summary.getAsJsonArray("foodEntries").map { it.asJsonObject }
-        val names = if (entries.any { it.text("food_entry_meal_id") != null }) meals(day).associate { it.text("id") to it.text("name") } else emptyMap()
+        val saves = if (entries.any { it.text("food_entry_meal_id") != null }) meals(day).associateBy { it.text("id") } else emptyMap()
         // The entries come in the order of his mealtimes.
         val meals = entries.groupBy { it.text("meal_type").orEmpty() }.map { (type, eaten) ->
             DiaryMeal(type, eaten.groupBy { it.text("food_entry_meal_id") ?: it.text("id")!! }.map { (id, foods) ->
                 val saved = foods.first().text("food_entry_meal_id") != null
-                DiaryRow(id, if (saved) names[id]?.ifBlank { null } ?: "Meal" else foods.first().text("food_name").orEmpty(), foods.map(::diaryFood), saved)
+                // A saved meal's time is its own: another one leaves its foods' as they were.
+                if (saved) DiaryRow(id, saves[id]?.text("name")?.ifBlank { null } ?: "Meal", foods.map(::diaryFood), saved = true, saves[id]?.time())
+                else DiaryRow(id, foods.first().text("food_name").orEmpty(), foods.map(::diaryFood), saved = false, foods.first().time())
             })
         }
         DayFood(
@@ -122,19 +124,28 @@ class SparkyFitness(private val address: String, private val key: String, privat
         parsed { call("PUT", "/api/food-entries/${food.id}", body, timeoutMs).asJsonObject }
     }
 
-    /** Moves [row] of [day] to his [mealtime], a saved meal with its foods. Nothing else of it changes, and sent again it is the same. */
-    fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) {
-        val to = category(mealtime) ?: throw MealException(if (mealtime == Mealtime.BloodSugar) MealFailure.NoLows else MealFailure.Failed)
+    /**
+     * Moves [row] of [meal] on [day] to his [mealtime], or its own when that is null, on the day [to]: a saved meal with its foods. Nothing else of it
+     * changes, and sent again it is the same.
+     */
+    fun move(row: DiaryRow, meal: DiaryMeal, day: LocalDate, mealtime: Mealtime?, to: LocalDate) {
+        val type = category { mealtime?.has(it) ?: (it == meal.type) } ?: throw MealException(if (mealtime == Mealtime.BloodSugar) MealFailure.NoLows else MealFailure.Failed)
         fun ids(sent: Boolean) = JsonArray().apply { if (sent) add(row.id) }
         val body = JsonObject().apply {
             addProperty("sourceDate", "$day")
-            addProperty("targetDate", "$day")
-            addProperty("targetMealTypeId", to.first)
+            addProperty("targetDate", "$to")
+            addProperty("targetMealTypeId", type.first)
             add("foodEntryIds", ids(!row.saved))
             add("loggedMealIds", ids(row.saved))
         }
         // It has no words for done: anything else is another server's answer.
         parsed { require(call("POST", "/api/food-entries/move", body, timeoutMs).isJsonNull) }
+    }
+
+    /** [row] was eaten at [time]. Nothing else of it is sent, so nothing else changes: a saved meal's foods sent with it would be made again. */
+    fun time(row: DiaryRow, time: LocalTime) {
+        val body = JsonObject().apply { addProperty("entry_time", CLOCK.format(time)) }
+        parsed { call("PUT", if (row.saved) "/api/food-entry-meals/${row.id}" else "/api/food-entries/${row.id}", body, timeoutMs).asJsonObject }
     }
 
     /** Deletes [row], a saved meal with its foods. One that is gone already counts as deleted. */
@@ -170,10 +181,10 @@ class SparkyFitness(private val address: String, private val key: String, privat
         call("GET", "/api/foods?broadMatch=true&name=${URLEncoder.encode(words.trim(), "UTF-8")}", null, timeoutMs).asJsonObject.getAsJsonArray("searchResults").map { it.asJsonObject }
 
     /** The meal category he keeps for lows, its id and its name, or null when he has none. */
-    fun lows(): Pair<String, String>? = category(Mealtime.BloodSugar)
+    fun lows(): Pair<String, String>? = category(Mealtime.BloodSugar::has)
 
-    private fun category(mealtime: Mealtime) = parsed {
-        call("GET", "/api/meal-types", null, timeoutMs).asJsonArray.map { it.asJsonObject }.firstOrNull { mealtime.has(it.text("name").orEmpty()) }?.let { it.text("id")!! to it.text("name")!! }
+    private fun category(named: (String) -> Boolean) = parsed {
+        call("GET", "/api/meal-types", null, timeoutMs).asJsonArray.map { it.asJsonObject }.firstOrNull { named(it.text("name").orEmpty()) }?.let { it.text("id")!! to it.text("name")!! }
     }
 
     /**

@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.meals.Burn
 import com.harmonichq.meals.DiaryFood
+import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Figures
 import com.harmonichq.meals.Candy
@@ -45,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import javax.crypto.KeyGenerator
 
@@ -219,7 +221,7 @@ class SparkyFitnessLinkTest {
         assertEquals(1, waits.count)
         val apple = DiaryRow("e4", "Apple", listOf(DiaryFood("e4", "Apple", 1.0, "medium", Figures(95.0, 0.0, 25.0, 0.0))), saved = false)
         val day = LocalDate.of(2026, 3, 14)
-        for ((said, change) in listOf<Pair<String, suspend () -> Unit>>("{}" to { link.correct(apple.foods.single()) }, "" to { link.move(apple, day, Mealtime.BloodSugar) }, "{}" to { link.delete(apple) })) {
+        for ((said, change) in listOf<Pair<String, suspend () -> Unit>>("{}" to { link.correct(apple.foods.single()) }, "" to { link.move(apple, DiaryMeal("lunch", listOf(apple)), day, Mealtime.BloodSugar, day.minusDays(1)) }, "{}" to { link.time(apple, LocalTime.of(12, 10)) }, "{}" to { link.delete(apple) })) {
             val before = link.written
             status = 502
             assertThrows(MealException::class.java) { runBlocking { change() } }

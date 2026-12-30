@@ -218,8 +218,8 @@ class SparkyFitnessTest {
         assertEquals(Figures(null, 160.0, 210.0, 70.0), day(balance(0, 2000, null), adjusted = """{"calories":2000,"protein":160,"carbs":210,"fat":70}""").goals)
     }
 
-    private fun logged(id: String, name: String, type: String, figures: String, quantity: Double = 1.0, size: String = "1", unit: String = "cup", meal: String? = null) =
-        """{"id":"$id","food_name":"$name","meal_type":"$type","quantity":$quantity,"unit":"$unit","serving_size":$size,"serving_unit":"$unit",$figures,"food_entry_meal_id":${meal?.let { "\"$it\"" }}}"""
+    private fun logged(id: String, name: String, type: String, figures: String, quantity: Double = 1.0, size: String = "1", unit: String = "cup", meal: String? = null, time: String? = null) =
+        """{"id":"$id","food_name":"$name","meal_type":"$type","entry_date":"$DAY","entry_time":${time?.let { "\"$it\"" }},"quantity":$quantity,"unit":"$unit","serving_size":$size,"serving_unit":"$unit",$figures,"food_entry_meal_id":${meal?.let { "\"$it\"" }}}"""
 
     @Test fun `a day's meals are in his order, a saved one under its name, and the one for lows last`() {
         val food = day(
@@ -273,6 +273,8 @@ class SparkyFitnessTest {
     private inner class FakeDiary(vararg logged: String) {
         val entries = logged.map { JsonParser.parseString(it).asJsonObject }.associateBy { it["id"].asString }.toMutableMap()
         val meals = mutableMapOf("m1" to "Turkey sandwich")
+        /** The saved meals' own times. */
+        val times = mutableMapOf("m1" to "12:10:33")
         val calls get() = asked.map { it.first }.filterNot { it.startsWith("GET") }
         /** Does what it is asked, and then this many answers are lost on the way back. */
         var loses = 0
@@ -286,21 +288,30 @@ class SparkyFitnessTest {
             val id = call.substringAfterLast('/')
             return when {
                 call == "GET /api/daily-summary" -> 200 to """{"calorieBalance":${balance(900, 1100, 2500)},"goals":{},"adjustedGoals":null,"foodEntries":${entries.values}}"""
-                call.startsWith("GET /api/food-entry-meals/by-date/") -> 200 to meals.map { (id, name) -> """{"id":"$id","name":"$name"}""" }.toString()
+                call.startsWith("GET /api/food-entry-meals/by-date/") -> 200 to meals.map { (id, name) -> """{"id":"$id","name":"$name","entry_time":${times[id]?.let { "\"$it\"" }}}""" }.toString()
                 call.startsWith("GET /api/food-entry-meals/") -> if (id in meals) 200 to """{"id":"$id","foods":${entries.values.filter { !it["food_entry_meal_id"].isJsonNull && it["food_entry_meal_id"].asString == id }}}""" else 404 to """{"message":"FoodEntryMeal not found"}"""
                 call == "GET /api/meal-types" -> 200 to types.map { (id, name) -> """{"id":"$id","name":"$name"}""" }.toString()
                 call.startsWith("PUT /api/food-entries/") -> entries[id]?.let { entry ->
+                    if (sent().keySet() == setOf("entry_time")) return entry.add("entry_time", sent()["entry_time"]).let { 200 to "$entry" }
                     // The food as it is now, renamed and with other figures, and over it what is sent.
                     val food = JsonParser.parseString("""{"food_name":"Renamed","brand_name":"New","serving_size":7,"serving_unit":"spoon","calories":999,"protein":99,"carbs":99,"fat":99}""").asJsonObject
                     (food.entrySet() + sent().entrySet()).forEach { (name, value) -> entry.add(name, value) }
                     200 to "$entry"
                 } ?: NOT_FOUND
+                call.startsWith("PUT /api/food-entry-meals/") -> {
+                    // Foods sent would be made again, with other ids.
+                    assertEquals(setOf("entry_time"), sent().keySet())
+                    if (id !in meals) return 404 to """{"message":"FoodEntryMeal not found or permission denied."}"""
+                    times[id] = sent()["entry_time"].asString
+                    200 to "{}"
+                }
                 call == "POST /api/food-entries/move" -> {
                     val (foods, saved) = listOf("foodEntryIds", "loggedMealIds").map { name -> sent().getAsJsonArray(name).map { it.asString } }
-                    assertEquals("2026-03-14" to "2026-03-14", sent().run { get("sourceDate").asString to get("targetDate").asString })
+                    val (from, to) = sent().run { get("sourceDate").asString to get("targetDate").asString }
+                    val type = types.getValue(sent()["targetMealTypeId"].asString)
                     val moved = entries.values.filter { it["id"].asString in foods && it["food_entry_meal_id"].isJsonNull || !it["food_entry_meal_id"].isJsonNull && it["food_entry_meal_id"].asString in saved }
-                    if (moved.isEmpty()) return 409 to """{"error":"One or more selected entries changed. Refresh the diary."}"""
-                    moved.forEach { it.addProperty("meal_type", types.getValue(sent()["targetMealTypeId"].asString)) }
+                    if (moved.isEmpty() || moved.any { it["entry_date"].asString != from && (it["entry_date"].asString != to || it["meal_type"].asString != type) }) return 409 to """{"error":"One or more selected entries changed. Refresh the diary."}"""
+                    moved.forEach { it.addProperty("meal_type", type); it.addProperty("entry_date", to) }
                     204 to ""
                 }
                 call.startsWith("DELETE /api/food-entries/") -> if (entries.remove(id) != null) 200 to """{"message":"Food entry deleted successfully."}""" else NOT_FOUND
@@ -313,6 +324,7 @@ class SparkyFitnessTest {
         }
 
         fun lunch() = sparky().day(DAY).meals.first { it.type == "lunch" }.rows
+        fun days() = entries.mapValues { it.value["entry_date"].asString }
         fun mealtimes() = entries.mapValues { it.value["meal_type"].asString }
     }
 
@@ -344,12 +356,36 @@ class SparkyFitnessTest {
     @Test fun `a food moves by itself, and a saved meal whole`() {
         val diary = lunch
         val rows = diary.lunch()
-        sparky().move(rows.first { it.id == "e4" }, DAY, Mealtime.Snack)
+        sparky().move(rows.first { it.id == "e4" }, LUNCH, DAY, Mealtime.Snack, DAY)
         assertEquals(mapOf("e3" to "lunch", "e5" to "lunch", "e4" to "snacks", "e1" to "lunch"), diary.mealtimes())
-        sparky().move(rows.first { it.saved }, DAY, Mealtime.Dinner)
-        sparky().move(rows.first { it.id == "e1" }, DAY, Mealtime.BloodSugar)
+        sparky().move(rows.first { it.saved }, LUNCH, DAY, Mealtime.Dinner, DAY)
+        sparky().move(rows.first { it.id == "e1" }, LUNCH, DAY, Mealtime.BloodSugar, DAY)
         assertEquals(mapOf("e3" to "dinner", "e5" to "dinner", "e4" to "snacks", "e1" to "Blood sugar"), diary.mealtimes())
         assertEquals(rows.first { it.saved }.figures, sparky().day(DAY).meals.first { it.type == "dinner" }.figures)
+    }
+
+    @Test fun `on another day a food and a saved meal have every figure as it was, and the meal they were`() {
+        val diary = lunch
+        val rows = diary.lunch()
+        sparky().move(rows.first { it.id == "e4" }, LUNCH, DAY, null, BEFORE)
+        assertEquals(mapOf("e3" to "$DAY", "e5" to "$DAY", "e4" to "$BEFORE", "e1" to "$DAY"), diary.days())
+        sparky().move(rows.first { it.saved }, LUNCH, DAY, Mealtime.Dinner, BEFORE)
+        assertEquals(mapOf("e3" to "$BEFORE", "e5" to "$BEFORE", "e4" to "$BEFORE", "e1" to "$DAY"), diary.days())
+        assertEquals(mapOf("e3" to "dinner", "e5" to "dinner", "e4" to "lunch", "e1" to "lunch"), diary.mealtimes())
+        val after = sparky().day(BEFORE).meals.flatMap { it.rows }
+        rows.filter { it.id != "e1" }.forEach { row -> assertEquals(row, after.first { it.id == row.id }) }
+    }
+
+    @Test fun `a time arrives, and every food and figure is as it was`() {
+        val diary = lunch
+        val rows = diary.lunch()
+        assertEquals(LocalTime.of(12, 10, 33), rows.first { it.saved }.time)
+        assertNull(rows.first { it.id == "e4" }.time)
+        for (row in listOf(rows.first { it.saved }, rows.first { it.id == "e4" })) {
+            sparky().time(row, LocalTime.of(9, 5))
+            assertEquals(row.copy(time = LocalTime.of(9, 5)), diary.lunch().first { it.id == row.id })
+        }
+        assertEquals(listOf("PUT /api/food-entry-meals/m1", "PUT /api/food-entries/e4"), diary.calls)
     }
 
     @Test fun `delete sends only what he opened, and the last food of a saved meal takes the meal`() {
@@ -384,7 +420,7 @@ class SparkyFitnessTest {
         val apple = opened.first { it.id == "e4" }
         val sandwich = opened.first { it.saved }
         for (change in listOf<SparkyFitness.() -> Unit>(
-            { correct(apple.foods.single().copy(quantity = 2.0)) }, { move(apple, DAY, Mealtime.Snack) }, { move(sandwich, DAY, Mealtime.Snack) },
+            { correct(apple.foods.single().copy(quantity = 2.0)) }, { move(apple, LUNCH, DAY, Mealtime.Snack, BEFORE) }, { move(sandwich, LUNCH, DAY, null, BEFORE) }, { time(apple, LocalTime.of(9, 5)) }, { time(sandwich, LocalTime.of(9, 5)) },
             { delete(apple) }, { delete(sandwich) }, { sandwich.foods.forEach { delete(it, sandwich) } },
         )) {
             val once = lunch
@@ -393,7 +429,7 @@ class SparkyFitnessTest {
             diary.loses = 1
             assertEquals(MealFailure.CantReach, failure { sparky().change() })
             sparky().change()
-            assertEquals(once.entries to once.meals, diary.entries to diary.meals)
+            assertEquals(Triple(once.entries, once.meals, once.times), Triple(diary.entries, diary.meals, diary.times))
         }
     }
 
@@ -962,6 +998,8 @@ class SparkyFitnessTest {
 
     private companion object {
         val DAY: LocalDate = LocalDate.of(2026, 3, 14)
+        val BEFORE: LocalDate = DAY.minusDays(1)
+        val LUNCH = DiaryMeal("lunch", emptyList())
         val NOT_FOUND = 404 to """{"error":"Food entry not found."}"""
         const val KEY = "made-up-key-0123456789"
         val FOOD_FIELDS = setOf(

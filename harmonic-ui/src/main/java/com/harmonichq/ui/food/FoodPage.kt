@@ -82,6 +82,7 @@ import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.now.KeepNowCurrent
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowPanels
+import com.harmonichq.ui.now.UndoBar
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
@@ -156,7 +157,7 @@ private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panel
                 if (read.food.meals.isNotEmpty()) HarmonicCard {
                     read.food.meals.forEachIndexed { i, meal ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-                        Eaten(meal, open = open == meal.name, onTap = { onOpen(meal.name.takeIf { open != it }) }) { panels.foodChange.open(day, meal, it) }
+                        Eaten(meal, panels.foodChange.left(meal), opens = { panels.foodChange.opens(day, it) }, open = open == meal.name, onTap = { onOpen(meal.name.takeIf { open != it }) }) { panels.foodChange.open(day, meal, it) }
                     }
                 }
             }
@@ -168,8 +169,19 @@ private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panel
                 TryAgain(enabled = true, again)
             }
         }
+        Deleted(panels.foodChange, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = if (day == today) 0.dp else 14.dp))
         if (day == today) HarmonicButton("Meal", onClick = panels::openMealOnNow, icon = HarmonicIcons.Meal, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp).fillMaxWidth())
     }
+}
+
+/** What he deleted last, with Undo, and why one before it did not go through. */
+@Composable
+private fun Deleted(change: FoodChange, modifier: Modifier) {
+    val deleted = change.deleted
+    val failed = change.failed
+    // [FoodChange] ends the first one itself, whether or not it is on screen.
+    if (deleted != null) Box(modifier) { UndoBar("${deleted.name} deleted", deleted, change::undo, onOver = {}) }
+    else if (failed != null) Box(modifier) { UndoBar(failed.words, failed, onUndo = null, onOver = { change.failed = null }) }
 }
 
 /** Over figures from before: why there are no newer ones, and when these are from. */
@@ -333,7 +345,7 @@ private fun Dial(name: String, grams: Double?, goal: Double?, color: Color, ink:
 
 /** A meal he ate: its calories over what they are from. Open, its grams of each and its foods. The one for lows is no meal, and has its foods alone. */
 @Composable
-private fun ColumnScope.Eaten(meal: DiaryMeal, open: Boolean, onTap: () -> Unit, onFood: (DiaryRow) -> Unit) {
+private fun ColumnScope.Eaten(meal: DiaryMeal, rows: List<DiaryRow>, opens: (DiaryRow) -> Boolean, open: Boolean, onTap: () -> Unit, onFood: (DiaryRow) -> Unit) {
     val figures = meal.figures
     val grams = listOf(Triple(figures.protein, "protein", HarmonicColors.Protein), Triple(figures.carbs, "carbs", HarmonicColors.Carbs), Triple(figures.fat, "fat", HarmonicColors.Fat))
     Row(
@@ -357,16 +369,16 @@ private fun ColumnScope.Eaten(meal: DiaryMeal, open: Boolean, onTap: () -> Unit,
         for ((g, name, color) in grams) Row(verticalAlignment = Alignment.CenterVertically) { Dot(color); Text(numbered(whole(g), " g $name", HarmonicColors.Ink), style = Small) }
     }
     Column(Modifier.padding(start = 32.dp, end = 44.dp, bottom = 6.dp)) {
-        meal.rows.forEachIndexed { i, row ->
+        rows.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, row.figures) { onFood(row) }
+            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, row.figures, enabled = opens(row)) { onFood(row) }
         }
     }
 }
 
 /** A food with how much he had of it, or a meal he saved with its foods. A tap opens it. */
 @Composable
-internal fun FoodRow(name: String, under: String, figures: Figures, height: Dp = 50.dp, onTap: () -> Unit) = Row(Modifier.clickable(role = Role.Button, onClick = onTap).fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
+internal fun FoodRow(name: String, under: String, figures: Figures, height: Dp = 50.dp, enabled: Boolean = true, onTap: () -> Unit) = Row(Modifier.clickable(enabled, role = Role.Button, onClick = onTap).fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).padding(end = 12.dp)) {
         Text(name, style = Name)
         Text(under, style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
