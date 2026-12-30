@@ -400,6 +400,8 @@ internal class NowPanels(
         if (step != null) return
         foodChange.close()
         openMealOnNow()
+        // One whose save he did not wait for would stand in its place; it stays under "Saved, carbs not used".
+        meal.seen()
         meal.addAgain(again, day)
     }
 

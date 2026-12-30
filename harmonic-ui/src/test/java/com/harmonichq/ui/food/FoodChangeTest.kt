@@ -181,6 +181,25 @@ class FoodChangeTest {
         assertEquals(45, meal.total.carbs)
     }
 
+    /** He closed Meal before the save was done. The meal it saved does not stand in for the one he asks for now. */
+    @Test
+    fun eatAgainAfterASaveHeDidNotWaitForOpensTheMealHeTapped() {
+        lunch()
+        tap("Turkey sandwich")
+        tap("Eat again")
+        val save = CompletableDeferred<Unit>()
+        meals.hold = save
+        tap("Save")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        stand()
+        rule.runOnIdle { meals.hold = null; save.complete(Unit) }
+        stand()
+        tap("Turkey sandwich")
+        tap("Eat again")
+        tap("Save")
+        assertEquals(2, meals.saved.size)
+    }
+
     /** SparkyFitness lacks a figure of one of its foods, so Meal could not add it up. */
     @Test
     fun aMealThatCannotBeWorkedOutHasNoEatAgain() {
