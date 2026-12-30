@@ -91,7 +91,10 @@ class WatchLink(
             }
             "quote" -> quote(id, sentAt, int(m["carbs"]) ?: return, m["kind"] == PRE_BOLUS)
             "bolus" -> when (val meal = m["meal"] as? String) {
-                null -> bolus(m, id, sentAt)
+                null -> {
+                    val again = requests()?.answered(id) != null
+                    bolus(m, id, sentAt)?.let { if (!again && it.outcome != Outcome.NOT_SENT) meals?.typed(int(m["carbs"])!!) }
+                }
                 else -> delivering.withLock { using(meal, id, Outcome.NOT_SENT) { bolus(m, id, sentAt) } }
             }
             "endPreBolus" -> {
@@ -113,12 +116,13 @@ class WatchLink(
             "carbs" -> {
                 val grams = int(m["grams"]) ?: return
                 val meal = m["meal"] as? String
+                val candy = m["candy"] as? String
                 logging.withLock {
                     when (meal) {
-                        null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, m["candy"] as? String, int(m["count"])) }
+                        null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, candy, int(m["count"])) { candy == null && meals?.typed(grams) == true } }
                         // The answer to the first was lost: Try again is a new request.
                         logged -> answer(Answer(id, Outcome.LOGGED))
-                        else -> using(meal, id, Outcome.NOT_LOGGED) { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, inDiary = true) } }
+                        else -> using(meal, id, Outcome.NOT_LOGGED) { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams) { true } } }
                             ?.let { if (it.outcome == Outcome.LOGGED) logged = meal }
                     }
                 }
@@ -262,10 +266,10 @@ class WatchLink(
         answer(Answer(id, refusal), gone = refused.getOrPut(id) { !stands() })
     }
 
-    /** Carbs logged once, then handed on for the carb log. */
-    private suspend fun logCarbs(requests: BolusRequests, id: String, sentAt: Long, grams: Int, candy: String? = null, count: Int? = null, inDiary: Boolean = false): Answer {
+    /** Carbs logged once, then handed on for the carb log. [inDiary] is asked once they are. */
+    private suspend fun logCarbs(requests: BolusRequests, id: String, sentAt: Long, grams: Int, candy: String? = null, count: Int? = null, inDiary: suspend () -> Boolean = { false }): Answer {
         requests.answered(id)?.let { return it }
-        return requests.logCarbs(id, sentAt, grams).also { if (it.outcome == Outcome.LOGGED) advice?.logged(LoggedCarbs(id, sentAt, grams), candy, count, inDiary) }
+        return requests.logCarbs(id, sentAt, grams).also { if (it.outcome == Outcome.LOGGED) advice?.logged(LoggedCarbs(id, sentAt, grams), candy, count, inDiary()) }
     }
 
     /** True while a Harmonic bolus is in progress, so the state is worth sending often. */

@@ -401,7 +401,9 @@ internal class MealEntry(
         val now = local(openedMs)
         val today = now.toLocalDate()
         val made = recipes.whole.sortedByDescending { it.entered }.map { Offered.Cooked(it, "Cooked ${cookedOn(it)}") }.filter { o -> has(typed, listOf(o.name, o.under) + o.recipe.foods.map { it.name }) }
-        val yesterday = past.filter { it.day == today.minusDays(1) }.groupBy { it.type }.values.filter { m -> m.none { it.partly } }.map { it to whole(it, today) }.filter { (_, o) -> has(typed, listOf(o.name, o.under)) }
+        // The same dish today is the last one he ate.
+        val todays = past.filter { it.day == today }.map { key(it.meal) }.toSet()
+        val yesterday = past.filter { it.day == today.minusDays(1) }.groupBy { it.type }.values.filter { m -> m.none { it.partly } && m.singleOrNull()?.let { key(it.meal) in todays } != true }.map { it to whole(it, today) }.filter { (_, o) -> has(typed, listOf(o.name, o.under)) }
         val there = yesterday.mapNotNull { (meals, _) -> meals.singleOrNull() }.map { key(it.meal) }
         val often = past.filter { it.time?.let { t -> near(t, now.toLocalTime()) } == true }.groupingBy { key(it.meal) }.eachCount()
         val eaten = past.filter { key(it.meal) !in there }.mapNotNull { p -> p.having(typed, today)?.let { p to Offered.Eaten(p.meal.name, it, listOf(p.meal to p.from(today))) } }
@@ -544,17 +546,20 @@ internal class MealEntry(
         return unused.also { unused = emptyList() }
     }
 
-    /** [hold], for a Deliver or Log of the carbs of the saved meals [using], or of those he [typed]. Null when they were used already: the watch and the phone both can. */
-    fun take(using: List<Saved>, typed: Saved? = null): List<Saved>? {
+    /** [hold], for a Deliver or Log of the carbs of the saved meals [using]. Null when they were used already: the watch and the phone both can. */
+    fun take(using: List<Saved>): List<Saved>? {
         if (!unused.containsAll(using)) return null
-        unspent = unspent - using.toSet() - setOfNotNull(typed)
+        spend(using)
         return hold()
     }
 
-    /** The pump did not get the bolus, or the carbs were not logged: [held] can be offered again. */
-    fun release(held: List<Saved>, typed: Saved? = null) {
+    /** The carbs of [meals] are dosed or logged. */
+    fun spend(meals: List<Saved>) { unspent = unspent - meals.toSet() }
+
+    /** The pump did not get the bolus, or the carbs were not logged: [held] can be offered again, and the carbs of [spent] are not used after all. */
+    fun release(held: List<Saved>, spent: List<Saved> = emptyList()) {
         unused = held.filter(::unchanged) + unused
-        unspent = (unspent + (held + listOfNotNull(typed)).filter(::unchanged)).distinct()
+        unspent = unspent + spent.filter(::unchanged)
     }
 
     /** When the carbs of a meal by this name on this day were last changed on Food. */

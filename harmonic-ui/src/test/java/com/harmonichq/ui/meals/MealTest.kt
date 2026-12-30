@@ -38,6 +38,7 @@ import com.harmonichq.meals.Much.Counts
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Swap
+import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
@@ -2705,6 +2706,48 @@ class MealTest {
         tap("Bolus")
         deliver()
         assertTrue(typedInLogCarbs(13))
+    }
+
+    /** Fast carbs for a low are new food, whatever a meal before them had. */
+    @Test
+    fun carbsNeededAreNoMealsThoughItHadAsMany() {
+        coffee(recorded = null)
+        tap("Done")
+        now.state = now.state.copy(carbsNeeded = CarbsNeeded("n1", 13, 58, 20))
+        tap("Log")
+        tap("Log 13 g")
+        assertTrue(now.diary.last() != null)
+    }
+
+    /** A suggestion the pump did not get has nothing to do with the carbs he typed meanwhile. */
+    @Test
+    fun aSuggestionNotSentDoesNotBringBackCarbsHeTyped() {
+        coffee(recorded = null)
+        tap("Done")
+        now.state = now.state.copy(suggestion = suggested())
+        now.hold = CompletableDeferred()
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        tap("Deliver")
+        close()
+        val held = now.hold!!
+        now.hold = null
+        now.answer = { _, id -> Answer(id, Outcome.LOGGED) }
+        assertTrue(!typedInLogCarbs(13))
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        rule.runOnIdle { held.complete(Unit) }
+        now.answer = { _, id -> Answer(id, Outcome.LOGGED) }
+        assertTrue("once only", typedInLogCarbs(13))
+    }
+
+    @Test
+    fun theSameDishTodayIsOfferedBeforeYesterdays() {
+        val meals = FakeMeals().apply {
+            past = listOf(44, 40).mapIndexed { i, carbs -> PastMeal("s$i", Meal("Turkey sandwich", listOf(Ingredient("Turkey sandwich", "", 200.0, Macros(400, carbs, 25, 12)))), today.minusDays(i.toLong()), "lunch", LocalTime.of(12, 0)) }
+        }
+        meal(meals, time = LocalTime.of(17, 0))
+        type("turkey")
+        pick("Turkey sandwich")
+        assertTrue("the last one's", shows("Save, use 44 g"))
     }
 
     @Test

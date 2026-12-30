@@ -341,11 +341,15 @@ internal class NowPanels(
         startLog(filled)
     }
 
+    /** What Log carbs had in it as it opened. */
+    private var filled = ""
+
     /** With an amount in it already it is on grams, so that they are never read as a count of candy. */
     private fun startLog(filled: String) {
         found = null
         count(if (filled.isEmpty()) meals.candies.firstOrNull() else null)
         grams = filled
+        this.filled = filled
         show(Step.Log)
     }
 
@@ -583,9 +587,9 @@ internal class NowPanels(
     fun log() {
         val had = had ?: return
         val g = had.grams
-        // A saved meal's carbs are in his diary already, also when he types them.
+        // A saved meal's carbs are in his diary already, also when he types them. Those Carbs needed asks for are new food.
         val saved = if (counted == null) meal.behind(grams) else null
-        val typed = if (counted == null && saved == null) meal.typed(g) else null
+        val typed = if (counted == null && saved == null && grams != filled) meal.typed(g) else null
         val diary = had.takeIf { saved == null && typed == null }
         run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED, saved, typed) { link.logCarbs(g, diary) } ?: return close())
     }
@@ -638,8 +642,10 @@ internal class NowPanels(
      * Null when it is for the carbs of [saved] meals and the watch has used them since (#430). [typed] is one whose carbs he typed himself.
      */
     private fun endingOffers(nothing: Outcome, saved: MealEntry.Used?, typed: MealEntry.Saved?, request: suspend () -> Answer): (suspend () -> Answer)? {
-        val held = meal.take(saved?.meals.orEmpty(), typed) ?: return null
-        return { request().also { if (it.outcome == nothing) meal.release(held, typed) } }
+        val spent = saved?.meals.orEmpty() + listOfNotNull(typed)
+        val held = meal.take(saved?.meals.orEmpty()) ?: return null
+        meal.spend(spent)
+        return { request().also { if (it.outcome == nothing) meal.release(held, spent) } }
     }
 
     private fun run(wait: Wait, amount: String, hundredths: Int, carbs: Int, had: String? = null, request: suspend () -> Answer) {

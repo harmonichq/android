@@ -134,6 +134,17 @@ class SpokenMealTest {
     private val sentence = "same as lunch yesterday without the broccoli, and a cookie"
     private fun PastMeal.butBroccoli() = Said.Eaten("same as lunch yesterday", listOf(this), leftOut = setOf(FoodOf(this, 3)))
 
+    /** Typed on the watch as on the phone: they are his diary's already, once. */
+    @Test
+    fun aSavedMealsCarbsTypedOnTheWatchAreTheMeals() {
+        open()
+        speak()
+        save()
+        assertFalse("another number is his own", ask { typed(15) })
+        assertTrue(ask { typed(62) })
+        assertFalse("once", ask { typed(62) })
+    }
+
     @Test
     fun aSentenceGivesTheWatchTheSameFoodsAsTypedIntoMeal() {
         meals.estimates["a cookie"] = COOKIE
