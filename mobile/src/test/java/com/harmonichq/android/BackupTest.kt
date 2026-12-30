@@ -76,6 +76,7 @@ class BackupTest {
         write(log, "a\tsent\nb\tsent\n")
         write(preBoluses, "{\"id\":\"1\"}\n")
         write(File(context.filesDir, "harmonic-meals/one"), "a file nobody named")
+        write(File(context.filesDir, "harmonic/before-kotlin.sqlite"), "an old history")
     }
 
     /** What stays on a phone, with a secret in each. */
@@ -89,7 +90,7 @@ class BackupTest {
     private fun names(copy: ByteArray) = ZipInputStream(ByteArrayInputStream(copy)).use { z -> generateSequence { z.nextEntry }.map { it.name }.toList() }
     private fun put(copy: ByteArray, done: (Int) -> Unit = {}) {
         Backup.stage(context, ByteArrayInputStream(copy))
-        Backup.commit(context, "Harmonic 2026-03-10 020500.zip")
+        Backup.commit(context, "Harmonic 2026-03-10 020500.zip", emptyList())
         Backup.finish(context, done)
     }
 
@@ -140,6 +141,7 @@ class BackupTest {
         val has = names(copy)
         assertEquals(emptyList<String>(), has.filter { name -> secrets.any { it.path.endsWith("/$name") } })
         assertTrue("files/harmonic-meals/one" in has)
+        assertFalse("files/harmonic/before-kotlin.sqlite" in has)
         put(copy)
         assertEquals(listOf(settings("harmonic-glucose-mark")), secrets.filter { !it.exists() })
         assertTrue("hunter2" in settings("PumpState").readText())
@@ -298,8 +300,16 @@ class BackupTest {
     @Test
     fun aNameInACopyReachesNoOtherFile() {
         fill()
+        val given = ZipInputStream(ByteArrayInputStream(make())).use { z -> generateSequence { z.nextEntry }.first { it.name == "files/harmonic/harmonic.sqlite" }.let { z.readBytes() } }
+        val odd = listOf("files/../no_backup/claude-key.bin", "no_backup/claude-key.bin", "shared_prefs/PumpState.xml", "shared_prefs/./PumpState.xml", "shared_prefs//PumpState.xml")
+        val names = listOf("files/harmonic/harmonic.sqlite") + odd
         val copy = ByteArrayOutputStream().also { out ->
-            ZipOutputStream(out).use { z -> for ((n, t) in listOf("files/../no_backup/claude-key.bin" to "x", "no_backup/claude-key.bin" to "x", "shared_prefs/PumpState.xml" to "x", "harmonic-backup.json" to "{\"format\":1,\"files\":[\"files/../no_backup/claude-key.bin\",\"no_backup/claude-key.bin\",\"shared_prefs/PumpState.xml\"]}")) { z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } }
+            ZipOutputStream(out).use { z ->
+                fun add(name: String, bytes: ByteArray) { z.putNextEntry(ZipEntry(name)); z.write(bytes); z.closeEntry() }
+                add(names[0], given)
+                odd.forEach { add(it, "x".toByteArray()) }
+                add("harmonic-backup.json", org.json.JSONObject().put("format", 1).put("files", org.json.JSONArray(names)).toString().toByteArray())
+            }
         }.toByteArray()
         put(copy)
         assertFalse(File(context.noBackupFilesDir, "claude-key.bin").exists())

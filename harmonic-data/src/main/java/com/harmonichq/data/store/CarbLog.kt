@@ -14,9 +14,17 @@ internal class CarbLog(private val store: StoreFile) {
 
     fun takeOut(entry: Long): Int = store.change("DELETE FROM carb_entries WHERE id = ?", entry)
 
+    private fun requests() = store.create("CREATE TABLE IF NOT EXISTS watch_carbs (request TEXT PRIMARY KEY) WITHOUT ROWID")
+
+    /** Counts the watch's [requests] as taken, and logs none of them. */
+    fun pass(requests: Collection<String>) {
+        requests()
+        for (request in requests) store.change("INSERT OR IGNORE INTO watch_carbs (request) VALUES (?)", request)
+    }
+
     /** Logs those of the watch's [all] that never were, by their request, and gives [keep] each one's id. */
     fun addNew(all: List<StoreWriter.WatchCarbs>, now: String, keep: (Long, StoreWriter.WatchCarbs) -> Unit): Int {
-        store.create("CREATE TABLE IF NOT EXISTS watch_carbs (request TEXT PRIMARY KEY) WITHOUT ROWID")
+        requests()
         val taken = store.rows("SELECT request FROM watch_carbs").mapTo(HashSet()) { it[0] }
         val new = all.filter { it.request !in taken }
         for (carbs in new) {

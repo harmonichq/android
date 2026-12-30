@@ -36,6 +36,9 @@ internal object Backup {
     /** The last entry of a copy, with its [FORMAT] and the names of the others: a copy without it was cut short. */
     private const val END = "harmonic-backup.json"
 
+    /** The history and carb log, by its name in a copy. */
+    private const val STORE = "files/harmonic/harmonic.sqlite"
+
     /** What a copy leaves out besides what stays on a phone when he moves to a new one ([Covered]). */
     private val LEFT_OUT = listOf(
         // The pump's pairing, ControlX2's settings of it with the debug service's password, and whether a pairing restarted the app.
@@ -45,6 +48,8 @@ internal object Backup {
         // Python's own files, which each app unpacks itself.
         "shared_prefs/chaquopy.xml", "files/chaquopy/",
         "databases/$HistoryLogTable.whole",
+        // The history as it was before #230, only for a damaged one.
+        "files/harmonic/before-kotlin.sqlite",
     )
 
     /**
@@ -75,7 +80,7 @@ internal object Backup {
 
         operator fun contains(name: String): Boolean {
             val parts = name.split('/')
-            if (parts[0] !in FOLDERS || parts.size < 2 || ".." in parts) return false
+            if (parts[0] !in FOLDERS || parts.size < 2 || parts.any { it in listOf("", ".", "..") }) return false
             // Android leaves out a database's journals with it.
             val whole = if (parts[0] == "databases") name.withoutJournal() else name.removeSuffix(".bak")
             return stays.none { if (it.endsWith('/')) name.startsWith(it) else it == name || it == whole }
@@ -176,7 +181,8 @@ internal object Backup {
         val said = end ?: throw IOException("the copy was cut short")
         if (said.getInt("format") > FORMAT) throw Newer()
         if (said.getJSONArray("files").toString() != JSONArray(names).toString()) throw IOException("the copy lacks a file")
-        val versions = mapOf("databases/$HistoryLogTable" to HistoryLogVersion, "files/harmonic/harmonic.sqlite" to HarmonicData.STORE_VERSION)
+        if (!File(data, STORE).exists()) throw IOException("the copy has no history")
+        val versions = mapOf("databases/$HistoryLogTable" to HistoryLogVersion, STORE to HarmonicData.STORE_VERSION)
         data.walkTopDown().filter { !setAside(it.name) && isDatabase(it) }.forEach { file ->
             open(file) { db ->
                 if (db.version > (versions[file.relativeTo(data).path] ?: Int.MAX_VALUE)) throw Newer()
@@ -190,8 +196,12 @@ internal object Backup {
         waiting(context).deleteRecursively()
     }
 
-    /** From here on the staged copy, called [name], replaces the app's data at its next start. Restart the app right after. */
-    fun commit(context: Context, name: String) {
+    /**
+     * From here on the staged copy, called [name], replaces the app's data at its next start. Restart the app right after. The phone
+     * keeps its requests, so the carbs of [watchCarbs], those it has logged for the watch, are not logged again in the copy's history.
+     */
+    fun commit(context: Context, name: String, watchCarbs: Collection<String>) {
+        if (watchCarbs.isNotEmpty()) HarmonicData.passWatchCarbs(File(staged(context), STORE), watchCarbs)
         val mark = File(waiting(context), "new")
         mark.write { it.write(name.toByteArray()) }
         mark.moveTo(step(context, 1))

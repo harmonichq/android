@@ -11,7 +11,7 @@ Some files describe others. A mark that says records were read, without those re
 ## Decisions
 
 1. **The folder is chosen in Android's own folder picker.** The app needs no Google sign-in and no key, and reaches that one folder and nothing else in his Drive. Google Drive offers folders there from Android 11 on, so earlier versions have no Backup row. This was read in Google Drive 2.26.502's code. It was not run with a signed-in account.
-2. **A copy holds what goes to a new phone, and the app reads that list from the same rules** (`data_extraction_rules.xml`). A new file goes in unless it is named there. Left out besides: the pump's pairing (`PumpState`, `WearX2`, `harmonic`), a Nightscout password (`controlx2`), and Python's unpacked files. `WearX2` mixes ControlX2's settings with the pairing and a password, and Harmonic sets what it needs of them itself, so the whole file stays behind.
+2. **A copy holds what goes to a new phone, and the app reads that list from the same rules** (`data_extraction_rules.xml`). A new file goes in unless it is named there. Left out besides: the pump's pairing (`PumpState`, `WearX2`, `harmonic`), a Nightscout password (`controlx2`), Python's unpacked files, and the history as it was before [the native engine](../design/native-engine.md) (`before-kotlin.sqlite`). `WearX2` mixes ControlX2's settings with the pairing and a password, and Harmonic sets what it needs of them itself, so the whole file stays behind.
 3. **A copy is one zip file, not encrypted.** A passphrase he forgets makes every copy worthless, and the files are wanted for research. Whoever can open the folder can read them; the page says so.
 4. **One is made each night and when he asks. The newest 7 that this phone made are kept.** The app deletes no file it did not make, so a new phone's copies push out none of the old phone's.
 5. **The settings are copied first, then the databases, then the rest.** A mark can then only be older than its data: some records are read twice and none is skipped. Each database is copied with SQLite's `VACUUM INTO`, which gives one view of it while the app writes. A history set aside as damaged ([ADR 179](adr-179-history-file.md)) is copied as it is.
@@ -20,9 +20,13 @@ Some files describe others. A mark that says records were read, without those re
 8. **The swap runs as the app starts, before anything opens a file** (`HarmonicApplication`). It goes in steps, each marked, so a stop anywhere is finished by the next start.
 9. **Three marks are deleted by a restore**: that no pump record is missing, how far the phone's readings were handed over, and when the pump last answered about Control-IQ. No bolus is suggested until the pump has been asked for what the copy lacks. The answers kept in the app's cache go too: they are kept by the store's revision number, which goes back.
 10. **The phone's own bolus requests and pre-boluses stay, after the copy's.** A bolus must never be sent twice, and a waiting pre-bolus must still come off its meal.
+11. **Carbs entered on the watch since the copy do not come back.** The phone keeps those requests too (10), and hands every one to the history at each start. So a restore first notes them all in the copy's history as taken. Otherwise carbs he had removed or corrected would return at their first grams, and suggestions would count them. This is what the page says of all carbs entered since: they are only in the copy saved first.
 
 ## Consequences
 
+- Google Drive can answer with a list it is still loading. The app does not wait for the rest, so a folder with copies may look empty at first. To be watched at the first try on his phone.
+- A copy made while the app is still reading an older stretch of the pump's history can lack part of it, older than what the app asks the pump for again.
+- If the phone's storage is full during the swap, the app does not start until there is room. It then finishes the swap.
 - On a new phone he pairs the pump, signs in and chooses the folder again.
 - The phone's own glucose readings, the sensor and the sign-ins stay as they are at a restore.
 - The version number in a copy (`Backup.FORMAT`) must be raised when a stored file changes so that an earlier app cannot read it. The two databases have versions of their own. No test says so.

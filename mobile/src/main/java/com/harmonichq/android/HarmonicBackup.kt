@@ -142,7 +142,7 @@ internal class HarmonicBackup(
                     // A new phone with no history has nothing to keep.
                     if (HarmonicData.storeFile(context).exists()) add(folder)
                     if (bolusing()) throw IOException("a bolus is in progress")
-                    Backup.commit(context, copy.name)
+                    Backup.commit(context, copy.name, HarmonicBolus.requests(context)?.loggedCarbs().orEmpty().map { it.id })
                     Timber.i("HarmonicBackup: restarting to put %s in place", copy.name)
                     restart()
                 } catch (e: Exception) {

@@ -6,6 +6,7 @@ import com.harmonichq.ui.components.Tab
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.harmonichq.glucose.Glucose
+import com.harmonichq.data.store.CarbLog
 import com.harmonichq.data.store.LiveStore
 import com.harmonichq.data.store.StoreFile
 import com.harmonichq.data.store.StoreWriter
@@ -196,6 +197,12 @@ object HarmonicData {
             if (new > 0) wroteCarbs()
         }
     }
+
+    /**
+     * Counts the watch's carbs [requests] as logged in [store], a backup's about to be restored (#452), without logging them: the phone still
+     * has every request, and would log again what he has entered, corrected or taken out since that backup. Throws for a store this version cannot write.
+     */
+    fun passWatchCarbs(store: File, requests: Collection<String>) = StoreFile.open(store).use { CarbLog(it).pass(requests) }
 
     /** The request ids of the watch's carbs that [logWatchCarbs] has logged, whatever became of them since. Throws when the store cannot be read. */
     fun watchCarbsTaken(context: Context): Set<String> {
