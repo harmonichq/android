@@ -221,8 +221,8 @@ internal object Backup {
         val merged = File(waiting(context), "merged")
         val (first, second, third) = List(3) { step(context, it + 1) }
         if (first.exists()) {
-            // What this phone sent and has not finished is never forgotten: its own lines stay, after the copy's.
-            for (name in listOf("files/harmonic-bolus/requests.log", PreBolusRecord.file(context).relativeTo(context.dataDir).path)) {
+            // What this phone sent and has not finished is never forgotten, nor which meal it was for: its own lines stay, after the copy's.
+            for (name in listOf("files/harmonic-bolus/requests.log", PreBolusRecord.file(context).relativeTo(context.dataDir).path, "files/${SparkyFitnessLink.RECORD}")) {
                 val own = lines(covered.file(name))
                 val lines = lines(File(data, name)).filter { it !in own } + own
                 if (lines.isNotEmpty()) File(merged, name).apply { parentFile!!.mkdirs() }.write { out -> out.write(lines.joinToString("") { it + "\n" }.toByteArray()) }

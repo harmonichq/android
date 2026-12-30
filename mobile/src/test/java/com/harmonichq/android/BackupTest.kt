@@ -57,6 +57,7 @@ class BackupTest {
     private val history = context.getDatabasePath(HistoryLogTable)
     private val log = File(context.filesDir, "harmonic-bolus/requests.log")
     private val preBoluses = PreBolusRecord.file(context)
+    private val meals = File(context.filesDir, "harmonic-meals/runs.jsonl")
 
     private fun record(seq: Long) = HistoryLogItem(seq, 7, 279, ByteArray(26) { seq.toByte() }, 596_966_400L + seq, LocalDateTime.of(2026, 3, 10, 8, 0))
 
@@ -75,6 +76,7 @@ class BackupTest {
         write(settings("harmonic-prebolus"), map("<int name=\"target\" value=\"90\" />"))
         write(log, "a\tsent\nb\tsent\n")
         write(preBoluses, "{\"id\":\"1\"}\n")
+        write(meals, "{\"meal\":\"1\"}\n")
         write(File(context.filesDir, "harmonic-meals/one"), "a file nobody named")
         write(File(context.filesDir, "harmonic/before-kotlin.sqlite"), "an old history")
     }
@@ -147,16 +149,18 @@ class BackupTest {
         assertTrue("hunter2" in settings("PumpState").readText())
     }
 
-    /** What a phone sent after the copy was made is still known: a bolus must never be sent twice. */
+    /** What a phone sent after the copy was made is still known: a bolus must never be sent twice. So is the meal it was for. */
     @Test
     fun thePhonesOwnBolusesAreKept() {
         fill()
         val copy = make()
         log.appendText("c\tsent\n")
         preBoluses.appendText("{\"id\":\"2\"}\n")
+        meals.appendText("{\"meal\":\"2\"}\n")
         put(copy)
         assertEquals("a\tsent\nb\tsent\nc\tsent\n", log.readText())
         assertEquals("{\"id\":\"1\"}\n{\"id\":\"2\"}\n", preBoluses.readText())
+        assertEquals("{\"meal\":\"1\"}\n{\"meal\":\"2\"}\n", meals.readText())
     }
 
     /** On another phone the copy's lines go before its own, and one cut short as it was copied joins none of them. */

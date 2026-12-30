@@ -19,11 +19,12 @@ Some files describe others. A mark that says records were read, without those re
 7. **Nothing on the phone changes until the copy is read, checked and the phone's own data is saved to the folder.** Checked are each file's sum, that no file is missing, that each database is sound, and that no later version of the app made it. If any of it fails, nothing is restored. Nor is anything while a Harmonic bolus is in progress, since he could not cancel it while the app restarts.
 8. **The swap runs as the app starts, before anything opens a file** (`HarmonicApplication`). It goes in steps, each marked, so a stop anywhere is finished by the next start.
 9. **Three marks are deleted by a restore**: that no pump record is missing, how far the phone's readings were handed over, and when the pump last answered about Control-IQ. No bolus is suggested until the pump has been asked for what the copy lacks. The answers kept in the app's cache go too: they are kept by the store's revision number, which goes back.
-10. **The phone's own bolus requests and pre-boluses stay, after the copy's.** A bolus must never be sent twice, and a waiting pre-bolus must still come off its meal.
+10. **The phone's own bolus requests, pre-boluses and meal record ([ADR 453](adr-453-meal-record.md)) stay, after the copy's.** A bolus must never be sent twice, and a waiting pre-bolus must still come off its meal. The bolus stays known, so the meal it was for stays too: it cannot be worked out later.
 11. **Carbs entered on the watch since the copy do not come back.** The phone keeps those requests too (10), and hands every one to the history at each start. So a restore first notes them all in the copy's history as taken. Otherwise carbs he had removed or corrected would return at their first grams, and suggestions would count them. This is what the page says of all carbs entered since: they are only in the copy saved first.
 
 ## Consequences
 
+- A line of the meal record from after the copy can name a carb entry that the restore took away. The history gives that number to a later entry. A reader must check the entry's `created_at` against the line's `t`.
 - Google Drive can answer with a list it is still loading. The app does not wait for the rest, so a folder with copies may look empty at first. To be watched at the first try on his phone.
 - A copy made while the app is still reading an older stretch of the pump's history can lack part of it, older than what the app asks the pump for again.
 - If the phone's storage is full during the swap, the app does not start until there is room. It then finishes the swap.
