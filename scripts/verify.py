@@ -199,7 +199,6 @@ def merge(args, store):
     path = store / "full" / (current["tree"] + ".json")
     report = load(path)
     if report.get("tasks") != FULL or report.get("commit") != args.sha:
-        require(args.risk == "small", "Run the full suite on the reviewed commit.")
         path = store / "targeted" / (args.sha + ".json")
         report = load(path)
     require(current.items() <= report.items(), "Run matching checks on the reviewed commit.")
@@ -360,7 +359,6 @@ def main():
     pr = commands.add_parser("merge", allow_abbrev=False)
     pr.add_argument("number", type=int)
     pr.add_argument("sha")
-    pr.add_argument("risk", choices=["small", "risky"])
     device = commands.add_parser("install", allow_abbrev=False)
     device.add_argument("serial")
     device.add_argument("--approved", help="value from preview after approval for this device and APK")

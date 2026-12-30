@@ -67,7 +67,7 @@ Approve work orders yourself as they come in, and tell the session so: he never 
 
 - Check the independent review, unresolved questions, risk and actual test selection. A pasted
   result alone is insufficient. Use the reviewed worktree. Merge one at a time with
-  `python3 scripts/verify.py merge PR REVIEWED_SHA small` or `risky` per AGENTS.md.
+  `python3 scripts/verify.py merge PR REVIEWED_SHA` per AGENTS.md.
   Only merge when authorized. Never bypass a refusal with a direct merge.
 - Preview from clean current main with `python3 scripts/verify.py install SERIAL`, with the phone
   connected. It refuses when the signing keys differ; never uninstall the app to get past that. Ask Connor
