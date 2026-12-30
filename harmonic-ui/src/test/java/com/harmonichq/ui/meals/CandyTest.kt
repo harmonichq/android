@@ -142,6 +142,7 @@ class CandyTest {
         tap("Save, use 62 g")
         assertEquals(listOf(Mealtime.BloodSugar), meals.mealtimes)
         assertEquals("62" to "Grams", typed("Carbs") to chosen())
+        tap("Grams")
         tap("Log 62 g")
         assertEquals(listOf("log 62 c1") to listOf<Had?>(null), now.sent.toList() to now.diary.toList())
     }

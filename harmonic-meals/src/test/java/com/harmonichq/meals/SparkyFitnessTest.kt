@@ -179,6 +179,17 @@ class SparkyFitnessTest {
         assertNull(sparky().past(today).meals.single().time)
     }
 
+    @Test fun `a meal under Blood sugar goes with his own category's id, and with none is not saved`() {
+        val oats = Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3))))
+        answer = { if ("meal-types" in it) 200 to """[{"id":"m1","name":"snacks"},{"id":"m2","name":"My Blood Sugar lows"}]""" else 201 to "{}" }
+        sparky().add(oats, noon, Mealtime.BloodSugar)
+        assertEquals("m2", sent()["meal_type_id"].asString)
+        answer = { if ("meal-types" in it) 200 to "[]" else 201 to "{}" }
+        asked.clear()
+        assertEquals(MealFailure.NoLows, failure { sparky().add(oats, noon, Mealtime.BloodSugar) })
+        assertTrue(asked.none { it.first.startsWith("POST") })
+    }
+
     @Test fun `the mealtime he sees is the one saved, whatever the clock says`() {
         answer = { 201 to "{}" }
         sparky().add(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), noon, Mealtime.Snack)

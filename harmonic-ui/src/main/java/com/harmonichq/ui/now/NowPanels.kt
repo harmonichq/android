@@ -336,6 +336,7 @@ internal class NowPanels(
     /** With an amount in it already it is on grams, so that they are never read as a count of candy. */
     private fun startLog(filled: String) {
         found = null
+        inDiary = false
         count(if (filled.isEmpty()) meals.candies.firstOrNull() else null)
         grams = filled
         show(Step.Log)
@@ -343,8 +344,9 @@ internal class NowPanels(
 
     /** Log carbs counts [candy], or grams for null. Another than before clears the number, which counted something else. */
     fun count(candy: Candy?) {
-        if (candy != counted) grams = ""
+        if (candy == counted) return
         counted = candy
+        grams = ""
         inDiary = false
     }
 

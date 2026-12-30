@@ -145,9 +145,4 @@ class DiaryTest {
         assertEquals(4.0, tablets.pieces!!, 0.0)
         assertEquals(listOf(4.0, 15.0, 0.25), tablets.candy("Tabs", 4.0, 16.0).let { listOf(it.carbs, it.calories, it.fat) })
     }
-
-    @Test fun `a meal under Blood sugar goes with that category's id`() {
-        assertEquals("m2" to "My Blood Sugar lows", sparky.lows())
-        assertTrue(Mealtime.BloodSugar.has("My Blood Sugar lows"))
-    }
 }

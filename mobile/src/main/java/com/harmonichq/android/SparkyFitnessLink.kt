@@ -92,6 +92,7 @@ class SparkyFitnessLink internal constructor(
     override var hasLows by mutableStateOf<Boolean?>(null)
         private set
     private var sending: Job? = null
+    private val oneTry = Any()
 
     init {
         // Decrypting asks the Keystore, which is not for the main thread.
@@ -171,8 +172,8 @@ class SparkyFitnessLink internal constructor(
         send()
     }
 
-    /** Tries what waits now, and again after longer and longer until nothing does. */
-    private fun send() = synchronized(diary) {
+    /** Tries what waits now, and again after longer and longer until nothing does. It never waits for a try under way. */
+    private fun send() = synchronized(oneTry) {
         sending?.cancel()
         sending = io.launch {
             var wait = FIRST_WAIT_MS

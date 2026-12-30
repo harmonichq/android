@@ -17,8 +17,12 @@ import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.meals.MealAccount
 import com.harmonichq.watch.WatchCandy
 import fi.iki.elonen.NanoHTTPD
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -57,12 +61,15 @@ class SparkyFitnessLinkTest {
     /** What the diary keeps, by the ids it was sent, with [status] 201. */
     private val entries = mutableMapOf<String, JSONObject>()
 
+    private var slow: CountDownLatch? = null
+
     private val server = object : NanoHTTPD("127.0.0.1", 0) {
         override fun serve(session: IHTTPSession): Response {
             val files = HashMap<String, String>()
             session.parseBody(files)
             body = files["postData"].orEmpty()
             path = session.uri
+            slow?.await(20, TimeUnit.SECONDS)
             if (status == 201) JSONObject(body.ifEmpty { "{}" }).let { sent ->
                 val said = when (path) {
                     "/api/meal-types" -> """[{"id":"m9","name":"Blood sugar"}]"""
@@ -81,7 +88,7 @@ class SparkyFitnessLinkTest {
     @Before fun start() = server.start()
     @After fun stop() = server.stop()
 
-    private fun link() = SparkyFitnessLink(login, { SparkyFitness("http://127.0.0.1:${server.listeningPort}", it.key) }, CoroutineScope(Dispatchers.Unconfined), { it() }, files.root, { ZoneId.of("America/Phoenix") })
+    private fun link(io: CoroutineDispatcher = Dispatchers.Unconfined) = SparkyFitnessLink(login, { SparkyFitness("http://127.0.0.1:${server.listeningPort}", it.key) }, CoroutineScope(io), { it() }, files.root, { ZoneId.of("America/Phoenix") })
 
     @Test
     fun anAddressAndKeyTheServerTakesAreKept() {
@@ -186,7 +193,7 @@ class SparkyFitnessLinkTest {
             repeat(2) { watch(link).logged(LoggedCarbs("w1", at.epochSecond, 11), candy.id, 12) }
             watch(link).logged(LoggedCarbs("w2", at.epochSecond, 8), "one he removed", 2)
         }
-        assertEquals(Diary.Waiting(3, MealFailure.CantReach), link.waiting)
+        assertEquals(Diary.Waiting(3, MealFailure.Failed), link.waiting)
         // Renamed and corrected since: what waits keeps the name and carbs it was logged with, and the watch has the new ones.
         link.keep(candy.copy(name = "Skittles minis", carbs = 0.5))
         assertEquals(listOf(WatchCandy(candy.id, "Skittles minis", 500)), watch(link).candies)
@@ -197,6 +204,24 @@ class SparkyFitnessLinkTest {
         assertEquals(listOf("Carbs" to 15.0, "Skittles" to 10.8, "Carbs" to 8.0), entries.values.map { it.getString("food_name") to Math.round(carbsOf(it) * 10) / 10.0 })
         assertEquals(setOf("2026-03-14 19:30:00 m9"), entries.values.map { "${it.getString("entry_date")} ${it.getString("entry_time")} ${it.getString("meal_type_id")}" }.toSet())
         assertEquals("Skittles minis", again.candies.single().name)
+    }
+
+    @Test
+    fun aLogNeverWaitsForAServerThatDoesNotAnswer() {
+        link().connect("food.example.invalid", "made-up-key")
+        val link = link(Dispatchers.IO)
+        slow = CountDownLatch(1)
+        try {
+            runBlocking {
+                link.ate("p1", 0, Had.grams(15))
+                delay(300) // The first try is under way.
+                val began = System.nanoTime()
+                link.ate("p2", 0, Had.grams(4))
+                assertTrue(System.nanoTime() - began < 1_000_000_000)
+            }
+        } finally {
+            slow!!.countDown()
+        }
     }
 
     @Test
