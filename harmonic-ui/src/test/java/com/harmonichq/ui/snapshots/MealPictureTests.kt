@@ -65,8 +65,7 @@ class MealPictureTests {
     @Test fun shared() = page("shared") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
     @Test fun mp5() = page("mp5-scan") {
         scan(Scan.Code(FakeMeals.BREAD_CODE)); tap("2"); tap("Add")
-        claude!!.parts = { listOf(Said.Food("12g mayo, 4oz turkey breast, 1oz cheddar")) }
-        add("12g mayo, 4oz turkey breast, 1oz cheddar")
+        addEach("12g mayo, 4oz turkey breast, 1oz cheddar", food("Turkey breast", "4 oz", 118, 2, 24, 1), food("Cheddar", "1 oz", 115, 1, 7, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9))
     }
     @Test fun mp6() = page("mp6-find") { type("sweet") }
     @Test fun mp7() = page("mp7-notfound") { notFound() }
@@ -75,7 +74,7 @@ class MealPictureTests {
     @Test fun mp10() = page("mp10-food") { swap(); pick("0.5 cup") }
     @Test fun mp11() = page("mp11-name") { swap(); pick(", grilled zucchini") }
     @Test fun mp12() = page("mp12-servings") { tap("5 more"); tap("Lentil soup"); tap("1") }
-    @Test fun mp13() = page("mp13-long") { claude!!.parts = { listOf(Said.Food("")) }; meals.meal = FakeMeals.TACOS; add("Tacos, beans, rice, chips and guac, and a beer") }
+    @Test fun mp13() = page("mp13-long") { addEach("Tacos, beans, rice, chips and guac, and a beer", *FakeMeals.TACOS.ingredients.toTypedArray()) }
     @Test fun mp14() = page("mp14-saved") { swap(); tap("Save") }
     @Test fun mp15() = page("mp15-unfinished") { swap(); close(); tap("Meal") }
     @Test fun mp16() = page("mp16-unused") { swap(); tap("Save"); tap("Done"); tap("Meal") }
@@ -84,15 +83,20 @@ class MealPictureTests {
     @Test fun mp19() = page("mp19-scanned") { scan(Scan.Code(FakeMeals.BREAD_CODE)) }
     @Test fun mp20() = page("mp20-other") { tap("Roasted sweet potatoes"); tap("Other"); rule.onNodeWithContentDescription("Other").performTextInput("1/6") }
     @Test fun mp21() = page("mp21-frombolus", "Bolus") { swap() }
-    @Test fun sentences() = page("sentences") { add(PLUS); claude!!.parts = { listOf(Said.Food("")) }; meals.meal = FakeMeals.COOKIE; add("a cookie") }
+    @Test fun sentences() = page("sentences") { add(PLUS); claude!!.parts = { listOf(Said.Food("a cookie", "cookie")) }; meals.meal = FakeMeals.COOKIE; add("a cookie") }
+    @Test fun mr1() = page("mr1-looking") { claude!!.hold = CompletableDeferred(); sandwich() }
+    @Test fun mr2() = page("mr2-estimating") { meals.hold = CompletableDeferred(); sandwich() }
+    @Test fun mr3() = page("mr3-rows") { sandwich() }
+    @Test fun mr4() = page("mr4-parts") { sandwich(); pick("4 ingredients") }
+    @Test fun mr5() = page("mr5-part") { sandwich(); pick("4 ingredients"); pick("Sourdough bread") }
+    @Test fun mr6() = page("mr6-mixed") { meals.hold = CompletableDeferred(); add(PLUS) }
 
     private fun page(name: String, panel: String? = null, steps: () -> Unit) = picture(name, panel) {
         val today = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
         meals.past = FakeMeals.lunches(today)
         meals.recipes = FakeMeals.cooked(today, now.state.zone)
         for (words in listOf("150g grilled zucchini", "grilled zucchini 150g")) meals.estimates[words] = FakeMeals.ZUCCHINI
-        meals.meal = Meal("Sandwich", listOf(food("Turkey breast", "4 oz", 118, 2, 24, 1), food("Cheddar", "1 oz", 115, 1, 7, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9)))
-        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first())), Said.Food("150g grilled zucchini")) }
+        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first())), Said.Food("150g grilled zucchini", "grilled zucchini")) }
         tap("Meal")
         steps()
     }
@@ -105,9 +109,26 @@ class MealPictureTests {
             // The page draws the rice first.
             val lunch = past.first().let { it.copy(meal = it.meal.copy(ingredients = it.meal.ingredients.sortedBy { food -> food.name != "Brown rice" })) }
             val foods = lunch.meal.ingredients.mapIndexed { i, food -> food.name to FoodOf(lunch, i) }.toMap()
-            listOf(Said.Eaten(SWAP, listOf(lunch), leftOut = setOf(foods.getValue("Cherry tomatoes")), swaps = listOf(Swap(foods.getValue("Sweet potatoes"), Said.Food("grilled zucchini 150g")))))
+            listOf(Said.Eaten(SWAP, listOf(lunch), leftOut = setOf(foods.getValue("Cherry tomatoes")), swaps = listOf(Swap(foods.getValue("Sweet potatoes"), Said.Food("grilled zucchini 150g", "grilled zucchini")))))
         }
         add(SWAP)
+    }
+
+    /** A sandwich he describes, and an apple. */
+    private fun sandwich() {
+        meals.estimates["a turkey sandwich with cheddar and mayo"] = Meal("Turkey sandwich", listOf(
+            food("Sourdough bread", "2 slices", 220, 42, 8, 2), food("Turkey breast", "4 oz", 118, 2, 24, 1), food("Cheddar", "1 oz", 115, 1, 7, 9), food("Mayonnaise", "1 tbsp", 94, 0, 0, 10),
+        ))
+        meals.estimates["an apple"] = Meal("Apple", listOf(food("Apple", "1 medium", 95, 25, 0, 0)))
+        claude!!.parts = { listOf(Said.Food("a turkey sandwich with cheddar and mayo", "turkey sandwich"), Said.Food("an apple", "apple")) }
+        add("A turkey sandwich with cheddar and mayo, and an apple")
+    }
+
+    /** [words] that name each of [foods], and what they are estimated as. */
+    private fun addEach(words: String, vararg foods: Ingredient) {
+        for (it in foods) meals.estimates[it.name] = Meal(it.name, listOf(it))
+        claude!!.parts = { foods.map { Said.Food(it.name) } }
+        add(words)
     }
 
     private fun notFound() {
@@ -160,7 +181,7 @@ class MealPictureTests {
     @Test fun half() = picture("half", null) { evening(CUP); add("half of yesterday's lunch"); pick("White rice, cooked") }
     @Test fun halfRows() = picture("halfRows", null) { evening(CUP); add("half of yesterday's lunch") }
     @Test fun pastNotFound() = picture("pastNotFound", null) { evening(); claude!!.parts = { listOf(Said.NotFound("same as brunch last week")) }; add("same as brunch last week") }
-    @Test fun many() = picture("many") { tap("Meal"); meals.meal = FakeMeals.DINNER; add("dinner") }
+    @Test fun many() = picture("many") { tap("Meal"); addEach("dinner", *FakeMeals.DINNER.ingredients.toTypedArray()) }
     @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
     @Test fun unsaved() = picture("unsaved") { addLatte(); meals.failure = MealFailure.CantReach; tap("Save, use 13 g") }
     // From Now, at 8:10, over the reading that stands in every picture here.
@@ -285,7 +306,7 @@ class MealPictureTests {
 
     /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude; one the page draws at 12:24. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        val drawn = name.startsWith("mp") || name in setOf("shared", "sentences")
+        val drawn = name.startsWith("mp") || name.startsWith("mr") || name in setOf("shared", "sentences")
         claude = FakeClaude().takeIf { name in WITH_CLAUDE || drawn }
         if (panel == null || drawn) now.state = now.state.let { s -> (s.nowMs - (if (drawn) at(12, 24) else if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
@@ -342,6 +363,6 @@ class MealPictureTests {
         /** Of several foods nobody can tell which it is of. */
         val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"
-        val WITH_CLAUDE = setOf("same", "looking", "sameadded", "noclaude", "claudepanel", "half", "halfRows", "pastNotFound")
+        val WITH_CLAUDE = setOf("same", "looking", "sameadded", "noclaude", "claudepanel", "half", "halfRows", "pastNotFound", "many")
     }
 }

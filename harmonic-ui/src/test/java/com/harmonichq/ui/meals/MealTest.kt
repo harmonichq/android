@@ -203,13 +203,13 @@ class MealTest {
         tap("Save, use 24 g")
         assertEquals("24", carbs())
         val (saved, at) = meals.saved.single()
-        assertEquals("Milk Coffee, scrambled eggs, protein shake", saved.name)
-        assertEquals(FakeMeals.LATTE.ingredients + FakeMeals.EGGS.ingredients, saved.ingredients.dropLast(1))
+        assertEquals("Milk Coffee, two scrambled eggs, protein shake", saved.name)
+        assertEquals(FakeMeals.LATTE.ingredients + FakeMeals.EGGS.asOne("Two scrambled eggs"), saved.ingredients.dropLast(1))
         assertEquals(Macros(160, 9, 30, 2), saved.ingredients.last().macros)
         assertEquals("iced latte, two scrambled eggs", saved.words)
         assertEquals(now.state.nowMs, at)
         assertEquals(listOf(Mealtime.Lunch), meals.mealtimes)
-        assertTrue(shows("Milk Coffee, scrambled eggs, protein shake"))
+        assertTrue(shows("Milk Coffee, two scrambled eggs, protein shake"))
         assertTrue("nothing went to the pump", now.sent.isEmpty())
     }
 
@@ -219,14 +219,14 @@ class MealTest {
     fun hisApprovalSavesTheMealAndOnlyThenFillsCarbs() {
         val meals = bowl()
         assertEquals(listOf(FakeMeals.WORDS), meals.asked)
-        // The meal's figures, and the carbs of every food.
+        // The meal's figures, and those of its one food, as the ingredients behind it add up.
         assertTrue(shows("518 calories · 36 g protein · 12 g fat"))
-        for (figure in listOf("62", "45", "0", "9", "8")) assertTrue(figure, shows(figure))
+        assertTrue(rows("62") == 2 && shows("4 ingredients, unsure") && !has("White rice"))
         assertTrue(meals.saved.isEmpty())
         meals.hold = CompletableDeferred()
         tap("Save, use 62 g")
         assertTrue(shows("Saving") && !shows("Next"))
-        assertEquals(FakeMeals.BOWL.ingredients, meals.saved.single().first.ingredients)
+        assertEquals(ALL_WORDS to FakeMeals.BOWL.total, meals.saved.single().first.ingredients.single().let { it.name to it.macros })
         rule.runOnIdle { meals.hold!!.complete(Unit) }
         assertEquals("62", carbs())
         assertTrue(shows("Next"))
@@ -274,14 +274,14 @@ class MealTest {
         add("a cookie")
         tap("Save, add 28 g")
         assertEquals("90", carbs())
-        assertTrue(has(", steamed broccoli, Chocolate chip cookie"))
+        assertTrue(has(", some broccoli, A cookie"))
         field("Carbs").performTextReplacement("70")
-        assertTrue(!has("Chocolate chip cookie"))
+        assertTrue(!has("A cookie"))
         tap("Meal")
         add("a cookie")
         tap("Save, use 28 g, not 70 g")
         assertEquals("28", carbs())
-        assertTrue(shows("Chocolate chip cookie"))
+        assertTrue(shows("A cookie"))
     }
 
     @Test
@@ -304,7 +304,8 @@ class MealTest {
 
     @Test
     fun moreFoodsThanSparkyFitnessTakesCannotBeSaved() {
-        val meals = eaten(FakeMeals.BANANA).apply { meal = Meal("Banquet", List(25) { FakeMeals.COOKIE.ingredients.single().copy(name = "Cookie $it") }) }
+        claude = FakeClaude().apply { parts = { List(25) { Said.Food("cookie $it") } } }
+        val meals = eaten(FakeMeals.BANANA).apply { meal = FakeMeals.COOKIE }
         meal(meals)
         add("a banquet")
         rule.onNode(hasText("Save, use 700 g") and hasClickAction()).assertIsEnabled()
@@ -321,13 +322,13 @@ class MealTest {
         meal(meals)
         had("Milk Coffee")
         add("a cookie")
-        assertTrue(shows("Estimating…"))
+        assertTrue(shows("Estimating a cookie…"))
         // The latte's own figures are there; what the whole adds up to is not known.
-        assertEquals("the total, and that food", 2, rows("–"))
+        assertEquals("the total alone", 1, rows("–"))
         dark("Save")
         meals.meal = FakeMeals.COOKIE
         rule.runOnIdle { meals.hold!!.complete(Unit) }
-        assertTrue(!shows("Estimating…") && shows("Save, use 41 g"))
+        assertTrue(!has("Estimating") && shows("Save, use 41 g"))
     }
 
     @Test
@@ -370,15 +371,15 @@ class MealTest {
     }
 
     @Test
-    fun anAnswerForARowHeRemovedChangesNothing() {
+    fun anAnswerForWordsHeTookBackChangesNothing() {
         val meals = eaten().apply { hold = CompletableDeferred() }
         meal(meals)
         had("Milk Coffee")
         add("a cookie")
-        tap("A cookie")
-        tap("Remove")
+        tap("Edit")
+        enter("Tea", 1, 1, 1, 1)
         rule.runOnIdle { meals.hold!!.complete(Unit) }
-        assertTrue(shows("Save, use 13 g") && !has("White rice"))
+        assertTrue(shows("Save, use 14 g") && !has("A cookie"))
     }
 
     @Test
@@ -395,7 +396,7 @@ class MealTest {
         meals.hold = CompletableDeferred()
         add("a cookie")
         rule.runOnIdle { before.complete(Unit) }
-        assertTrue("its own answer is still to come", shows("Estimating…") && !has("White rice"))
+        assertTrue("its own answer is still to come", shows("Estimating…") && !has("ingredients"))
         rule.runOnIdle { meals.hold!!.complete(Unit) }
         assertTrue(shows("Save, use 62 g"))
         assertEquals(2, meals.asked.size)
@@ -724,8 +725,8 @@ class MealTest {
         assertTrue("nothing before he approves", meals.saved.isEmpty())
         tap("Save, use 43 g")
         val saved = meals.saved.single().first
-        assertEquals(sandwich.ingredients + FakeMeals.EGGS.ingredients, saved.ingredients)
-        assertEquals("Turkey Sandwich, scrambled eggs", saved.name)
+        assertEquals(sandwich.ingredients + FakeMeals.EGGS.asOne("Two eggs"), saved.ingredients)
+        assertEquals("Turkey Sandwich, two eggs", saved.name)
         assertEquals("the usual, two eggs", saved.words)
         assertEquals("43", carbs())
         assertTrue("nothing went to the pump", now.sent.isEmpty())
@@ -745,24 +746,144 @@ class MealTest {
     }
 
     @Test
-    fun allThereIsToEstimateIsOneEstimate() {
-        said({ Said.Food("toast") }, same, { Said.Food("jam") })
-        val meals = lunches()
-        meals.estimates["toast, jam"] = FakeMeals.COOKIE
+    fun eachFoodHeNamesIsARowAndAnEstimateAskedForTogether() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") }, { Said.Food("an apple", "apple") })
+        val (meals, holds) = slow("a turkey sandwich with mayo" to SUB, "an apple" to APPLE)
         meal(meals)
-        add("toast, same as lunch yesterday and jam")
-        assertEquals(listOf("toast, jam"), meals.asked)
-        order("Chocolate chip cookie", "Turkey sandwich")
+        add(TWO)
+        assertEquals("both before either is answered", listOf("a turkey sandwich with mayo", "an apple"), meals.asked)
+        assertTrue(shows("Estimating…"))
+        dark("Save")
+        rule.runOnIdle { holds[1].complete(Unit) }
+        assertTrue("the apple stands while the sandwich is waited for", shows("Apple") && shows("1 medium, estimated") && shows("Estimating turkey sandwich…"))
+        dark("Save")
+        rule.runOnIdle { holds[0].complete(Unit) }
+        assertTrue(!has("Estimating") && shows("Turkey sandwich") && shows("3 ingredients, estimated") && !has("Mayonnaise"))
+        order("Turkey sandwich", "Apple")
+        val saved = approved(meals, 69)
+        // 42 + 2 + 0 of the sandwich.
+        assertEquals(listOf("Turkey sandwich" to Macros(432, 44, 32, 13), "Apple" to Macros(95, 25, 0, 0)), saved.ingredients.map { it.name to it.macros })
+        assertEquals("Turkey sandwich, apple" to TWO, saved.name to saved.words)
     }
 
     @Test
-    fun wordsWithNoPastMealGoToTheEstimateAsHeTypedThem() {
-        claude = FakeClaude().apply { parts = { listOf(Said.Food("two eggs"), Said.Food("toast")) } }
-        val meals = lunches()
-        meal(meals)
-        add("two eggs on toast")
-        assertEquals(listOf("two eggs on toast"), meals.asked)
+    fun logCarbsGetsTheSumOfTheIngredients() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") }, { Said.Food("an apple", "apple") })
+        val meals = lunches().apply { estimates["a turkey sandwich with mayo"] = SUB; estimates["an apple"] = APPLE }
+        meal(meals, "Log carbs")
+        add(TWO)
+        approved(meals, SUB.total.carbs + APPLE.total.carbs)
     }
+
+    @Test
+    fun hisWordsShowOnceWhileHeWaits() {
+        val claude = said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") }, { Said.Food("an apple", "apple") }).apply { hold = CompletableDeferred() }
+        val meals = lunches().apply { hold = CompletableDeferred() }
+        meal(meals)
+        add(TWO)
+        fun once() = rule.onAllNodesWithText(TWO, substring = true, ignoreCase = true).fetchSemanticsNodes().size == 1 && rows("–") == 1 && !has("Waiting for")
+        assertTrue(once() && shows("Looking in your diary…"))
+        rule.runOnIdle { claude.hold!!.complete(Unit) }
+        assertTrue(once() && shows("Estimating…") && !has("sandwich…") && !shows("Apple"))
+    }
+
+    @Test
+    fun oneFoodWithNoEstimateKeepsTheOther() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") }, { Said.Food("an apple", "apple") })
+        val meals = FakeMeals().apply { estimates["a turkey sandwich with mayo"] = SUB; estimates["an apple"] = APPLE; failures["an apple"] = MealFailure.TooSlow }
+        meals.past = lunches().past
+        meal(meals)
+        add(TWO)
+        assertTrue(shows("Apple") && shows("SparkyFitness took too long") && shows("44") && shows("Apple needs carbs"))
+        dark("Save")
+        meals.failures.clear()
+        tap("Apple")
+        tap("Try again")
+        assertEquals("the apple alone, again", listOf("a turkey sandwich with mayo", "an apple", "an apple"), meals.asked)
+        approved(meals, 69)
+    }
+
+    /** The sandwich alone, and its ingredients. */
+    private fun ingredients(): FakeMeals {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") })
+        val meals = lunches().apply { meal = SUB }
+        meal(meals)
+        add("a turkey sandwich with mayo")
+        pick("3 ingredients")
+        return meals
+    }
+
+    @Test
+    fun anIngredientHeChangesOrRemovesTakesTheFoodAlong() {
+        val meals = ingredients()
+        assertTrue(shows("44") && shows("432 calories · 32 g protein · 13 g fat") && shows("2 slices, estimated"))
+        pick("Sourdough bread")
+        field("Amount").performTextReplacement("50")
+        tap("Done")
+        assertTrue("half the bread", shows("23") && shows("21"))
+        pick("Mayonnaise")
+        back()
+        pick("Mayonnaise")
+        tap("Remove")
+        assertTrue(!has("Mayonnaise") && shows("228 calories · 28 g protein · 2 g fat"))
+        tap("Done")
+        assertTrue(shows("2 ingredients, estimated"))
+        assertEquals(listOf("Turkey sandwich" to Macros(228, 23, 28, 2)), approved(meals, 23).ingredients.map { it.name to it.macros })
+    }
+
+    @Test
+    fun theLastIngredientRemovedTakesTheFoodWithIt() {
+        ingredients()
+        for (name in listOf("Sourdough bread", "Turkey breast")) { pick(name); tap("Remove") }
+        tap("Done")
+        assertTrue("its amount is not the mayonnaise's", shows("Estimated") && !has("tbsp"))
+        tap("Turkey sandwich")
+        pick("Mayonnaise")
+        tap("Remove")
+        assertTrue(!has("Save") && !has("estimated"))
+    }
+
+    @Test
+    fun removeOnTheIngredientsTakesTheWholeFood() {
+        ingredients()
+        tap("Remove")
+        assertTrue(!has("Save") && !has("Sourdough bread"))
+    }
+
+    @Test
+    fun theSentenceFindsTheSavedMealAgain() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") }, { Said.Food("an apple", "apple") })
+        val meals = lunches().apply { estimates["a turkey sandwich with mayo"] = SUB; estimates["an apple"] = APPLE }
+        meal(meals)
+        add(TWO)
+        val saved = approved(meals, 69)
+        meals.past = listOf(PastMeal("p9", saved, today.minusDays(1), "lunch", LocalTime.of(12, 40)))
+        reopen()
+        type(TWO)
+        assertTrue(shows("Matches") && shows("Turkey sandwich, apple"))
+    }
+
+    @Test
+    fun aNotFoundMealHeHasEstimatedHasSparkyFitnessesNameForIt() {
+        said({ Said.NotFound("lunch yesterday") })
+        val meals = lunches().apply { meal = FakeMeals.BOWL }
+        meal(meals)
+        add("lunch yesterday")
+        pick("Not found")
+        tap("Estimate")
+        val saved = approved(meals, 62)
+        assertEquals(Triple("Chicken Rice Bowl", listOf("Chicken Rice Bowl"), ""), Triple(saved.name, saved.ingredients.map { it.name }, saved.words))
+    }
+
+    /** A server that answers each of [estimates] only once its own hold is let go, in their order. */
+    private fun slow(vararg estimates: Pair<String, Meal>): Pair<FakeMeals, List<CompletableDeferred<Unit>>> {
+        val holds = estimates.map { CompletableDeferred<Unit>() }
+        return lunches().apply { estimates.forEachIndexed { i, (words, meal) -> this.estimates[words] = meal; this.holds[words] = holds[i] } } to holds
+    }
+
+    private val SUB = Meal("Turkey sandwich", listOf(ingredient("Sourdough bread", "2 slices", Macros(220, 42, 8, 2)), ingredient("Turkey breast", "4 oz", Macros(118, 2, 24, 1)), ingredient("Mayonnaise", "1 tbsp", Macros(94, 0, 0, 10))))
+    private val APPLE = Meal("Apple", listOf(ingredient("Apple", "1 medium", Macros(95, 25, 0, 0))))
+    private fun ingredient(name: String, portion: String, figures: Macros) = Ingredient(name, portion, 100.0, figures)
 
     @Test
     fun wordsThatNameNoFoodAreNotEstimated() {
@@ -850,9 +971,9 @@ class MealTest {
         val meals = lunches()
         meal(meals, time = LocalTime.of(18, 0))
         add(SAME_AND_EGGS)
-        tap(SAME_AND_EGGS.replaceFirstChar(Char::uppercase))
         assertTrue(shows("Looking in your diary…"))
-        tap("Remove")
+        tap("Edit")
+        enter("Tea", 1, 1, 1, 1)
         rule.runOnIdle { claude.hold!!.complete(Unit) }
         assertTrue(meals.asked.isEmpty() && shows("Dinner") && !has("Turkey sandwich"))
     }
@@ -863,8 +984,8 @@ class MealTest {
         val meals = lunches().apply { holdLists = CompletableDeferred() }
         meal(meals)
         add("same as lunch yesterday")
-        tap("Same as lunch yesterday")
-        tap("Remove")
+        tap("Edit")
+        enter("Tea", 1, 1, 1, 1)
         rule.runOnIdle { meals.holdLists!!.complete(Unit) }
         assertTrue(claude.asked.isEmpty())
     }
@@ -1016,7 +1137,7 @@ class MealTest {
     private fun answered(typed: String, grams: Int, part: (JSONObject) -> String): Pair<FakeMeals, Meal> {
         val meals = kitchen { Said.Food("") }
         meals.estimates["zucchini"] = FakeMeals.ZUCCHINI
-        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"$typed",${part(it)}}]}""" }
+        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"$typed","name":"",${part(it)}}]}""" }
         add(typed)
         return meals to approved(meals, grams)
     }
@@ -1039,19 +1160,20 @@ class MealTest {
 
     @Test
     fun newFoodGoesFromClaudesAnswerToCarbs() {
-        val (meals, _) = answered("zucchini", 5) { """"kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]""" }
+        val (meals, saved) = answered("zucchini", 5) { """"kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]""" }
         assertEquals(listOf("zucchini"), meals.asked)
+        assertEquals("Zucchini", saved.ingredients.single().name)
     }
 
     @Test
     fun aDropAndASwapInAShareGoFromClaudesAnswerToCarbs() {
         val (meals, saved) = answered("half of yesterday's lunch, no tomatoes, zucchini and not sweet potatoes", 18) {
             """"kind":"past_meal","numbers":[1],"amount":{"number":0.5,"kind":"share","unit":""},"left_out":[${it.food("Cherry tomatoes")}],
-            "swaps":[{"food":${it.food("Sweet potatoes")},"words":"zucchini","kind":"food","numbers":[],"amount":null}],"amounts":[]"""
+            "swaps":[{"food":${it.food("Sweet potatoes")},"words":"zucchini","name":"zucchini","kind":"food","numbers":[],"amount":null}],"amounts":[]"""
         }
         assertEquals("only the zucchini", listOf("zucchini"), meals.asked)
         // All of the zucchini, and half of the rice's 23 g and of the turkey's 2 g.
-        assertEquals(listOf("Grilled zucchini" to 5, "Brown rice" to 12, "Turkey breast" to 1), saved.ingredients.map { it.name to it.macros.carbs })
+        assertEquals(listOf("Zucchini" to 5, "Brown rice" to 12, "Turkey breast" to 1), saved.ingredients.map { it.name to it.macros.carbs })
     }
 
     @Test
@@ -1589,7 +1711,7 @@ class MealTest {
         meal(meals)
         enter("Shake", 160, 9, 30, 2)
         add(SAME_AND_EGGS)
-        pick("Scrambled eggs")
+        pick("2 large, estimated")
         field("Carbs").performTextReplacement("5")
         rule.onNodeWithContentDescription("Name").performTextReplacement("My eggs")
         tap("Done")
@@ -1726,7 +1848,7 @@ class MealTest {
         stand()
         rule.onAllNodes(hasText("Edit") and hasClickAction()).onFirst().performClick()
         add("two eggs")
-        assertTrue("one cookie is left", rows("Chocolate chip cookie") == 1 && shows("Save, use 32 g"))
+        assertTrue("one cookie is left", rows("A cookie") == 1 && shows("Save, use 32 g"))
     }
 
     // Not found
@@ -1826,7 +1948,7 @@ class MealTest {
         back()
         assertTrue(shows("Save, use 13 g"))
         add("two eggs")
-        assertTrue(shows("Whole milk") && shows("Espresso") && shows("Scrambled eggs") && shows("Save, use 15 g"))
+        assertTrue(shows("Whole milk") && shows("Espresso") && shows("Two eggs") && shows("Save, use 15 g"))
         back()
         assertEquals("", carbs())
         // His rows wait where he left them.
@@ -1895,8 +2017,8 @@ class MealTest {
         rule.runOnIdle { meals.hold!!.complete(Unit) }
         tapAtOnce("Save, use 62 g")
         assertTrue(meals.saved.isEmpty())
-        // Done on a food stands where Save comes.
-        pick("Teriyaki sauce")
+        // Done on its ingredients stands where Save comes.
+        pick("4 ingredients")
         tap("Done")
         tapAtOnce("Save, use 62 g")
         assertTrue(meals.saved.isEmpty())
@@ -1907,11 +2029,14 @@ class MealTest {
     @Test
     fun aSecondTapOnRemoveTakesNothingMore() {
         bowl()
+        pick("4 ingredients")
         tap("White rice, cooked")
         stand()
         val remove = rule.onNode(hasText("Remove") and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         rule.runOnIdle { remove(); remove() }
-        assertTrue(shows("Save, use 17 g") && has("Grilled chicken thigh"))
+        assertTrue(has("Grilled chicken thigh"))
+        tap("Done")
+        assertTrue(shows("Save, use 17 g") && has("3 ingredients"))
     }
 
     @Test
@@ -1932,14 +2057,16 @@ class MealTest {
     @Test
     fun aFigureHeCorrectsIsTheOneSavedAndUsed() {
         val meals = bowl()
+        pick("4 ingredients")
         pick("Teriyaki sauce")
         field("Carbs").performTextReplacement("14")
         tap("Done")
         pick("Steamed broccoli")
         tap("Remove")
         assertTrue("his figure is no estimate", !has("unsure") && !has("2 tbsp, estimated"))
+        tap("Done")
         tap("Save, use 59 g")
-        assertEquals(listOf(Macros(205, 45, 4, 0), Macros(210, 0, 26, 11), Macros(48, 14, 2, 0)), meals.saved.single().first.ingredients.map { it.macros })
+        assertEquals(ALL_WORDS to Macros(463, 59, 32, 11), meals.saved.single().first.ingredients.single().let { it.name to it.macros })
         assertEquals("59", carbs())
     }
 
@@ -1960,6 +2087,7 @@ class MealTest {
     @Test
     fun aFoodWithNoAmountOrNoNameCannotBeDone() {
         bowl()
+        pick("4 ingredients")
         tap("White rice, cooked")
         for (none in listOf("", "0", ".")) {
             field("Amount").performTextReplacement(none)
@@ -1974,9 +2102,11 @@ class MealTest {
     @Test
     fun aCorrectedFigureStandsWhenAmountIsOnlyTouched() {
         bowl()
+        pick("4 ingredients")
         tap("White rice, cooked")
         field("Carbs").performTextReplacement("60")
         field("Amount").performTextInputSelection(TextRange(0))
+        tap("Done")
         tap("Done")
         tap("Save, use 77 g")
         assertEquals("77", carbs())
@@ -2019,7 +2149,7 @@ class MealTest {
         tap("Save, use 62 g")
         assertTrue(shows("Meal not saved · Can't reach SparkyFitness") && !shows("Next"))
         // Its figures stay as they were sent, and a try again is for the same meal at the same time.
-        rule.onNodeWithText("Teriyaki sauce", substring = true).assertIsNotEnabled()
+        rule.onNodeWithText("4 ingredients", substring = true).assertIsNotEnabled()
         rule.onNodeWithText(MORE).assertDoesNotExist()
         rule.onNodeWithText("Edit").assertDoesNotExist()
         meals.failure = null
@@ -2135,11 +2265,11 @@ class MealTest {
         meals.failure = null
         meals.meal = FakeMeals.COOKIE
         back()
-        assertTrue(!has("White rice"))
+        assertTrue(!has("4 ingredients"))
         add("a cookie")
         tap("Save, use 28 g")
         assertEquals("28", carbs())
-        assertEquals(listOf(FakeMeals.COOKIE.ingredients), meals.diary.map { it.first.ingredients })
+        assertEquals(listOf(listOf(FakeMeals.COOKIE.asOne("A cookie"))), meals.diary.map { it.first.ingredients })
     }
 
     @Test
@@ -2193,7 +2323,7 @@ class MealTest {
         assertEquals("", carbs())
         tap("Meal")
         rule.runOnIdle { meals.hold!!.complete(Unit) }
-        assertTrue("he is looking at it again", has("Meal not saved") && has("White rice"))
+        assertTrue("he is looking at it again", has("Meal not saved") && has("4 ingredients"))
     }
 
     @Test
@@ -2627,7 +2757,7 @@ class MealTest {
         tap("Meal")
         assertTrue(shows("Not finished") && shows("Started 8:10"))
         pick("Started 8:10")
-        assertTrue(has("Whole milk") && has("White rice") && shows("Save"))
+        assertTrue(has("Whole milk") && has("4 ingredients") && shows("Save"))
         close()
         at(10, 11)
         tap("Meal")
@@ -2830,6 +2960,9 @@ class MealTest {
     }
 
     private companion object {
+        /** All he typed for [FakeMeals.BOWL], as the name of the one food it is with no Claude. */
+        val ALL_WORDS = FakeMeals.WORDS.replaceFirstChar(Char::uppercase)
+        const val TWO = "a turkey sandwich with mayo and an apple"
         const val BOX = "Type what you’re eating"
         const val MORE = "Type anything else"
         const val SAME_AND_EGGS = "same as lunch yesterday and two eggs"

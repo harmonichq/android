@@ -49,16 +49,28 @@ class ClaudeTest {
         answer = 200 to """{"type":"message","role":"assistant","model":"claude-opus-5-6","content":[{"type":"thinking","thinking":"","signature":"s"},$said],"stop_reason":"$stop"}"""
     }
 
-    private fun part(words: String, kind: String, vararg numbers: Int, amount: String = "null", leftOut: List<Int> = emptyList(), swaps: List<String> = emptyList(), amounts: List<String> = emptyList()) =
-        """{"words":"$words","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"left_out":$leftOut,"swaps":$swaps,"amounts":$amounts}"""
+    private fun part(words: String, kind: String, vararg numbers: Int, amount: String = "null", leftOut: List<Int> = emptyList(), swaps: List<String> = emptyList(), amounts: List<String> = emptyList(), name: String = "") =
+        """{"words":"$words","name":"$name","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"left_out":$leftOut,"swaps":$swaps,"amounts":$amounts}"""
     private fun amount(number: String, kind: String = "share", unit: String = "") = """{"number":$number,"kind":"$kind","unit":"$unit"}"""
-    private fun swap(food: Int, words: String, kind: String = "food", vararg numbers: Int, amount: String = "null") =
-        """{"food":$food,"words":"$words","kind":"$kind","numbers":${numbers.toList()},"amount":$amount}"""
+    private fun swap(food: Int, words: String, kind: String = "food", vararg numbers: Int, amount: String = "null", name: String = "") =
+        """{"food":$food,"words":"$words","name":"$name","kind":"$kind","numbers":${numbers.toList()},"amount":$amount}"""
     private fun parts(vararg parts: String, mealtime: String = "null") = says("""{"parts":[${parts.joinToString(",")}],"mealtime":$mealtime}""")
 
     @Test fun `a sentence is a past meal and food to estimate`() {
         parts(part("same as lunch yesterday", "past_meal", 1), part("two eggs", "food"), mealtime = "\"dinner\"")
         assertEquals(Sorted(listOf(Said.Eaten("same as lunch yesterday", listOf(PAST[0])), Said.Food("two eggs")), Mealtime.Dinner), sort())
+    }
+
+    @Test fun `each food he names is a part, with the name he calls it`() {
+        parts(part("a turkey sandwich with mayo", "food", name = "turkey sandwich"), part("an apple", "food", name = " apple "), part("same as lunch yesterday", "past_meal", 1, swaps = listOf(swap(5, "80 g quinoa", name = "quinoa"))))
+        val said = sort().parts
+        assertEquals(listOf(Said.Food("a turkey sandwich with mayo", "turkey sandwich"), Said.Food("an apple", "apple")), said.take(2))
+        assertEquals(Said.Food("80 g quinoa", "quinoa"), (said[2] as Said.Eaten).swaps.single().new)
+        // It is asked for the name, of a swap's new food too, and an answer with none is a failed one.
+        val schema = JsonParser.parseString(asked.single().body).asJsonObject.getAsJsonObject("output_config").getAsJsonObject("format").toString()
+        assertEquals(2, Regex(""""words","name"""").findAll(schema).count())
+        parts("""{"words":"$WORDS","kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]}""")
+        assertEquals(MealFailure.CantReachClaude, failure { sort() })
     }
 
     @Test fun `one request, with the key in a header and the model's own settings`() {
@@ -287,14 +299,14 @@ class ClaudeTest {
         sort()
         val names = Regex("\"([a-z_]+)\":").findAll(JsonParser.parseString(asked.single().body).asJsonObject.getAsJsonObject("output_config").toString()).map { it.groupValues[1] }.toSet()
         val schema = setOf("effort", "format", "type", "schema", "additionalProperties", "required", "properties", "items", "enum", "anyOf")
-        assertEquals(setOf("parts", "words", "kind", "numbers", "number", "unit", "amount", "amounts", "left_out", "swaps", "food", "mealtime"), names - schema)
+        assertEquals(setOf("parts", "words", "name", "kind", "numbers", "number", "unit", "amount", "amounts", "left_out", "swaps", "food", "mealtime"), names - schema)
     }
 
     private companion object {
         const val KEY = "made-up-claude-key"
         const val WORDS = "same as lunch yesterday and two eggs"
         /** An answer with nothing wrong in it. */
-        const val ALL = """{"words":"$WORDS","kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]}"""
+        const val ALL = """{"words":"$WORDS","name":"","kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]}"""
         val NOW: ZonedDateTime = ZonedDateTime.parse("2026-03-14T18:05-07:00")
         fun food(name: String) = Ingredient(name, "180 g", 180.0, Macros(4111, 4222, 4333, 4444), others = mapOf("sodium" to 4555.0), known = KnownFood("food-id", "variant-id"))
         val RECIPES = Recipes(

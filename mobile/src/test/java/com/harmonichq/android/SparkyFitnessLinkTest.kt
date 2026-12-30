@@ -22,6 +22,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -69,6 +71,7 @@ class SparkyFitnessLinkTest {
             session.parseBody(files)
             body = files["postData"].orEmpty()
             path = session.uri
+            if (path == "/api/foods/estimate-food-photo") slow?.countDown()
             slow?.await(20, TimeUnit.SECONDS)
             if (status == 201) JSONObject(body.ifEmpty { "{}" }).let { sent ->
                 val said = when (path) {
@@ -209,6 +212,21 @@ class SparkyFitnessLinkTest {
         SuggestionsOnWatch(ApplicationProvider.getApplicationContext(), again) { harmonic += it.grams }
             .let { on -> runBlocking { on.logged(LoggedCarbs("w3", at.epochSecond, renamed.thousandths * 12 / 1000), renamed.id, 12) } }
         assertEquals(6 to ("Skittles minis" to 6.0), harmonic.single() to entries.values.last().let { it.getString("food_name") to carbsOf(it) })
+    }
+
+    @Test
+    fun twoEstimatesAreAskedForAtOnce() {
+        link().connect("food.example.invalid", "made-up-key")
+        val link = link(Dispatchers.IO)
+        status = 200
+        answer = """{"meal_summary":"Apple","items":[{"name":"Apple","portion_description":"1 medium","estimated_grams":182,"calories_kcal":95,"carbs_g":25,"protein_g":0,"fat_g":0}]}"""
+        // It answers neither until it has both.
+        val both = CountDownLatch(2)
+        slow = both
+        val began = System.nanoTime()
+        val meals = runBlocking { listOf("an apple", "a pear").map { async { link.estimate(it) } }.awaitAll() }
+        assertEquals(listOf(25, 25), meals.map { it.total.carbs })
+        assertTrue("neither waited for the other", both.count == 0L && System.nanoTime() - began < 10_000_000_000)
     }
 
     @Test

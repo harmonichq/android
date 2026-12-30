@@ -1,5 +1,5 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Built. Revised and locked again 2026-12-30 (#434): "locked". The revision is not built yet
+Status: locked 2026-12-29 by Connor: "Locked". Built. Revised and locked again 2026-12-30 (#434): "locked". Built
 Embodiment: shipped (revise). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark, normal text size
 Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also writes `build/meal-page.html` to tap through. Every food and figure is made up. Now, Settings and the panels Bolus and Log carbs are as in `mw2-usual-1`, `mw7` and `mw11`. The revision is `mockups/now/mr*.png`, drawn by `mockups/meal_parts.py`, which writes `build/meal-parts.html` to tap through. Where the two differ, `mr*` holds

@@ -124,7 +124,8 @@ internal val MealEntry.title: String? get() = if (isSaved) "Saved" else when (va
     MealEntry.Stage.Cooked -> COOKED
     MealEntry.Stage.Name -> "Meal name"
     is MealEntry.Stage.HowMuch -> s.what.name
-    is MealEntry.Stage.Fix -> rows.find { it.id == s.id }?.title.orEmpty()
+    is MealEntry.Stage.Parts -> row(s.id)?.title.orEmpty()
+    is MealEntry.Stage.Fix -> row(s.id)?.title.orEmpty()
     is MealEntry.Stage.New -> s.name.ifEmpty { ENTER_NUMBERS }
 }
 
@@ -192,7 +193,8 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
             MealEntry.Stage.Cooked -> LazyColumn(Modifier.weight(1f)) { items(entry.cooked) { OfferedRow(it.name, it.under) { if (settled()) entry.add(it) } } }
             MealEntry.Stage.Name -> MealName(entry, kind, settled)
             is MealEntry.Stage.HowMuch -> key(s.what, s.row) { HowMuch(entry, s, kind, settled) }
-            is MealEntry.Stage.Fix -> entry.rows.find { it.id == s.id }?.let { RowPanel(entry, it, it.name, kind, settled) }
+            is MealEntry.Stage.Parts -> entry.row(s.id)?.let { Ingredients(entry, it, kind, settled) }
+            is MealEntry.Stage.Fix -> entry.row(s.id)?.let { RowPanel(entry, it, it.name, kind, settled) }
             is MealEntry.Stage.New -> RowPanel(entry, null, s.name, kind, settled)
         }
     }
@@ -313,7 +315,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     val scanner = LocalBarcodeScanner.current
     val lacking = entry.lacking
     Total(entry.meal?.total, when {
-        lacking == null -> null
+        lacking == null || lacking.awaited -> null
         lacking.waiting -> "Waiting for ${lacking.name.within()}"
         else -> "${lacking.title} needs ${if (lacking.failure == MealFailure.NoAmount) "an amount" else "carbs"}"
     }, Modifier.padding(top = 6.dp))
@@ -329,6 +331,10 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
                 }
             }
             HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+            entry.work(said)?.let {
+                Row(Modifier.fillMaxWidth().height(48.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Working(it, HarmonicType.Secondary, kind.container) }
+                HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+            }
         }
         items(entry.listed, key = { it.id }) { FoodRow(it, !stands) { entry.fix(it.id) } }
         // Each name on one line.
@@ -356,6 +362,18 @@ private fun Total(total: Macros?, why: String?, modifier: Modifier) = Column(mod
         Text("g carbs", style = HarmonicType.Body, modifier = Modifier.padding(start = 6.dp).alignByBaseline())
     }
     Text(total?.run { "$calories calories · $protein g protein · $fat g fat" } ?: why.orEmpty(), style = Under, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+}
+
+/** What an estimated [food] is made of, each to change or remove; the food and its carbs follow. */
+@Composable
+private fun ColumnScope.Ingredients(entry: MealEntry, food: MealEntry.Row, kind: ButtonKind, settled: Settled) {
+    Total(food.food?.macros, null, Modifier)
+    HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
+    LazyColumn(Modifier.weight(1f, fill = false)) { items(food.parts, key = { it.id }) { FoodRow(it, true) { if (settled()) entry.fixPart(it.id) } } }
+    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        HarmonicButton("Remove", onClick = { if (settled()) entry.remove(food.id) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
+        HarmonicButton("Done", onClick = { if (settled()) entry.seenParts() }, kind = kind, modifier = Modifier.weight(1f))
+    }
 }
 
 /** The meal's own name, to change. With none it is made from the foods again. */
@@ -397,7 +415,7 @@ private fun HowMuch(entry: MealEntry, s: MealEntry.Stage.HowMuch, kind: ButtonKi
         Choice("Other", false, kind, Modifier.clickable(role = Role.Button) { if (settled()) entry.typeCount() })
     }
     Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!s.adds) HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
+        if (!s.adds) HarmonicButton("Remove", onClick = { if (settled()) entry.remove(s.row) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
         HarmonicButton(if (s.adds) "Add" else "Done", onClick = { if (settled() && count != null) entry.have(count) }, kind = kind, enabled = some != null, modifier = Modifier.weight(1f))
     }
 }
@@ -471,14 +489,15 @@ private fun Modifier.fadesDown(more: () -> Boolean) = graphicsLayer(compositingS
 @Composable
 private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
     val food = row.food
+    val amount = if (row.parts.size > 1) "${row.parts.size} ingredients" else food?.portion.orEmpty()
     Row(Modifier.fillMaxWidth().clickable(enabled = fixable, onClickLabel = "Change", role = Role.Button, onClick = onFix).heightIn(min = 61.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 12.dp)) {
             Text(row.title, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (food != null) Text(buildAnnotatedString {
-                append(listOfNotNull(food.portion.ifBlank { null }, row.source(food)?.takeIf { !food.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase))
-                if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(if (food.portion.isBlank()) "Unsure" else ", unsure") }
+                append(listOfNotNull(amount.ifBlank { null }, row.source(food)?.takeIf { !food.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase))
+                if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(if (amount.isBlank()) "Unsure" else ", unsure") }
             }, style = Small)
-            else if (row.waiting) Text(row.work, style = Small)
+            else if (row.waiting) Text(LOOKING_UP, style = Small)
             else Text(if (row.estimable) "Not found. Tap to fix" else row.failure?.words.orEmpty(), style = Small.copy(color = HarmonicColors.Amber))
         }
         Row {
@@ -583,7 +602,7 @@ private const val COOKED = "Cooked this week"
 private const val COOKED_SHOWN = 2
 private const val ENTER_NUMBERS = "Enter numbers"
 private const val SCANNER_NOT_READY = "Scanner not ready"
-private val MealEntry.Row.work get() = if (asked != null) "Looking in your diary…" else if (barcode.isEmpty()) "Estimating…" else "Looking up barcode…"
+private const val LOOKING_UP = "Looking up barcode…"
 private val MACROS = listOf("Calories", "Carbs", "Protein", "Fat")
 /** The carbs come first on a food's panel too: they go into the dose. */
 private val CARBS_FIRST = listOf(1, 0, 2, 3)
@@ -597,8 +616,8 @@ private val Macros.all get() = listOf(calories, carbs, protein, fat)
 private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: String, kind: ButtonKind, settled: Settled) {
     val buttons = Modifier.padding(top = 12.dp)
     if (row?.waiting == true) {
-        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { Working(row.work, HarmonicType.Secondary, kind.container) }
-        HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = buttons.fillMaxWidth())
+        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { Working(LOOKING_UP, HarmonicType.Secondary, kind.container) }
+        HarmonicButton("Remove", onClick = { if (settled()) entry.remove(row.id) }, kind = ButtonKind.Secondary, modifier = buttons.fillMaxWidth())
         return
     }
     if (row?.estimable == true) {
@@ -688,7 +707,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     val much = amount.toDoubleOrNull() ?: 0.0
     val measured = much > 0 || food.amount <= 0 && amount.isEmpty()
     Row(buttons, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (row != null) HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
+        if (row != null) HarmonicButton("Remove", onClick = { if (settled()) entry.remove(row.id) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
         HarmonicButton(
             "Done",
             onClick = tapped@{
@@ -728,7 +747,7 @@ internal fun Failed(words: String, onAgain: () -> Unit) {
 @Composable
 private fun Working(word: String, style: TextStyle, color: Color) {
     CircularProgressIndicator(Modifier.padding(end = 4.dp).size(16.dp), color = color, trackColor = HarmonicColors.Rule, strokeWidth = 2.5.dp)
-    Text(word, style = style)
+    Text(word, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** In the button's place while SparkyFitness works. */
