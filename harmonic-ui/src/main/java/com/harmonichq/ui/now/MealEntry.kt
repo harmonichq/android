@@ -890,6 +890,9 @@ internal class MealEntry(
         }
     }
 
+    /** [meal] that he had on [day], picked on Food: its foods are rows as from the list. */
+    fun addAgain(meal: Meal, day: LocalDate) = add(Offered.Eaten(meal.name, "", listOf(meal to From.Eaten(day(day, local(openedMs).toLocalDate())))))
+
     /** The line under Cooked this week that opens the rest. */
     fun showCooked() {
         if (stage == Stage.Table) stage = Stage.Cooked

@@ -273,12 +273,15 @@ fun HarmonicApp(
         val shownTab = if (route in listOf(DAY_CHART, EVENT_DAY, EVENT_CHART)) Tab.Day else tab
         LaunchedEffect(shownTab) { onTab(shownTab) }
         val wide = LocalConfiguration.current.screenWidthDp >= 600
-        val onSelect: (Tab) -> Unit = { navController.selectTab(it) }
         val questions = day.state.prompts.count { it.answer == null }
         val dayShown = if (questions > 0) badges + (Tab.Day to Badge.Count(questions)) else badges
         val shown = if (rounds.state.waiting || overnight.state.waiting || carbRatio.state.waiting || correction.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
         val foodScreen = remember(meals) { FoodScreen() }
+        val onSelect: (Tab) -> Unit = {
+            if (it == Tab.Food) foodScreen.toToday()
+            navController.selectTab(it)
+        }
         val foodOn = meals?.account is MealAccount.Connected
         var eventDay by rememberSaveable(stateSaver = DayScreen.Saver) { mutableStateOf(DayScreen()) }
         // Kept while the app runs, also once Back has left Insights.
@@ -493,7 +496,7 @@ fun HarmonicApp(
             CorrectionPanelHost(correctionPanels, tuning, now, pump, onStarted, onOver)
             DayHost(dayScreen, day)
             DayHost(eventDay, day)
-            FoodPicker(foodScreen, now, day)
+            FoodPicker(foodScreen, now, panels.food)
         }
     }
 }

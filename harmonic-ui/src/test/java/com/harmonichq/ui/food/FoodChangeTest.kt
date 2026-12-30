@@ -124,7 +124,7 @@ class FoodChangeTest {
         // The figures of one stay exactly the entry's.
         assertEquals(listOf<Any>(apple.foods.single().copy(quantity = 2.0)), meals.changes)
         closed()
-        assertEquals(2, meals.daysRead.size)
+        assertEquals(2, meals.daysRead.count { it == now.today })
     }
 
     @Test
@@ -140,6 +140,54 @@ class FoodChangeTest {
         val sent = meals.changes.single() as DiaryFood
         assertEquals(Figures(120.0, 0.0, 50.0, 0.0), sent.figures)
         assertEquals(2.0 to "Apple", sent.quantity to sent.name)
+    }
+
+    /** It goes with the amount, has no box, and is not there where the entry does not say. */
+    @Test
+    fun fiberIsAFigureHeOnlyReads() {
+        lunch()
+        tap("Apple")
+        rule.onNodeWithText("4 g").assertExists()
+        type("Amount", "2")
+        rule.onNodeWithText("8 g").assertExists()
+        rule.onNode(hasSetTextAction() and hasText("Fiber")).assertDoesNotExist()
+        box("Carbs", "50")
+        tap("Save")
+        tap("Turkey sandwich")
+        tap("Cheddar")
+        rule.onNodeWithText("Fiber").assertDoesNotExist()
+    }
+
+    /** Its foods are Meal's rows at the clock's mealtime, and only Meal's own Save saves them. */
+    @Test
+    fun eatAgainOpensMealWithTheFoodsAndSavesNothing() {
+        lunch()
+        tap("Apple")
+        rule.onNodeWithText("Eat again").assertDoesNotExist()
+        tap("Delete")
+        tap("Turkey sandwich")
+        share("1/2")
+        rule.onNodeWithText("Eat again").assertDoesNotExist()
+        share("All", from = "1/2")
+        tap("Eat again")
+        closed()
+        for (food in sandwich.foods) rule.onAllNodesWithText(food.name).onLast().assertExists()
+        rule.onNode(hasText(Mealtime.at(LocalTime.of(14, 30)).words) and hasClickAction() and !hasContentDescription("calories", substring = true)).assertExists()
+        assertEquals(emptyList<Any>(), meals.changes.filter { "Cheddar" in "$it" })
+        assertEquals(emptyList<Any>(), meals.saved)
+        tap("Save")
+        val (meal, _) = meals.saved.single()
+        assertEquals(sandwich.foods.map { it.name to it.amount }, meal.ingredients.map { it.name to it.portion })
+        assertEquals(45, meal.total.carbs)
+    }
+
+    /** SparkyFitness lacks a figure of one of its foods, so Meal could not add it up. */
+    @Test
+    fun aMealThatCannotBeWorkedOutHasNoEatAgain() {
+        lunch(FakeFood.day(150, 2000, null, FakeFood.meal("Lunch", sandwich.copy(foods = sandwich.foods + FakeFood.food("Stew", "1 bowl", 150, null, 12, 5)))))
+        tap("Turkey sandwich")
+        rule.onNodeWithText("Done").assertExists()
+        rule.onNodeWithText("Eat again").assertDoesNotExist()
     }
 
     /** A figure SparkyFitness lacks is an empty box, and never 0. */
@@ -254,7 +302,7 @@ class FoodChangeTest {
         rule.onNodeWithContentDescription("Back").performClick()
         stand()
         closed()
-        assertEquals(2, meals.daysRead.size)
+        assertEquals(2, meals.daysRead.count { it == now.today })
     }
 
     /** He closes the panel while it saves and opens the food again: it is still being saved, and takes nothing more. */
@@ -400,7 +448,7 @@ class FoodChangeTest {
         tap("Turkey sandwich")
         share("1/2")
         rule.onNodeWithText("267 calories").assertExists()
-        rule.onNodeWithText("2 oz").assertExists()
+        rule.onNodeWithText("2 oz · 1 g carbs").assertExists()
         meals.refused += listOf(null, MealFailure.CantReach)
         tap("Save")
         rule.onNodeWithText(MealFailure.CantReach.words).assertExists()

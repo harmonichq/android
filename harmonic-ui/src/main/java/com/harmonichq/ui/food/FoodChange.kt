@@ -11,6 +11,7 @@ import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Figures
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
@@ -207,6 +208,8 @@ internal class Opened(val day: LocalDate, val meal: DiaryMeal, val row: DiaryRow
         null -> if (shared) foods else emptyList()
         else -> listOfNotNull(c.corrected.takeIf { c.changed })
     }
+    /** The saved meal as Meal takes it, to eat again (#443); null when a food of it cannot be worked out, or with something picked here. */
+    val again: Meal? get() = if (differs || correction != null) null else row.foods.mapNotNull { it.again }.takeIf { it.size == row.foods.size }?.let { Meal(row.name, it) }
     /** What it comes to as it stands on screen: the saved meal, also while one food of it is corrected. */
     val carbs get() = Figures.sum((correction?.let { c -> row.foods.map { if (it.id == c.food.id) c.corrected ?: it else it } } ?: foods).map { it.figures }).carbs
     /** Something differs, though what he types may be no amount yet. */
@@ -264,6 +267,9 @@ internal class Correction(val food: DiaryFood) {
     operator fun set(figure: String, text: String) {
         if (text != this[figure]) typed[figure] = text
     }
+
+    /** At his amount. It cannot be corrected. */
+    val fiber get() = scaled.fiber
 
     private fun shown(figure: String) = scaled.figures.let(FIGURES.getValue(figure))?.roundToInt()?.toString().orEmpty()
 

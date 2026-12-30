@@ -82,6 +82,9 @@ interface MealLink {
     /** What he ate on [day] and what is left of it (#431), or a [MealException]. It asks no model and keeps nothing there. */
     suspend fun day(day: LocalDate): DayFood
 
+    /** The calories of each day [from] to [to], at most a year (#443), with none of its meals, or a [MealException]. */
+    suspend fun days(from: LocalDate, to: LocalDate): Map<LocalDate, DayFood>
+
     /**
      * Puts [food] in the place of the diary's entry with its id (#431), or throws a [MealException], after which it may have been done all the same. So may
      * what [move], [time] and [delete] do. Each can be asked again, and ends the same.
@@ -125,6 +128,7 @@ interface MealLink {
         override fun makeDefault(candy: Candy) = Unit
         override suspend fun search(words: String): List<Found> = throw MealException(MealFailure.CantReach)
         override suspend fun day(day: LocalDate): DayFood = throw MealException(MealFailure.CantReach)
+        override suspend fun days(from: LocalDate, to: LocalDate): Map<LocalDate, DayFood> = throw MealException(MealFailure.CantReach)
         override suspend fun correct(food: DiaryFood) = throw MealException(MealFailure.CantReach)
         override suspend fun time(row: DiaryRow, time: LocalTime) = throw MealException(MealFailure.CantReach)
         override suspend fun move(row: DiaryRow, meal: DiaryMeal, day: LocalDate, mealtime: Mealtime?, to: LocalDate) = throw MealException(MealFailure.CantReach)

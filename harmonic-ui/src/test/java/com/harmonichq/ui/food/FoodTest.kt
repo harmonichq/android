@@ -2,6 +2,8 @@ package com.harmonichq.ui.food
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -29,6 +31,7 @@ import com.harmonichq.meals.Burn
 import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.day.DAY_BODY
 import com.harmonichq.ui.day.DayText
 import com.harmonichq.ui.day.FakeDay
@@ -78,6 +81,7 @@ class FoodTest {
     /** The top card, by its action. */
     private fun card(words: String) = rule.onNode(hasText(words, substring = true) and hasClickAction())
     private fun meal(name: String) = rule.onNode(hasContentDescription(name, substring = true) and hasClickAction() and !isSelectable())
+    private val ofToday get() = meals.daysRead.filter { it == today }
     private fun back() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     private fun yesterday() = rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width * 0.2f, height / 2f), Offset(width * 0.9f, height / 2f), 200) }
 
@@ -92,6 +96,7 @@ class FoodTest {
         open()
         tab("Food").assertIsSelected()
         shows(DayText.date(today), "724", "calories left", "Breakfast", "435", "Lunch", "628", "Snacks", "165", "Blood sugar", "48")
+        assertEquals(4, rule.onAllNodesWithText(" cal", useUnmergedTree = true).fetchSemanticsNodes().size)
         gone("Dinner", "1,276 eaten")
         card("calories left").performClick()
         shows("1,276 eaten", "2,000 goal", "2,500 est. burn")
@@ -157,13 +162,13 @@ class FoodTest {
         open()
         gone("Apple")
         meal("Lunch").performClick()
-        shows("39 g protein", "70 g carbs", "21 g fat", "Turkey sandwich", "Sourdough bread, Turkey breast, Cheddar, Mayonnaise", "533", "Apple", "1 medium", "95")
+        shows("39 g protein", "70 g carbs", "21 g fat", "Turkey sandwich", "Sourdough bread, Turkey breast, Cheddar, Mayonnaise", "533", "Apple", "1 medium · 25 g carbs", "95")
         meal("Breakfast").performClick()
         gone("Apple")
         shows("Greek yogurt")
         meal("Blood sugar").performClick()
-        gone("Greek yogurt", "11 g carbs")
-        shows("Skittles", "12 pieces")
+        gone("Greek yogurt", "– g fat", "70 g carbs")
+        shows("Skittles", "12 pieces · 11 g carbs")
         meal("Blood sugar").performClick()
         gone("Skittles")
     }
@@ -172,7 +177,7 @@ class FoodTest {
     fun aFigureThatIsMissingIsADash() {
         open(FakeFood.day(110, 2000, 2500, FakeFood.meal("Dinner", FakeFood.one("Stew", "1 bowl", null, 12, null, null), FakeFood.one("Bread", "1 slice", 110, 4, 21, null))))
         meal("Dinner").performClick()
-        shows("16 g protein", "21 g carbs", "– g fat", "–")
+        shows("16 g protein", "21 g carbs", "– g fat", "–", "1 bowl", "1 slice · 21 g carbs")
         // The day's bar and the meal's row: the sum has the bread alone.
         assertEquals(2, rule.onAllNodesWithText("110", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
@@ -286,20 +291,20 @@ class FoodTest {
     fun itIsReadWhenOpenedAndWhenSomethingWasWrittenAndNotOtherwise() {
         app()
         rule.waitForIdle()
-        assertEquals(0, meals.daysRead.size)
+        assertEquals(0, ofToday.size)
         meals.days[today] = FakeFood.TODAY
         tab("Food").performClick()
         rule.waitForIdle()
-        assertEquals(listOf(today), meals.daysRead)
+        assertEquals(listOf(today), ofToday)
         rule.mainClock.advanceTimeBy(Duration.ofMinutes(5).toMillis())
-        assertEquals(1, meals.daysRead.size)
+        assertEquals(1, ofToday.size)
         rule.runOnIdle { meals.days[today] = FakeFood.OVER; meals.written++ }
         shows("253")
-        assertEquals(2, meals.daysRead.size)
+        assertEquals(2, ofToday.size)
         tab("Home").performClick()
         tab("Food").performClick()
         rule.waitForIdle()
-        assertEquals(3, meals.daysRead.size)
+        assertEquals(3, ofToday.size)
     }
 
     @Test
@@ -355,44 +360,101 @@ class FoodTest {
         gone("Lentil soup")
     }
 
-    /** Glucose is asked for the months in view alone, and for none before his first reading. */
+    /** A year at a time, once each, and Glucose is not asked for any of it. */
     @Test
-    fun theCalendarAsksOnlyForTheMonthsInView() {
+    fun theCalendarHasADotForEachDayWithFoodAndAmberWhenOver() {
         val far = today.minusDays(400)
-        meals.days[far] = FakeFood.PAST
-        meals.days[today] = FakeFood.TODAY
-        val day = FakeDay(dayState().copy(navigator = emptyMap(), first = YearMonth.from(today.minusMonths(1))))
-        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, day = day) }
-        tab("Food").performClick()
-        fun pick(from: LocalDate, to: LocalDate) {
-            rule.onNodeWithText(DayText.date(from)).performClick()
-            rule.waitForIdle()
-            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription(DayText.date(to)))
-            rule.onNodeWithContentDescription(DayText.date(to)).performClick()
-            rule.waitForIdle()
-        }
-        day.months.clear()
-        pick(today, far)
-        assertEquals(emptySet<YearMonth>(), day.months.filter { it < YearMonth.from(today.minusMonths(1)) }.toSet())
-        day.months.clear()
-        rule.onNodeWithText(DayText.date(far)).performClick()
-        rule.waitForIdle()
-        assertEquals(emptyList<YearMonth>(), day.months)
-    }
-
-    /** The week of the last day of a month runs into the next, which has no readings to ask for. */
-    @Test
-    fun theCalendarAsksForNoMonthToCome() {
-        val end = LocalDate.of(2026, 3, 31)
-        now.state = now.state.copy(nowMs = now.state.nowMs + Duration.ofDays(ChronoUnit.DAYS.between(today, end)).toMillis())
-        meals.days[end] = FakeFood.TODAY
+        meals.days += mapOf(today to FakeFood.OVER, today.minusDays(1) to FakeFood.PAST, today.minusDays(2) to FakeFood.OVER, today.minusDays(3) to FakeFood.OVER.copy(burn = Burn(1913, -100)), today.minusDays(4) to FakeFood.EMPTY, far to FakeFood.PAST)
         val day = FakeDay(dayState())
         rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, day = day) }
         tab("Food").performClick()
-        day.months.clear()
-        rule.onNodeWithText(DayText.date(end)).performClick()
         rule.waitForIdle()
-        assertEquals(setOf(YearMonth.of(2026, 3)), day.months.toSet())
+        day.months.clear()
+        rule.onNodeWithText(DayText.date(today)).performClick()
+        rule.waitForIdle()
+        fun says(day: LocalDate) = rule.onNodeWithContentDescription(DayText.date(day)).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        assertEquals(listOf("Over", "Food logged", "Food logged", "Over", null, null), (0L..5L).map { says(today.minusDays(it)) })
+        assertEquals(1, meals.calendars.size)
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription(DayText.date(far)))
+        rule.waitForIdle()
+        assertEquals("Food logged", says(far))
+        // Every day once, each call no longer than SparkyFitness takes, and none to come.
+        assertEquals(today, meals.calendars.first().second)
+        meals.calendars.zipWithNext { newer, older -> assertEquals(newer.first.minusDays(1), older.second) }
+        assertEquals(true, meals.calendars.size == 2 && meals.calendars.all { (from, to) -> ChronoUnit.DAYS.between(from, to) < SparkyFitness.MAX_DAYS })
+        assertEquals(emptyList<YearMonth>(), day.months)
+    }
+
+    @Test
+    fun aCalendarThatCannotBeReadStillOpensItsDays() {
+        meals.calendarFailure = MealFailure.CantReach
+        val chosen = today.minusDays(9)
+        meals.days[chosen] = FakeFood.PAST
+        open()
+        rule.onNodeWithText(DayText.date(today)).performClick()
+        gone(MealFailure.CantReach.words)
+        rule.onNodeWithContentDescription(DayText.date(chosen)).performClick()
+        shows(DayText.date(chosen), "1,016")
+    }
+
+    @Test
+    fun aTapOnItsTabShowsTodayAndSettingsAndAPanelLeaveTheDay() {
+        val yesterday = today.minusDays(1)
+        meals.days[yesterday] = FakeFood.PAST
+        open()
+        yesterday()
+        rule.openSettings()
+        back()
+        shows(DayText.date(yesterday))
+        meal("Dinner").performClick()
+        rule.onNode(hasText("Salmon") and hasClickAction()).performClick()
+        shows("Delete")
+        back()
+        gone("Delete")
+        shows(DayText.date(yesterday), "Salmon")
+        tab("Food").performClick()
+        shows(DayText.date(today), "724")
+        gone("Salmon")
+        yesterday()
+        shows(DayText.date(yesterday))
+        tab("Home").performClick()
+        tab("Food").performClick()
+        shows(DayText.date(today), "724")
+    }
+
+    /** It is read once today is there, and says nothing before he goes to it. */
+    @Test
+    fun theDayBeforeIsReadyForASwipe() {
+        val yesterday = today.minusDays(1)
+        meals.days[yesterday] = FakeFood.PAST
+        meals.holdDay[today] = CompletableDeferred()
+        open()
+        rule.waitForIdle()
+        assertEquals(listOf(today), meals.daysRead)
+        meals.holdDay[yesterday] = CompletableDeferred()
+        rule.runOnIdle { meals.holdDay[today]!!.complete(Unit) }
+        shows("724")
+        assertEquals(HarmonicColors.Ink, text("724").color())
+        assertEquals(listOf(today, yesterday), meals.daysRead)
+        rule.runOnIdle { meals.holdDay[yesterday]!!.complete(Unit); meals.holdDay[yesterday] = CompletableDeferred() }
+        shows("724")
+        // The read that the swipe starts has not answered.
+        yesterday()
+        shows("1,016", "calorie deficit")
+    }
+
+    @Test
+    fun aDayBeforeThatCannotBeReadChangesNothing() {
+        open()
+        rule.waitForIdle()
+        assertEquals(listOf(today, today.minusDays(1)), meals.daysRead)
+        shows("724")
+        gone(MealFailure.CantReach.words)
+        assertEquals(HarmonicColors.Ink, text("724").color())
+        meals.holdDay[today.minusDays(1)] = CompletableDeferred()
+        yesterday()
+        gone(MealFailure.CantReach.words)
+        shows("Processing data")
     }
 
     /** Android ended the app on Food and starts it there again, where his login is not read yet. */
@@ -417,7 +479,7 @@ class FoodTest {
         open()
         rule.onAllNodesWithText("Meal").onLast().performClick()
         shows("724 calories left", "Type what you’re eating")
-        assertEquals(listOf(today, today), meals.daysRead)
+        assertEquals(listOf(today, today), ofToday)
     }
 
     /** Opened on Home: the line is not there until it is known, and says today's last figure while it is asked again. */

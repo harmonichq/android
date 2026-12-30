@@ -105,6 +105,14 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     val changes = mutableListOf<Any>()
     val refused = mutableListOf<MealFailure?>()
     var holdChange: CompletableDeferred<Unit>? = null
+    /** The days the calendar asked for, and why it gets no answer. Its days are those of [days], without their meals. */
+    val calendars = mutableListOf<Pair<LocalDate, LocalDate>>()
+    var calendarFailure: MealFailure? = null
+    override suspend fun days(from: LocalDate, to: LocalDate): Map<LocalDate, DayFood> {
+        calendars += from to to
+        calendarFailure?.let { throw MealException(it) }
+        return days.filterKeys { it in from..to }.mapValues { it.value.copy(meals = emptyList()) }
+    }
     override suspend fun correct(food: DiaryFood) = change(food)
     /** [row] of [day] to [mealtime], null for its own, on the day [to]. */
     data class Move(val row: DiaryRow, val day: LocalDate, val mealtime: Mealtime?, val to: LocalDate = day)

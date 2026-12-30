@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.harmonichq.meals.Figures
+import com.harmonichq.meals.Meal
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.fraction
 import com.harmonichq.ui.components.ButtonKind
@@ -41,7 +43,6 @@ import com.harmonichq.ui.components.HarmonicPanel
 import com.harmonichq.ui.components.TimeDialog
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.DayLink
-import com.harmonichq.ui.day.DayPicker
 import com.harmonichq.ui.day.DayText
 import com.harmonichq.ui.now.Busy
 import com.harmonichq.ui.now.EntryRow
@@ -87,9 +88,9 @@ internal fun BoxScope.FoodPanelHost(panels: NowPanels, now: NowLink, days: DayLi
             Text(o.row.name, style = HarmonicType.PanelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
             Text("${whole(Figures.sum(o.foods.map { it.figures }).calories)} calories", style = HarmonicType.Secondary)
         }) else null,
-    ) { if (o != null) key(o) { Opened(o, change, panels.meal.mealtimes, now.today, o.stillHas(harmonic)) { picking = it } } }
+    ) { if (o != null) key(o) { Opened(o, change, panels.meal.mealtimes, now.today, o.stillHas(harmonic), panels::eatAgain) { picking = it } } }
     if (o == null || change.opened !== o) return
-    DayPicker(picking == Picking.Day, o.to ?: o.day, now.today, days, everyDay = true, onClose = { picking = null }) { o.pick(it) }
+    FoodCalendar(picking == Picking.Day, o.to ?: o.day, now.today, panels.food, onClose = { picking = null }) { o.pick(it) }
     if (picking == Picking.Time) TimeDialog(
         "Time", o.time ?: o.row.time ?: LocalTime.ofInstant(Instant.ofEpochMilli(now.state.nowMs), now.state.zone), allowed = { true },
         onPick = { o.pick(it); picking = null }, onDismiss = { picking = null },
@@ -112,7 +113,7 @@ private fun Opened.stillHas(harmonic: DayAnswer?): Int? {
 }
 
 @Composable
-private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Mealtime>, today: LocalDate, stillHas: Int?, onPicking: (Picking) -> Unit) {
+private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Mealtime>, today: LocalDate, stillHas: Int?, onAgain: (Meal, LocalDate) -> Unit, onPicking: (Picking) -> Unit) {
     // Delete asks nothing first, so a tap meant for what was here before does nothing.
     val settled = settled(listOf(o, o.correction, o.doing, o.failed))
     val correction = o.correction
@@ -130,9 +131,16 @@ private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Me
                     EntryRow(figure, correction[figure], typed { correction[figure] = it }, if (calories) "" else "g", digits = if (calories) 4 else 3, ruled = true)
                     Rule()
                 }
+                correction.fiber?.let {
+                    Row(Modifier.fillMaxWidth().height(44.dp).padding(end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Fiber", style = RuledName, modifier = Modifier.weight(1f))
+                        Text("${whole(it)} g", style = HarmonicType.Body.copy(color = HarmonicColors.Meta))
+                    }
+                    Rule()
+                }
             } else {
                 o.foods.forEachIndexed { i, food ->
-                    FoodRow(food.name, food.amount, food.figures, height = 55.dp, enabled = o.opens) { if (settled()) o.open(o.row.foods[i]) }
+                    FoodRow(food.name, food.had, food.figures, height = 55.dp, enabled = o.opens) { if (settled()) o.open(o.row.foods[i]) }
                     Rule()
                 }
                 Share(o)
@@ -140,8 +148,10 @@ private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Me
             }
         }
         o.failed?.let { Text(it.words, style = Warning, modifier = Modifier.padding(top = 10.dp)) }
-        val under = Modifier.padding(top = 16.dp)
-        o.doing?.let { return@Column Busy(it, ButtonKind.Primary, under.fillMaxWidth()) }
+        o.doing?.let { return@Column Busy(it, ButtonKind.Primary, Modifier.padding(top = 16.dp).fillMaxWidth()) }
+        val again = o.again
+        if (again != null) HarmonicButton("Eat again", onClick = { if (settled()) onAgain(again, o.day) }, kind = ButtonKind.Secondary, modifier = Modifier.padding(top = 16.dp).fillMaxWidth())
+        val under = Modifier.padding(top = if (again != null) 12.dp else 16.dp)
         Row(under, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             HarmonicButton("Delete", onClick = { if (settled()) change.delete(o) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
             if (correction != null || o.differs) HarmonicButton("Save", onClick = { if (settled()) change.save(o) }, enabled = o.saves, modifier = Modifier.weight(1f))

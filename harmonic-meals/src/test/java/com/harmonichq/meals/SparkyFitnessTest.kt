@@ -269,6 +269,31 @@ class SparkyFitnessTest {
         assertEquals(MealFailure.Failed, failure { day("""{"eaten":100}""") })
     }
 
+    @Test fun `a food has its fiber and what Meal needs to add it again, where the diary says`() {
+        val foods = day(
+            balance(300, 1700, null),
+            logged("e1", "Apple", "lunch", """"calories":95,"protein":0,"carbs":25,"fat":0,"dietary_fiber":4.4,"food_id":"f1","variant_id":"v1"""", quantity = 2.0, unit = "medium"),
+            logged("e2", "Stew", "lunch", """"calories":110,"protein":4,"carbs":null,"fat":1"""),
+        ).meals.single().rows.map { it.foods.single() }
+        assertEquals(listOf(8.8, null), foods.map { it.fiber })
+        assertEquals(null, foods[1].again)
+        foods[0].again!!.run { assertEquals(listOf("Apple", "2 medium", Macros(190, 50, 0, 0), KnownFood("f1", "v1", earlier = true), 8.8), listOf(name, portion, macros, known, others["dietary_fiber"])) }
+    }
+
+    @Test fun `the calendar's days are one call, each with the server's own calories`() {
+        answer = { call ->
+            assertEquals("GET /api/daily-summary/range", call)
+            200 to """{"days":[${balance(1276, 724, 2500).dropLast(1)},"date":"2026-03-13","stepCalories":0},${balance(0, 2000, null).dropLast(1)},"date":"2026-03-14","stepCalories":0}]}"""
+        }
+        val days = sparky().days(LocalDate.of(2026, 3, 13), LocalDate.of(2026, 3, 14))
+        assertEquals("startDate=2026-03-13&endDate=2026-03-14", query)
+        assertEquals(1, asked.size)
+        assertEquals(listOf<Any?>(LocalDate.of(2026, 3, 13), 1276, 724, Burn(2500, 1225)), days.entries.first().run { listOf(key, value.eaten, value.left, value.burn) })
+        assertEquals(listOf<Any?>(LocalDate.of(2026, 3, 14), 0, 2000, null), days.entries.last().run { listOf(key, value.eaten, value.left, value.burn) })
+        answer = { 500 to "" }
+        assertEquals(MealFailure.Failed, failure { sparky().days(DAY, DAY) })
+    }
+
     /** One day of a made-up diary that changes as v1.14.1 changes it: entries, and the names of the saved meals, by id. */
     private inner class FakeDiary(vararg logged: String) {
         val entries = logged.map { JsonParser.parseString(it).asJsonObject }.associateBy { it["id"].asString }.toMutableMap()
@@ -340,7 +365,7 @@ class SparkyFitnessTest {
         sparky().correct(diary.lunch().first { it.id == "e4" }.foods.single().copy(quantity = 2.0))
         assertEquals(listOf("PUT /api/food-entries/e4"), diary.calls)
         val now = diary.lunch().first { it.id == "e4" }.foods.single()
-        assertEquals(DiaryFood("e4", "Apple", 2.0, "medium", Figures(95.5, 0.0, 25.0, 0.0), brand = "Orchard"), now)
+        assertEquals(DiaryFood("e4", "Apple", 2.0, "medium", Figures(95.5, 0.0, 25.0, 0.0), brand = "Orchard"), now.copy(again = null))
         assertEquals(191.0, now.figures.calories!!, 0.0)
     }
 
