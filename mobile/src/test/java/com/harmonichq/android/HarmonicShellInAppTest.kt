@@ -72,14 +72,14 @@ class HarmonicShellInAppTest {
     fun opensOnNowWithHarmonicsStatusBarAndSettingsHasNoControlX2() {
         setUpAsPaired()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            rule.onNodeWithContentDescription("Now").assertIsSelected()
+            rule.onNodeWithContentDescription("Home").assertIsSelected()
             scenario.onActivity {
                 @Suppress("DEPRECATION")
                 assertEquals("status bar colour", Color.TRANSPARENT, it.window.statusBarColor)
                 val bars = WindowCompat.getInsetsController(it.window, it.window.decorView)
                 assertFalse("dark status bar icons on the dark canvas", bars.isAppearanceLightStatusBars)
             }
-            rule.onNodeWithContentDescription("Settings").performClick()
+            rule.onNodeWithContentDescription("Settings, needs attention").performClick()
             rule.onNodeWithText("Send a problem report").assertExists()
             rule.onNodeWithText("ControlX2").assertDoesNotExist()
         }
@@ -139,7 +139,7 @@ class HarmonicShellInAppTest {
                 rule.waitUntil("nothing in the way: ${test.state}", 10_000) { ShadowLooper.idleMainLooper(); test.state.check == StartCheck(0.0, null) }
                 rule.onAllNodesWithText("Start").onLast().performClick()
                 rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); test.state.round != null }
-                rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+                rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
                 rule.onNodeWithText("Step 1 of 5", substring = true).assertExists()
                 rule.onNodeWithText("Turn Control-IQ off").assertExists()
                 rule.onAllNodesWithText("Ends round", useUnmergedTree = true).assertCountEquals(2)
@@ -161,10 +161,10 @@ class HarmonicShellInAppTest {
         setUpAsPaired()
         val app = Robolectric.buildActivity(MainActivity::class.java, oldShortcut()).setup()
         try {
-            rule.onNodeWithContentDescription("Now").assertIsSelected()
-            rule.onNodeWithContentDescription("Day").performClick()
+            rule.onNodeWithContentDescription("Home").assertIsSelected()
+            rule.onNodeWithContentDescription("Glucose").performClick()
             app.newIntent(oldShortcut())
-            rule.onNodeWithContentDescription("Day").assertIsSelected()
+            rule.onNodeWithContentDescription("Glucose").assertIsSelected()
         } finally {
             app.pause().stop().destroy()
         }

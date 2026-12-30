@@ -1,0 +1,80 @@
+# Food (#431) — design lock
+Status: locked 2026-12-30 by Connor. Built: the tabs, Devices in Settings and the gear's mark
+Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
+Stack: Jetpack Compose with the app's own components
+Frames: 360x780
+
+Dark, normal text size, in dp.
+
+**What it is for.** Connor decides what he can still eat today: for dinner, for snacks, and after what he has burned.
+
+What SparkyFitness serves for it was read from its source at v1.14.1. What is left is the server's own `remaining`, never worked out here.
+
+## Navigation
+- Tabs: Home (was Now), Glucose (was Day), Food (new), Insights (unchanged), Trends (was Overview). Each tab's title follows its name. Home gets a house icon.
+- Devices — opened from Settings, its first row. Tapping the reading or "Pump not connected" on Home still opens it.
+- The red "!" for a pump alert or a pump that is not connected goes from the Devices tab to the gear, on every tab. Settings' Devices row then says "Pump not connected" or "Pump alert" in amber, and nothing otherwise. (`fd17`, `fd18`)
+- Devices has Back in place of its gear, to where it was opened from. (`fd19`)
+
+## Only for someone who set it up
+- Connecting SparkyFitness in Settings is what turns food on, and disconnecting it turns food off. There is no switch besides (design).
+- Not connected: no Food tab, so four tabs. (`fd20`, `fd21`) Devices stays in Settings either way, so it has one place (design).
+- Meal and Candy are already hidden then, as [meal.md](meal.md) and [candy.md](candy.md) lock.
+- Claude's row in Settings, shown today to everyone, is hidden too: it only reads meals. SparkyFitness's row is the one that stays, as the way in.
+
+## How the calories work
+All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no rule of its own.
+- **Goal** follows the watch: the day's burn less the cut he set. A day with more exercise has a higher goal.
+- **Remaining** is the goal less what he ate.
+- **Meals have no budget here.** SparkyFitness has one for each; Harmonic does not show it.
+- **Deficit** is the day's burn less what he ate. It is a figure only once the day is over. While the day runs, what is left already has it taken off, and the bar's hatched end shows it.
+- **While the day runs** the burn is SparkyFitness's estimate for the whole day: resting, workouts so far, and the larger of his other activity so far and his usual. So on a quiet day the goal stays too high until the day is over.
+
+- **The burn** is the server's `maintenance.calories`, the whole day's. "Burned" on an earlier day is the same figure. The server's `burned` is another and is not used. SparkyFitness always sends a goal, its own default when he set none.
+
+## Screens (structure approved 2026-12-29)
+- **Food** owns one day's food and calories, today first. From the top (`fd10`, `fd11`):
+  - One card that stays on screen while the rest scrolls: calories left, the largest figure, over one bar. The bar runs to the burn: eaten, then what is left up to the goal's line, then the deficit, hatched. On an earlier day the hatching starts at what he ate. When he ate more than the burn, the bar runs to what he ate and has no hatching. (`fd13`, `fd7`)
+  - The card's last row names Protein, Carbs and Fat, each after a dot of its color, with an arrow. A tap anywhere on the card opens it in place: eaten, goal and estimated burn under the bar, then the dials in that row, each eaten of its goal. It starts closed, and stays as he left it while the app runs. Carbs and fat over their goal show the excess in amber. Protein does not. (`fd22`, `fd23`)
+  - Carbs is the app's food teal, `Meal` (`#86BDBD`), as on Log carbs. Fat is its `Meta` (`#A49C90`). Protein is `#6F93C8`, a duller blue than `Primary`, which means a tap. What was eaten is split in them by where its calories come from: 4 a gram of protein and carbs, 9 of fat, scaled to the calories listed. Calories with no grams of any are `Handle` (`#6B6259`). On the day's bar, what is past the goal is amber. (design)
+  - Each meal he has eaten, in SparkyFitness's order, in one card: its name, its calories and a bar that is always full, showing only the split. A meal with nothing in it is not listed. A tap opens its grams of each and its foods in place, one meal at a time.
+  - Blood sugar, last and apart from snacks, with its calories and no bar, only on a day with one. Opened, it has its foods alone. It counts in the day's calories, bar and dials. A candy still waiting to be sent does not, until SparkyFitness has it.
+  - Meal, which opens the shipped Meal.
+- **Over the goal:** "253 calories over" in amber. (`fd8`) (design)
+- **An earlier day,** reached as on Glucose, leads with "1,016 calorie deficit", or "calories over the burn" in amber when he ate more than it. Opened, it says "burned". It has no Meal button. Over the goal but under the burn, the number stays white and the bar's excess is amber. With nothing logged it says "0 calories eaten", with no hatching: an empty diary is not a fast. (`fd7`) (design)
+- **A food,** opened by a tap on it, owns correcting its amount, figures and meal, and deleting it. (`fd4`)
+- **A saved meal** is one row. Its panel owns its foods, its mealtime and deleting it whole. A food in it opens with Back to it and has no mealtime of its own. (`fd5`, `fd12`) (design)
+- **Correcting:** Amount is a number, with its unit beside it. Another amount scales the figures; one he types stays. Save lights once something differs and no box is empty. The whole row takes the tap. The order is Meal's own: Calories, Carbs, Protein, Fat. (design)
+- **A saved meal's mealtime** changes as soon as he picks it. Done only closes. (design)
+- **Delete** asks nothing first. While SparkyFitness is asked, the panel takes no second tap. If it does not go through, the panel stays as he left it and says why in amber, in Meal's words. That is so too while the day shows "Can't reach SparkyFitness". (design)
+- **Food is read** when he opens it, comes back to the app, picks a day, and after a save, a correction or a candy written. (design)
+- **Meal** also says what is left of the day at its top, "724 calories left", or "253 calories over" in amber. The line is not there while that is not known. (`fd6`) (design)
+- **SparkyFitness not reached:** the last figures it gave stay, with the number, the row under the bar and the dials' figures in gray and the bars in color, with "Can't reach SparkyFitness", the time they are from and Try again, all in the part that stays on screen. A day never read says it alone. Meal stays. (`fd14`, `fd15`) (design)
+- **Being read, with nothing to show yet:** the app's ring. Figures already there stay until new ones land. (design)
+- **No burn known,** when SparkyFitness has no resting burn for him: the bar runs to the goal, and opened, the burn is a dash. An earlier day then leads with the calories eaten. (`fd16`) (design)
+- **A goal that is not under the burn** has no hatched part. (design)
+- Correcting or deleting a food changes SparkyFitness only, never the carbs in Harmonic.
+
+## Not in it
+- A list of workouts, reports, habits, check-ins, meal plans.
+- Meal budgets. Changing goals or the cut. They stay in SparkyFitness, whose call for it replaces every goal at once.
+
+## Amendments
+- 2026-12-29 Connor, on the tab bar: "Yes, Food takes Devices' tab, Devices goes in Settings". He was told the cost: insulin left and battery take two taps instead of one, and the "!" is smaller on the gear.
+- 2026-12-29 Connor, on the calorie goal: "I don't want to build anything too custom for calorie counting in our app". Then, offered a flat goal: "Why not just use the watch? I trust the watch. And on days where I exercise really heavily, I'll just happen to show a larger deficit. Which, you know, I may eat most of it back, I might not. But either way, I want to maintain that deficit."
+- 2026-12-29 Connor, on the structure of the screens: "yes. One caveat is that this should be somethign the user can enable, and I think all five (six?) tabs need to be re-named considerign this new direction. And the user shoudl not see this tab if they haven't set it up, this is pretty niche. Same for the "meal" button and all these other sparky integrations".
+- 2026-12-29 Connor, on the tab names: "should Now be Home?", then, to Home, Glucose, Food, Insights and Trends: "yes, use those names and draw the Food screen".
+- 2026-12-29 Three directions were drawn: one bar with every food listed (`fd1`), meal by meal (`fd2`) and the next meal first (`fd3`). Both reviewers found that only the second shows each meal's budget and the day at once. It was drawn again with the first one's bar.
+- 2026-12-29 Connor, before seeing it: "Keep them tight, always visible calorie number, but keep it sleek. Dials for the other macros. This screenn might end up a bit dense, that's okay."
+- 2026-12-29 Two reviews of the merged screen. The design reviewer: flow 9, hierarchy 9, type 8, alignment 7, controls 8, drill-downs 8, chart 7, wording 8. The newcomer: flow 8, hierarchy 9, type 8, alignment 7, controls 7, drill-downs 8, chart 6, wording 7. Fixed since: excess shown on the dials and meal bars, "Surplus", no mealtime on a part of a saved meal, spacing and edges. It has not been scored again.
+- 2026-12-29 Not taken: another name for Blood sugar, which is his category's; an explanation of why the meals' budgets left can be more than the day has left, which is no microcopy; calories on Meal's lists, whose lock leaves figures out.
+- 2026-12-29 Connor, on each meal's foods, folded or always shown: "Keep them folded".
+- 2026-12-29 The design reviewer's last round, on the main screens: flow 9, hierarchy 9, type 9, alignment 9, controls 8, drill-downs 9, chart 9, wording 8. "Ready to lock" once the states around them were settled: they are, above. Not taken: a screen for no goal set, since SparkyFitness always sends one.
+- 2026-12-30 Connor, asked for "locked": "hmm, tighter up top? and what does "deficit aim 500" mean that seeems kindn of weird". The words are gone from today and from earlier days, the three figures moved beside the large one, and the dials are 64 dp, not 72. The part that stays on screen went from 116 to about 76 dp. Not reviewed again.
+- 2026-12-30 Connor, on that round: "color coded rings? nicer fill bar? seems really barebones atm". Then: "I didn't dislike the way you had laid out the estimated burn etc I just thought "500 deficit aim" was clunky as fuck way of wording it". Then, on lavender, teal and pink: "less cutesy colors?" So the three figures are back under the bar, "for a 500 deficit" says it, the colors are muted, and the dials and the meals each have a card. Not reviewed again.
+- 2026-12-30 Connor, on the colored round: "can the rings pop down when clicking the bar or something? This feels a bit heavy still". On how often he checks macros: "once in a while i think? Haven't used it yet." On the meals: "less text in general on the meals please. I don't want to be reading an onslaught of numbers". Budgets that adjust to what was eaten were talked through, then: "let's drop the per-meal budgets entirely, I think. that simplifies right?" and "yes, draw the simple version". Then: "Showing the macro split on each meal is nice though, even if the bar is just a stacked always 100%". This replaces the budgets, the "left" and "over" on meals and the always-open dials above. Not reviewed.
+- 2026-12-30 The day's bar keeps the three colors while the dials are closed. In plain teal it read as carbs beside the meals' bars. (design)
+- 2026-12-30 Connor, on the simple version: "is carbs color the same as the "log carbs" button", then "yes, switch it to the app's teal and match the others to fit the theme. also make it clear the macros pop down, they don't appear visually anchored to the bar that they split from." So the number, the bar and the dials share one card. Not reviewed.
+- 2026-12-30 Connor: "don't you think the top part is too wordy with all the different calories numbers ?" Offered one number, with eaten, goal and burn behind the tap and no words about a deficit while the day runs: "yes let's see all that." Not reviewed.
+- 2026-12-30 Connor: "good enough for a first round." Asked for the word: "Locked".
+- 2026-12-30 A last review, by a fresh reviewer: flow 9, hierarchy 9, type 9, alignment 8, controls 7, drill-downs 8, chart 8, wording 9. It found no fault in the main screen's layout, and gaps in this page, which the lines on correcting, deleting, reading, an empty earlier day, no macros and a bar past the burn now fill. Fixed: the bar's right edge, the arrow's height, and the unit on Meal's line. Not taken: a lighter track for what is left, since the number and the goal's line say it.

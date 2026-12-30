@@ -84,11 +84,11 @@ class RealMomentPictureTests {
     @Test fun notification_collapsed_high() = notification(highAndSuggested, collapsed = true)
     @Test fun notification_collapsed_inRange() = notification(easingDown, collapsed = true)
 
-    @Test fun day_real() = shell("Day") { HarmonicApp(pump = FakePump(Made.connected), day = FakeDay(dayState(prompts = emptyList(), day = realDay()))) }
-    @Test fun day_real_chart() = shell("Day", { rule.onNodeWithContentDescription("Open the chart").performClick() }) {
+    @Test fun day_real() = shell("Glucose") { HarmonicApp(pump = FakePump(Made.connected), day = FakeDay(dayState(prompts = emptyList(), day = realDay()))) }
+    @Test fun day_real_chart() = shell("Glucose", { rule.onNodeWithContentDescription("Open the chart").performClick() }) {
         HarmonicApp(pump = FakePump(Made.connected), day = FakeDay(dayState(prompts = emptyList(), day = realDay())))
     }
-    @Test fun day_real_low() = shell("Day, 1 waiting", { rule.onNodeWithText("Lows").performClick() }) {
+    @Test fun day_real_low() = shell("Glucose, 1 waiting", { rule.onNodeWithText("Lows").performClick() }) {
         HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), pump = FakePump(Made.connected), day = FakeDay(dayState(prompts = listOf(realLow()), day = realDay())))
     }
     @Test fun overview_real() = overview()
@@ -116,7 +116,7 @@ class RealMomentPictureTests {
         rule.onNodeWithContentDescription("Watched change").performScrollTo().performClick()
     }
 
-    private fun overview(then: () -> Unit = {}) = shell("Overview", { rule.onNodeWithText("30 days").performClick(); then() }) {
+    private fun overview(then: () -> Unit = {}) = shell("Trends", { rule.onNodeWithText("30 days").performClick(); then() }) {
         HarmonicApp(pump = FakePump(Made.connected), overview = FakeOverview(mapOf(Window.Days30 to realThirtyDays())))
     }
 

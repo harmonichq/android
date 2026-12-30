@@ -65,12 +65,12 @@ class OvernightPanelsTest {
         rule.waitForIdle()
         assertEquals(listOf("start"), night.asked)
         assertFalse(OvernightPanels.of(night).up)
-        rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+        rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
         rule.toPage()
         rule.start().assertIsNotEnabled()
         night.state = night.state.copy(round = morning())
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Now").assertExists()
+        rule.onNodeWithContentDescription("Home").assertExists()
     }
 
     @Test

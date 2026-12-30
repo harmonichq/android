@@ -411,10 +411,10 @@ class NowPageTest {
     fun onBoardStaysOpenAcrossTabs() {
         open(LockedNow.quiet)
         tapOnBoard()
-        rule.onNodeWithText("Overview").performClick()
+        rule.onNodeWithText("Trends").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("On board").assertDoesNotExist()
-        rule.onNodeWithText("Now").performClick()
+        rule.onNodeWithText("Home").performClick()
         rule.waitForIdle()
         assertApart()
     }
@@ -609,10 +609,10 @@ class NowPageTest {
     }
 
     @Test
-    fun tappingPumpNotConnectedOpensTheDevicesTab() {
+    fun tappingPumpNotConnectedOpensDevices() {
         open(pumpStatus = connected().copy(connected = false))
         rule.onNodeWithText("Pump not connected").performClick()
-        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
+        rule.onNodeWithText("Current source").assertExists()
     }
 
     /** The reading is one 48 dp target or larger, with a reading and with No reading (the lock's must-survive target). */

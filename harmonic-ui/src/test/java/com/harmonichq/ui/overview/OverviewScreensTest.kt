@@ -26,7 +26,7 @@ class OverviewScreensTest {
 
     private fun open(overview: FakeOverview) {
         rule.setContent { HarmonicApp(pump = FakePump(Made.connected), overview = overview) }
-        rule.onNodeWithContentDescription("Overview").performClick()
+        rule.onNodeWithContentDescription("Trends").performClick()
     }
 
     private fun shows(text: String) = rule.onNodeWithText(text, substring = true).assertExists()
@@ -126,8 +126,8 @@ class OverviewScreensTest {
     fun theChosenWindowStaysWhenHeLeavesTheTabAndComesBack() {
         open(FakeOverview())
         rule.onNodeWithText("90 days").performClick()
-        rule.onNodeWithContentDescription("Now").performClick()
-        rule.onNodeWithContentDescription("Overview").performClick()
+        rule.onNodeWithContentDescription("Home").performClick()
+        rule.onNodeWithContentDescription("Trends").performClick()
         rule.onNodeWithText("90 days").assertIsSelected()
         shows("71.8")
     }

@@ -53,7 +53,7 @@ data class CarbRatioState(val check: StartCheck? = null, val round: CarbRatioNow
     /** Whether this round's Start can be tapped. */
     val canStart: Boolean get() = startable && !otherRuns
 
-    /** The Now tab's grey 1: something waits for him. */
+    /** The Home tab's grey 1: something waits for him. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false
 }
 

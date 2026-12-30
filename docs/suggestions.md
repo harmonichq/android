@@ -52,21 +52,21 @@ Lines are oref0 v0.7.1's. `lib/` is left off its file names.
 
 The ADR gives the reason for each difference, and the oref0 checks that were not copied.
 
-## On board on Now, as bolus and basal
+## On board on Home, as bolus and basal
 
 The pump gives one On board figure: every bolus, Control-IQ's automatic ones too, plus basal above or below the profile, and
-never less than 0. `InsulinOnBoard` tells it apart for Now (#388): the bolus still working, and the basal that
+never less than 0. `InsulinOnBoard` tells it apart for Home (#388): the bolus still working, and the basal that
 Control-IQ gave above the profile's rate or held back below it. It is worked out when carbs on board are, from the same inputs, and needs no
 glucose reading. It is only shown: nothing that sizes or sends a dose uses it.
 
 - **The curve** is Harmonic's own, fitted to the pump's On board on the first half of Connor's history. It runs 300 minutes and is slower than the forecast's.
   On the second half the two together were 0.05 U off the pump at the median and 0.19 U at the 90th percentile.
-- **They add up to the pump's figure** as Now writes them: bolus is Harmonic's, and basal is the rest. While the pump shows 0.00, basal is
+- **They add up to the pump's figure** as Home writes them: bolus is Harmonic's, and basal is the rest. While the pump shows 0.00, basal is
   Harmonic's own, but at least as far under zero as bolus is over it.
 - **A last bolus the pump has reported** and the two do not count yet joins bolus in full.
 - **Not known:** the pump has given no figure, the two were worked out over 10 minutes ago or are dated over a minute ahead of the phone's clock, or they are over 0.50 U from the pump's
   figure (`NowModel.insulin`).
-- **Where it shows:** Now shows the pump's one figure until a tap on On board opens the two, and always while they are not known (#409).
+- **Where it shows:** Home shows the pump's one figure until a tap on On board opens the two, and always while they are not known (#409).
 
 ## The inputs
 
@@ -131,7 +131,7 @@ After a new pump or a history import it takes 38 hours and the phone's offset fr
 ## Suggested boluses on the phone
 
 The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses"), and its row and page
-on Now in `docs/design/oref0-on-now.md`.
+on Home in `docs/design/oref0-on-now.md`.
 `Suggestions` (in `:harmonic-suggestions`) holds the rules; `HarmonicSuggestions` (in `:mobile`)
 runs them while CommService runs.
 
@@ -145,14 +145,14 @@ runs them while CommService runs.
   phone asks the pump for its history and waits up to 3 seconds more. Its carbs then count with its insulin, in the forecast, Carbs needed,
   carbs on board and the compare step. If the record does not come in time, the insulin counts alone: carbs on board has the carbs
   as soon as the record is fetched, and the rest at the next reading or compare step.
-- While it is muted (Settings → Suggestions → Mute), a suggestion shows on Now with no notification, so nothing reaches the watch. Carbs needed
+- While it is muted (Settings → Suggestions → Mute), a suggestion shows on Home with no notification, so nothing reaches the watch. Carbs needed
   still notifies, unless Mute carb notifications is on too. Mute runs from Start up to End by the phone's clock, and the pump's Sleep has no part in it (#377).
   A suggestion that still stands at the first reading after End notifies then. It alerts then if it has not before. So does Carbs needed.
 - After the update to Mute, the phone asks the pump at each reading for its Sleep schedules until it answers, or until he sets Mute himself. Mute then starts once
   from the one that is on and starts last between 6 PM and 3 AM, if it lasts 12 hours or less: on, with its times. With none it stays off. Later changes on the pump do not move it.
 - A reading at which the pump does not say its activity has no suggestion at all, not a muted one (#376; "Exercise", below).
 - Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
-  notification alone, and ends a live one; both are still worked out, for Lowest on Now's chart (#166).
+  notification alone, and ends a live one; both are still worked out, for Lowest on Home's chart (#166).
 - Neither is worked out while the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
@@ -164,7 +164,7 @@ runs them while CommService runs.
 - While insulin is stopped on the pump no bolus is suggested, and Carbs needed goes on (#379; "A stopped pump", below).
 - While Control-IQ's Exercise is on no bolus is suggested, and Carbs needed goes on (#376; "Exercise", below).
 - While a pre-bolus is pending a suggested bolus aims at that one's own target, and Carbs needed is silent, until its Finish or another bolus is sent (#399; "After a pre-bolus", below).
-- Lowest on Now's chart reads No answer, and the Forecast page No answer with the cause, when the readings or the history could not be read, or
+- Lowest on Home's chart reads No answer, and the Forecast page No answer with the cause, when the readings or the history could not be read, or
   Carbs needed or the forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
 - An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
   they stand on, or once the pump is not connected. The screen drops an old one at once. The notifications go
@@ -179,7 +179,7 @@ runs them while CommService runs.
   the row alone while the app is open, at most every 30 seconds (after a bolus ends, or the pump comes
   back). That starts, changes and ends no suggestion, and notifies nothing.
 - A bolus starting (the pump granting a bolus, starting one, or reporting one running)
-  withdraws the live suggestion at once, from Now and the notification; an answer being
+  withdraws the live suggestion at once, from Home and the notification; an answer being
   worked out at that moment is thrown away.
 - A suggestion starts at 0.05 U; back-to-back readings with one are one run, updated in
   place; it ends when there is nothing to suggest. Dismiss hides it until the next reading (#381): if
@@ -193,32 +193,32 @@ runs them while CommService runs.
   suggestion live to deliver again, unless a reading or another bolus came meanwhile. Sent from
   the notification, it is said in a notification of its own.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
-  is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
+  is dismissed or is delivered. Its Deliver and Dismiss do what Home's do.
 - Garmin Connect copies both notifications to the watch, where they also have Open, which opens the watch app on that
   suggestion. Only while an older watch app says that it posts its own do they stay on the phone (ADR 316).
 - The watch app (#316) is sent the forecast's line and Lowest, carbs on board, the live suggestion and Carbs needed, each
-  only while Now has it (`SuggestionsOnWatch`; the messages are in `docs/system-spec.md` in the garmin repo). The forecast
-  goes whatever Forecast on chart says. Deliver and Dismiss there do what Now's do, and its Log carbs also answers
+  only while Home has it (`SuggestionsOnWatch`; the messages are in `docs/system-spec.md` in the garmin repo). The forecast
+  goes whatever Forecast on chart says. Deliver and Dismiss there do what Home's do, and its Log carbs also answers
   Carbs needed. He can change the dose there first: one that differs from the suggestion is kept as `asked` on its line.
 - Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with the
   forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
   points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
-- Now's chart marks Lowest (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead), which opens the Forecast page. Carbs on
+- Home's chart marks Lowest (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead), which opens the Forecast page. Carbs on
   board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus pauses the forecast (#238),
   and again as soon as carbs are logged or taken out on the phone, connected or not, or the pump's history is fetched, if the pump
   has answered in the last ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
 - The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
   the bolus insulin acting, any missed basal (#378) and the carbs on board. While that bolus or those carbs are current, dismissed or not, Deliver or Log
-  stands under the amount (#366). Log goes once carbs were logged for them, until that entry is taken out or lowered on Day.
-- With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
+  stands under the amount (#366). Log goes once carbs were logged for them, until that entry is taken out or lowered on Glucose.
+- With Forecast on chart on, Home's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
 - Carbs needed (#97, #190, #214) is worked out from Harmonic's forecast alone, a run of its own with the same
   pauses. It asks when the forecast goes under the low threshold within 45 minutes, for the grams that lift its Lowest
   back to it at the correction factor and carb ratio. Low in is when the forecast goes under the low threshold.
   One still up after a bolus is worked out again with the row and the chart, or goes when they ask for none, without alerting. One he
   dismissed comes back, alerting, when a reading asks for 5 g more than he dismissed. Carbs he logs while it is up, on the
-  phone or the watch, dismiss it too, until that entry is taken out or lowered on Day: then it comes back, alerting, at the next reading that
+  phone or the watch, dismiss it too, until that entry is taken out or lowered on Glucose: then it comes back, alerting, at the next reading that
   still asks for carbs (#317). Its lines in
   `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `lowest`, `bloodSugar`,
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
@@ -226,7 +226,7 @@ runs them while CommService runs.
   the pump's On board asked for as the step opens: the carbs entered over the carb ratio in force, plus Harmonic's correction,
   (Lowest less the target of the pump's calculator, #376) over the correction factor, less the uncovered insulin: the bolus insulin acting, less carbs on board
   over the carb ratio, never under zero (#295). With carbs on board not known, all the acting insulin comes off. The carbs of a
-  bolus stopped partway count here by the share delivered, since he may be entering the rest now; Now's carbs on board has them in full. A Finish always
+  bolus stopped partway count here by the share delivered, since he may be entering the rest now; Home's carbs on board has them in full. A Finish always
   takes off what is still acting of its own pre-bolus, and only the other insulin is set against carbs on board. Still needed
   takes all the acting insulin off, whatever the carbs. The correction can be under zero; Still needed, on the card and the
   Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.
@@ -254,7 +254,7 @@ While insulin is stopped on the pump, by him or by an alarm, the pump cannot giv
 - Carbs needed, its alerts, the forecast, carbs on board and the Bolus panel go on.
 - **When the pump does not say** at a reading whether it is stopped, by no answer or a home screen with no basal icon, no bolus is suggested at that reading. A suggestion the pump may not be
   able to give is worse than one five minutes late. The other answers a bolus needs work the same way.
-- The Forecast page reads No bolus, with the figures and no reason, as in a tuning round. Now shows nothing.
+- The Forecast page reads No bolus, with the figures and no reason, as in a tuning round. Home shows nothing.
 
 **Control-IQ setting basal to zero is not a stopped pump.** The pump has a different icon for that (zero basal), and Basal-IQ's own
 suspend has another. Its log tells the two apart as well: a basal record's source is 0 (suspended) for a stop and 3 (Control-IQ) for
@@ -287,7 +287,7 @@ profile's changes nothing.
 
 - It lasts up to 30 minutes from the pre-bolus being sent, less when its Finish is sent or its X tapped. Undo after the X brings it back, until the same time. Any
   bolus sent from the app since, other than a suggestion, ends it for good, also one the pump has not answered for.
-- A suggestion worked out for that target goes with it: from Now at once, and Deliver then sends nothing. The next reading has the usual target. Starting,
+- A suggestion worked out for that target goes with it: from Home at once, and Deliver then sends nothing. The next reading has the usual target. Starting,
   ending or bringing back a pre-bolus ends whatever is suggested then.
 - What counts as low stays the profile's: 75 with a target of 110, whatever the pre-bolus aims at. So do Max on board, Largest, the half, the
   wait after a bolus, and what Mute, Exercise, a stopped pump and a tuning round do.
@@ -317,7 +317,7 @@ While Control-IQ's Exercise is on, Control-IQ aims higher than the profile's tar
   Carbs needed uses it.
 - **When the pump does not say** its activity at a reading, by no answer or a number PumpX2 does not know, no bolus is suggested at that reading.
 - The Forecast page reads No bolus and "Exercise on", with the figures, only when the pump said that Exercise is on and there was an
-  amount to hold back. The reason stands until the next reading. When the pump did not say, there is no reason. Now shows nothing.
+  amount to hold back. The reason stands until the next reading. When the pump did not say, there is no reason. Home shows nothing.
 
 ## The record of decisions
 

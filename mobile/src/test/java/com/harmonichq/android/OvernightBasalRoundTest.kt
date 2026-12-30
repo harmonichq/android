@@ -1055,7 +1055,7 @@ class OvernightBasalRoundTest {
             rule.waitUntil("nothing in the way: ${night.state}", 10_000) { ShadowLooper.idleMainLooper(); night.state.check?.let { c -> c.onBoard != null && c.inTheWay == null } == true }
             rule.onNodeWithText("Start").performClick()
             rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); card != null }
-            rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+            rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
             asksFor("started", OvernightStep.ControlIqOff)
         }
     }
@@ -1092,7 +1092,7 @@ class OvernightBasalRoundTest {
                 // An old answer is good for 11 minutes.
                 if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
                 asksFor(name, if (says == "On") null else OvernightStep.ControlIqOn)
-                if (says != "On") rule.onNodeWithContentDescription("Now, 1 waiting").assertExists()
+                if (says != "On") rule.onNodeWithContentDescription("Home, 1 waiting").assertExists()
             }
             inApp(restarted = true) {
                 answers(); look()

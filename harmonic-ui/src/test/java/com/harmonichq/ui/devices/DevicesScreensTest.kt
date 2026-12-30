@@ -42,6 +42,7 @@ import com.harmonichq.ui.pump.Made
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
 import com.harmonichq.ui.theme.HarmonicColors
+import com.harmonichq.ui.openDevices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -71,13 +72,11 @@ class DevicesScreensTest {
         rule.setContent { HarmonicApp(pump = pump, now = now, glucose = glucose) }
     }
 
-    /** Opens the shell, then the Devices tab, badged or not. */
+    /** Opens the shell, then Devices from Settings. */
     private fun openDevices(glucose: FakeGlucose = pumpFeeding(), pump: FakePump = FakePump(Made.at(NOW_MS).connected)) {
         open(glucose, pump)
-        tab().performClick()
+        rule.openDevices()
     }
-
-    private fun tab() = rule.onNode(hasContentDescription("Devices") or hasContentDescription("Devices, needs attention"))
 
     private fun back() {
         rule.waitForIdle()
@@ -122,24 +121,24 @@ class DevicesScreensTest {
 
     private val noContentDescription = SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription)
 
-    // The tab
+    // The gear
 
     @Test
-    fun theTabBadgesThePumpAndNeverTheSensor() {
+    fun theGearMarksThePumpAndNeverTheSensor() {
         val glucose = pumpFeeding()
         val pump = FakePump(Made.at(NOW_MS).connected)
         open(glucose, pump)
         for (state in SensorState.entries + null) {
             glucose.sensor = state
-            rule.onNodeWithContentDescription("Devices").assertExists()
-            rule.onNodeWithContentDescription("Devices, needs attention").assertDoesNotExist()
+            rule.onNodeWithContentDescription("Settings").assertExists()
+            rule.onNodeWithContentDescription("Settings, needs attention").assertDoesNotExist()
         }
         pump.status = Made.at(NOW_MS).notConnected
-        rule.onNodeWithContentDescription("Devices, needs attention").assertExists()
+        rule.onNodeWithContentDescription("Settings, needs attention").assertExists()
         pump.status = Made.at(NOW_MS).lowInsulin
-        rule.onNodeWithContentDescription("Devices, needs attention").assertExists()
+        rule.onNodeWithContentDescription("Settings, needs attention").assertExists()
         pump.status = Made.at(NOW_MS).connected
-        rule.onNodeWithContentDescription("Devices").assertExists()
+        rule.onNodeWithContentDescription("Settings").assertExists()
     }
 
     // The page's order
@@ -381,38 +380,26 @@ class DevicesScreensTest {
     // Ways in and out
 
     @Test
-    fun nowsReadingOpensDevicesAndBackReturnsToNowThenLeaves() {
-        readingOpensDevicesAndBackReturnsToNow(inRange())
+    fun homesReadingOpensDevicesAndBackReturnsToHomeThenLeaves() {
+        readingOpensDevicesAndBackReturnsToHome(inRange())
         back()
         rule.waitForIdle()
         assertTrue(rule.activity.isFinishing)
     }
 
     @Test
-    fun nowsNoReadingOpensDevicesToo() {
-        readingOpensDevicesAndBackReturnsToNow(inRange().copy(readings = day(142, lastAgoMin = 52)))
+    fun homesNoReadingOpensDevicesToo() {
+        readingOpensDevicesAndBackReturnsToHome(inRange().copy(readings = day(142, lastAgoMin = 52)))
         rule.onNodeWithText("No reading").assertExists()
     }
 
-    private fun readingOpensDevicesAndBackReturnsToNow(state: NowState) {
+    private fun readingOpensDevicesAndBackReturnsToHome(state: NowState) {
         open(state = state)
         rule.onNode(opensDevices).performClick()
-        rule.onNode(hasContentDescription("Devices") and isSelected()).assertExists()
         rule.onNodeWithText("Current source").assertExists()
         back()
-        rule.onNode(hasContentDescription("Now") and isSelected()).assertExists()
+        rule.onNode(hasContentDescription("Home") and isSelected()).assertExists()
         rule.onNodeWithText("Current source").assertDoesNotExist()
-    }
-
-    @Test
-    fun afterTheReadingOpensDevicesTheNowTabShowsNow() {
-        open()
-        rule.onNode(opensDevices).performClick()
-        rule.onNodeWithContentDescription("Day").performClick()
-        rule.onNodeWithContentDescription("Now").performClick()
-        rule.onNode(hasContentDescription("Now") and isSelected()).assertExists()
-        rule.onNodeWithText("Current source").assertDoesNotExist()
-        rule.onNode(opensDevices).assertExists()
     }
 
     @Test
@@ -424,7 +411,6 @@ class DevicesScreensTest {
         back()
         assertEquals(1, glucose.stops)
         rule.onNodeWithText("Current source").assertExists()
-        rule.onNode(hasContentDescription("Devices") and isSelected()).assertExists()
     }
 
     @Test
@@ -437,7 +423,6 @@ class DevicesScreensTest {
         glucose.pairing = Pairing(NOW_MS - 2 * min, null, PairResult.PAIRED)
         rule.onNodeWithText("Current source").assertExists()
         rule.onNodeWithText("Applicator code").assertDoesNotExist()
-        tab().assertIsSelected()
     }
 
     @Test
@@ -464,7 +449,7 @@ class DevicesScreensTest {
     @Test
     fun withNoGlucoseWiredUpTheSensorSectionIsEmpty() {
         rule.setContent { HarmonicApp(pump = FakePump(Made.at(NOW_MS).connected), now = FakeNow(inRange())) }
-        tab().performClick()
+        rule.openDevices()
         assertValue("Current source", "No reading", HarmonicColors.Amber)
         assertNull(value("Sensor connection"))
         rule.onNodeWithText("Sensor connection").assertHasNoClickAction()

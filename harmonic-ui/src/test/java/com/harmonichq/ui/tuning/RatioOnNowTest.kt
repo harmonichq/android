@@ -136,7 +136,7 @@ class RatioOnNowTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         text("Carb ratio ·").assertExists()
         ratio.state = CarbRatioState(report = countedRatio())
-        x("Now, 1 waiting").assertIsSelected()
+        x("Home, 1 waiting").assertIsSelected()
         text("Check report").performClick()
         text("No").performClick(); text("Done").performClick()
         rule.waitForIdle()

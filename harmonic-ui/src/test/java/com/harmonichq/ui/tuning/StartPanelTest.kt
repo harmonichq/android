@@ -47,9 +47,9 @@ class StartPanelTest {
         rule.inPanel("Start").performClick()
         rule.waitForIdle()
         assertEquals(listOf("start 20"), rounds.asked)
-        rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+        rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
         rule.onNodeWithContentDescription("Insights").performClick() // still on the page he left
-        rule.onNodeWithText("On Now").assertExists()
+        rule.onNodeWithText("On Home").assertExists()
     }
 
     @Test

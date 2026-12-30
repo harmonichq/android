@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.ButtonKind
+import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.theme.HarmonicColors
@@ -126,13 +127,13 @@ private val HOURS = listOf(3, 6, 12, 24)
  * Now (docs/design/now.md): the reading with its arrow and age, and beside it what is on board; the chart,
  * with Lowest, the boluses and basal on it, and its hours; the slot, while there is something for it; then Bolus and Log
  * carbs side by side. Insulin on board, the last bolus, the basal rate and the connection are [pump]'s, as
- * the Devices tab reads them. [panels] opens Bolus and Log carbs over it, and over the tabs. The reading and
- * "Pump not connected" each open the Devices tab, [onDevices]. Lowest, and the card's "Low in" and "needed",
+ * Devices reads them. [panels] opens Bolus and Log carbs over it, and over the tabs. The reading and
+ * "Pump not connected" each open Devices, [onDevices]. Lowest, and the card's "Low in" and "needed",
  * open the Forecast page, [onForecast] (#166). A tuning round's report slides up by itself.
  */
 @Composable
 internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onDevices: () -> Unit, onForecast: () -> Unit) {
-    // While the app is in front, as the Devices tab reads; not in the background. The clock and the
+    // While the app is in front, as Devices reads; not in the background. The clock and the
     // bolus in progress each second, the pump's values each minute.
     KeepNowCurrent(link)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -154,7 +155,7 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
     var hours by rememberSaveable { mutableIntStateOf(3) }
     var apart by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Now", onSettings)
+        TopBar(Tab.Now.title, onSettings)
         Column(Modifier.weight(1f).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Reading(model, onDevices, Modifier.weight(1f, fill = false))
@@ -740,7 +741,7 @@ private fun HeldBasal(hundredths: Int, spoken: Boolean, slide: () -> Float) {
     }
 }
 
-/** In On board's place while the pump is not connected; a tap opens the Devices tab to connect it. */
+/** In On board's place while the pump is not connected; a tap opens Devices to connect it. */
 @Composable
 private fun NotConnected(onDevices: () -> Unit) {
     Row(

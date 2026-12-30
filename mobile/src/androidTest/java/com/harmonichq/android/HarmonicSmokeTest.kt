@@ -85,18 +85,22 @@ class HarmonicSmokeTest {
     @Test
     fun everyTabOpensAndShowsItsAnswers() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            open("Now", "Log carbs")
-            // Overview's 14 days: in range, and the meal-size and basal keys that once crashed it.
-            open("Overview", "98.6", "Climb by meal size", "Basal estimate", engine = true)
-            // Day opens on the store's latest day, 30 June 2024: its insulin total and its meal.
-            open("Day", "Sun, Jun 30", "19.56", "48 g", engine = true)
+            open("Home", "Log carbs")
+            // Trends' 14 days: in range, and the meal-size and basal keys that once crashed it.
+            open("Trends", "98.6", "Climb by meal size", "Basal estimate", engine = true)
+            // Glucose opens on the store's latest day, 30 June 2024: its insulin total and its meal.
+            open("Glucose", "Sun, Jun 30", "19.56", "48 g", engine = true)
             // Insights: Patterns, then the trial in progress on Tuning, and the basal suggestion's Done on Basal's page.
             open("Insights", "Patterns", engine = true)
             rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
             shows("Insights", "Carb ratio", "Day 14 of 14")
             rule.onNodeWithText("Basal", useUnmergedTree = true).performClick()
             shows("Insights", "Suggested", "Done")
-            open("Devices", "Not connected")
+            // Basal's page has no gear: back to a tab for Settings, which has Devices.
+            open("Home", "Log carbs")
+            rule.onNode(hasContentDescription("Settings", substring = true)).performClick()
+            rule.onNodeWithText("Devices").performClick()
+            shows("Devices", "Not connected")
             // A failed answer is logged on the engine's thread; give a late one time to land.
             Thread.sleep(2_000)
         }
@@ -108,7 +112,7 @@ class HarmonicSmokeTest {
      * then waits for the working mark to go: every answer it shows is for the store as it is.
      */
     private fun open(tab: String, vararg shows: String, engine: Boolean = false) {
-        // A tab is described by its title, then any badge ("Devices, needs attention").
+        // A tab is described by its title, then any badge ("Glucose, 1 waiting").
         rule.onNode(hasContentDescription(tab) or hasContentDescription("$tab,", substring = true)).performClick()
         shows(tab, *shows)
         if (engine) {

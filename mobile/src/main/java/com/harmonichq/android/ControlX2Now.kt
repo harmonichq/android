@@ -79,7 +79,7 @@ import kotlin.math.roundToInt
  * Now, from Dexcom Share and Harmonic's bolus layer. One per process ([of]): rotation and a
  * recreated activity keep the readings and the requests under way.
  *
- * What the pump reports, and its connection, are the Devices tab's link's
+ * What the pump reports, and its connection, are Devices' link's
  * ([ControlX2PumpLink]); Now reads them there. The chart's bolus dots, automatic ones included, and its
  * basal are the pump's history ([history]). Glucose is Dexcom Share's ([feed]); every
  * bolus, check and cancel goes through [BolusRequests]; carbs logged without a bolus go in

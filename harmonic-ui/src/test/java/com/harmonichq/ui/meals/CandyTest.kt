@@ -65,7 +65,7 @@ class CandyTest {
     private fun shows(words: String) = rule.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
     private fun field(name: String) = rule.onAllNodes(hasSetTextAction() and hasText(name)).onLast()
     private fun typed(name: String) = field(name).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
-    private fun chosen() = rule.onNode(isSelected() and hasText("s", substring = true) and !hasText("Now")).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
+    private fun chosen() = rule.onNode(isSelected() and hasText("s", substring = true) and !hasText("Home")).fetchSemanticsNode().config[SemanticsProperties.Text].first().text
 
     @Test
     fun twelveOfTheDefaultAreLoggedAsTheirGramsAndInHisDiaryAsThatCandy() {

@@ -1,5 +1,6 @@
 package com.harmonichq.ui.glucose
 
+import com.harmonichq.ui.openDevices
 import com.harmonichq.ui.assertStaysAboveTheKeyboard
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
@@ -57,7 +58,7 @@ class PairSensorScreensTest {
     /** Devices, then the Sensor section's Connection. */
     private fun openPairSensor(glucose: FakeGlucose) {
         rule.setContent { HarmonicApp(pump = FakePump(), now = FakeNow(inRange()), glucose = glucose) }
-        rule.onNodeWithContentDescription("Devices").performClick()
+        rule.openDevices()
         rule.onNodeWithText("Sensor connection").performClick()
     }
 
@@ -207,7 +208,6 @@ class PairSensorScreensTest {
         back()
         assertEquals(1, glucose.stops)
         rule.onNodeWithText("Current source").assertExists()
-        rule.onNode(hasContentDescription("Devices") and isSelected()).assertExists()
     }
 
     @Test

@@ -79,7 +79,7 @@ class DayPageTest {
 
     @Test fun theTabCountsEveryQuestionLeft() {
         open(dayState(prompts = listOf(LOW_SAT, LOW_WED, RISE_THU)))
-        rule.onNodeWithContentDescription("Day, 3 waiting").assertExists()
+        rule.onNodeWithContentDescription("Glucose, 3 waiting").assertExists()
         rule.onNodeWithContentDescription("Lows, 2").assertExists()
         rule.onNodeWithContentDescription("Rises, 1").assertExists()
     }
@@ -101,7 +101,7 @@ class DayPageTest {
         assertEquals(listOf(LOW_SAT to PromptAnswer.No, LOW_WED to PromptAnswer.Carbs(15)), link.answers)
         rule.onNodeWithText("2 of 2").assertDoesNotExist()
         rule.onNodeWithText("Lows").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Day").assertExists()
+        rule.onNodeWithContentDescription("Glucose").assertExists()
     }
 
     @Test fun aRiseHasNoFalseLow() {

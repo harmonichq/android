@@ -63,7 +63,7 @@ For up to 30 minutes after a pre-bolus, suggestions aim at that pre-bolus's targ
 |---|---|---|---|---|---|---|---|---|---|---|
 | Share still to act | 99% | 92% | 78% | 62% | 48% | 27% | 14% | 7% | 3% | 0 |
 
-This is a different figure from the On board that Now shows. The pump's On board also counts basal above or below the profile, on a slower curve. Tap On board to see its bolus and its basal apart, both on that slower curve. The bolus there is larger than the bolus insulin still acting here. Counting boluses in full on the faster curve means a suggestion just delivered is taken off the next one at once, so repeated suggestions cannot stack.
+This is a different figure from the On board that Home shows. The pump's On board also counts basal above or below the profile, on a slower curve. Tap On board to see its bolus and its basal apart, both on that slower curve. The bolus there is larger than the bolus insulin still acting here. Counting boluses in full on the faster curve means a suggestion just delivered is taken off the next one at once, so repeated suggestions cannot stack.
 
 ## Carbs needed
 

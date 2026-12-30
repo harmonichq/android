@@ -9,7 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +23,16 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.geometry.Offset
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.day.FakeDay
+import com.harmonichq.ui.day.dayState
+import com.harmonichq.ui.meals.ClaudeAccount
+import com.harmonichq.ui.meals.FakeClaude
+import com.harmonichq.ui.meals.FakeMeals
+import com.harmonichq.ui.meals.MealAccount
+import com.harmonichq.ui.openDevices
+import com.harmonichq.ui.openSettings
+import com.harmonichq.ui.pump.FakePump
+import com.harmonichq.ui.pump.Made
 import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
@@ -41,40 +55,105 @@ class HarmonicAppTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun open() = rule.setContent {
-        HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1), Tab.Devices to Badge.Alert))
+        HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)))
     }
 
     private fun back() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
 
     @Test
-    fun opensIntoNowWithFiveTabs() {
+    fun opensIntoHomeWithFourTabs() {
         open()
-        rule.onNodeWithContentDescription("Now").assertIsSelected()
-        rule.onNodeWithContentDescription("Day, 1 waiting").assertExists()
+        rule.onNodeWithContentDescription("Home").assertIsSelected()
+        rule.onNodeWithContentDescription("Glucose, 1 waiting").assertExists()
         rule.onNodeWithContentDescription("Insights").assertExists()
-        rule.onNodeWithContentDescription("Overview").assertExists()
-        rule.onNodeWithContentDescription("Devices, needs attention").assertExists()
+        rule.onNodeWithContentDescription("Trends").assertExists()
+        rule.onNodeWithContentDescription("Devices", substring = true).assertDoesNotExist()
     }
 
     @Test
     @Config(qualifiers = "w800dp-h360dp-land-night-xhdpi")
     fun aWideWindowPutsTheTabsOnARail() {
         open()
-        rule.onNodeWithContentDescription("Now").assertIsSelected()
-        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
-        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
-        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.onNodeWithContentDescription("Home").assertIsSelected()
+        rule.onNodeWithContentDescription("Devices", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Trends").performClick()
+        rule.openSettings()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
+        rule.onNodeWithContentDescription("Trends").assertIsSelected()
+    }
+
+    /** Each tab opens the page of its name. Glucose has no day here, so its title is its name. */
+    @Test
+    fun eachTabOpensThePageOfItsName() {
+        open()
+        for (tab in listOf("Glucose, 1 waiting", "Insights", "Trends", "Home")) {
+            rule.onNodeWithContentDescription(tab).performClick()
+            rule.onAllNodesWithText(tab.substringBefore(","), useUnmergedTree = true).assertCountEquals(2)
+        }
     }
 
     @Test
-    fun backFromAnotherTabReturnsToNowThenLeaves() {
+    fun theGearCarriesThePumpsMarkOnEveryTab() {
+        val pump = FakePump(Made.connected)
+        rule.setContent { HarmonicApp(pump = pump, day = FakeDay(dayState())) }
+        for (tab in listOf("Home", "Glucose", "Insights", "Trends")) {
+            rule.onNode(hasContentDescription(tab, substring = true) and isSelectable()).performClick()
+            for ((status, says) in listOf(Made.connected to "Settings", Made.lowInsulin to "Settings, needs attention", Made.notConnected to "Settings, needs attention")) {
+                rule.runOnIdle { pump.status = status }
+                rule.onNodeWithContentDescription(says).assertExists("$says on $tab")
+            }
+        }
+    }
+
+    @Test
+    fun settingsSaysWhatThePumpNeedsOnDevicesRow() {
+        val pump = FakePump(Made.connected)
+        rule.setContent { HarmonicApp(pump = pump) }
+        rule.openSettings()
+        rule.onNodeWithText("Devices").assertExists()
+        rule.onNodeWithText("Pump", substring = true).assertDoesNotExist()
+        rule.runOnIdle { pump.status = Made.lowInsulin }
+        rule.onNodeWithText("Pump alert").assertExists()
+        rule.runOnIdle { pump.status = Made.notConnected }
+        rule.onNodeWithText("Pump not connected").assertExists()
+        rule.onNodeWithText("Pump alert").assertDoesNotExist()
+    }
+
+    @Test
+    fun devicesOpensFromSettingsAndBackReturnsThere() {
         open()
-        rule.onNodeWithContentDescription("Overview").performClick()
-        rule.onNodeWithContentDescription("Overview").assertIsSelected()
+        rule.openDevices()
+        rule.onNodeWithText("Current source").assertExists()
+        rule.onNodeWithContentDescription("Settings", substring = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Send a problem report").assertExists()
         back()
-        rule.onNodeWithContentDescription("Now").assertIsSelected()
+        rule.onNodeWithContentDescription("Home").assertIsSelected()
+    }
+
+    /** Claude only reads meals, so without SparkyFitness its row is not there; his key is kept. */
+    @Test
+    fun claudesRowIsThereOnlyWithSparkyFitness() {
+        val meals = FakeMeals(MealAccount.NotConnected())
+        val claude = FakeClaude(ClaudeAccount.Connected)
+        rule.setContent { HarmonicApp(meals = meals, claude = claude) }
+        rule.openSettings()
+        rule.onNodeWithText("SparkyFitness").assertExists()
+        rule.onNodeWithText("Claude").assertDoesNotExist()
+        rule.runOnIdle { meals.account = MealAccount.Connected("food.example.com") }
+        rule.onNodeWithText("Claude").assertExists()
+        rule.runOnIdle { meals.account = MealAccount.NotConnected() }
+        rule.onNodeWithText("Claude").assertDoesNotExist()
+        assertEquals(ClaudeAccount.Connected, claude.account)
+    }
+
+    @Test
+    fun backFromAnotherTabReturnsToHomeThenLeaves() {
+        open()
+        rule.onNodeWithContentDescription("Trends").performClick()
+        rule.onNodeWithContentDescription("Trends").assertIsSelected()
+        back()
+        rule.onNodeWithContentDescription("Home").assertIsSelected()
         assertFalse(rule.activity.isFinishing)
         back()
         assertTrue(rule.activity.isFinishing)
@@ -84,7 +163,7 @@ class HarmonicAppTest {
     fun settingsOpensOverATabAndBackReturnsToIt() {
         open()
         rule.onNodeWithContentDescription("Insights").performClick()
-        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.openSettings()
         rule.onNodeWithText("Settings").assertExists()
         rule.onNodeWithContentDescription("Insights").assertDoesNotExist() // no bottom bar on Settings
         rule.onNodeWithContentDescription("Back").performClick()
@@ -94,7 +173,7 @@ class HarmonicAppTest {
     @Test
     fun settingsNoLongerOffersControlX2() {
         open()
-        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.openSettings()
         rule.onNodeWithText("Send a problem report").assertExists()
         rule.onNodeWithText("ControlX2").assertDoesNotExist()
     }
@@ -118,7 +197,7 @@ class HarmonicAppTest {
         assertFalse(rule.activity.isFinishing)
     }
 
-    /** How far the Overview tab's label ends above the bottom of the screen, in dp, with a system navigation bar [navigationBarDp] tall. */
+    /** How far the Trends tab's label ends above the bottom of the screen, in dp, with a system navigation bar [navigationBarDp] tall. */
     private fun labelAboveBottom(navigationBarDp: Int): Float {
         open()
         val density = rule.activity.resources.displayMetrics.density
@@ -130,7 +209,7 @@ class HarmonicAppTest {
             ViewCompat.dispatchApplyWindowInsets(compose, insets)
         }
         rule.waitForIdle()
-        val label = rule.onNodeWithText("Overview", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val label = rule.onNodeWithText("Trends", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val screen = rule.onRoot().fetchSemanticsNode().boundsInRoot
         return (screen.bottom - label.bottom) / density
     }

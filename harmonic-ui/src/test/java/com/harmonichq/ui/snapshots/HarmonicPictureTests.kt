@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.openDevices
 import com.harmonichq.ui.components.BackTopBar
 import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.BottomBar
@@ -37,6 +39,7 @@ import com.harmonichq.ui.components.CardRow
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicCard
 import com.harmonichq.ui.components.HarmonicPanel
+import com.harmonichq.ui.components.LocalGearBadge
 import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.dexcom.DexcomAccount
@@ -98,18 +101,18 @@ class HarmonicPictureTests {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val badges = mapOf(Tab.Day to Badge.Count(1), Tab.Devices to Badge.Alert)
+    private val badges = mapOf(Tab.Day to Badge.Count(1))
 
     // The shell: each tab, and Settings.
     @Test fun shell_now() = shell()
-    @Test fun shell_day() = shell("Day, 1 waiting")
+    @Test fun shell_day() = shell("Glucose, 1 waiting")
     @Test fun shell_insights() = shell("Insights")
-    @Test fun shell_overview() = shell("Overview")
-    @Test fun shell_devices() = shell("Devices, needs attention")
-    @Test fun shell_settings() = shell("Settings")
+    @Test fun shell_overview() = shell("Trends")
+    @Test fun shell_devices() = shell("Settings, needs attention", { rule.onNodeWithText("Devices").performClick() })
+    @Test fun shell_settings() = shell("Settings, needs attention")
     /** A wide window, such as the phone turned sideways: the tabs move to a rail. */
     @Config(qualifiers = "w800dp-h360dp-land-night-xhdpi")
-    @Test fun shell_wide() = shell("Day, 1 waiting")
+    @Test fun shell_wide() = shell("Glucose, 1 waiting")
     @Test fun shell_noBadges() = picture {
         HarmonicApp(pump = FakePump(Made.connected))
     }
@@ -209,7 +212,8 @@ class HarmonicPictureTests {
 
     // The shared parts, each on a 360 x 780 dark screen where it sits.
     @Test fun part_topBars() = part {
-        TopBar("Now", onSettings = {})
+        TopBar("Home", onSettings = {})
+        CompositionLocalProvider(LocalGearBadge provides Badge.Alert) { TopBar("Home", onSettings = {}) }
         BackTopBar("Settings", onBack = {})
     }
 
@@ -217,9 +221,9 @@ class HarmonicPictureTests {
         Spacer(Modifier.weight(1f))
         BottomBar(selected = Tab.Now, onSelect = {})
         Spacer(Modifier.height(24.dp))
-        BottomBar(selected = Tab.Day, onSelect = {}, badges = mapOf(Tab.Day to Badge.Count(1), Tab.Devices to Badge.Alert))
+        BottomBar(selected = Tab.Day, onSelect = {}, badges = mapOf(Tab.Day to Badge.Count(1)))
         Spacer(Modifier.height(24.dp))
-        BottomBar(selected = Tab.Devices, onSelect = {}, badges = mapOf(Tab.Insights to Badge.Count(12), Tab.Devices to Badge.Alert))
+        BottomBar(selected = Tab.Overview, onSelect = {}, badges = mapOf(Tab.Insights to Badge.Count(12)))
     }
 
     @Test fun part_buttons() = part {
@@ -258,7 +262,7 @@ class HarmonicPictureTests {
         HarmonicTheme {
             Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
                 Column {
-                    TopBar("Now", onSettings = {})
+                    TopBar("Home", onSettings = {})
                     Text("142", style = HarmonicType.Title.copy(fontSize = 76.sp), modifier = Modifier.padding(horizontal = 20.dp))
                 }
                 HarmonicPanel(visible = true, title = "Log carbs", onClose = {}) {
@@ -340,7 +344,7 @@ class HarmonicPictureTests {
 
     /**
      * The shell at Now's made-up 2:30 with a Day badge, the pump reporting [status] and glucose from
-     * [glucose], on the Devices tab; [then] acts before the picture.
+     * [glucose], on Devices; [then] acts before the picture.
      */
     private fun devices(status: PumpStatus, glucose: FakeGlucose, screen: Boolean = false, then: () -> Unit = {}) {
         rule.setContent {
@@ -351,7 +355,7 @@ class HarmonicPictureTests {
                 now = FakeNow(NowState(nowMs = NOW_MS)),
             )
         }
-        rule.onNode(hasContentDescription("Devices") or hasContentDescription("Devices, needs attention")).performClick()
+        rule.openDevices()
         then()
         save(screen)
     }
@@ -398,9 +402,10 @@ class HarmonicPictureTests {
     }
 
     /** Opens the shell, taps one tab or the gear, and takes its picture. */
-    private fun shell(tap: String? = null) {
+    private fun shell(tap: String? = null, then: () -> Unit = {}) {
         rule.setContent { HarmonicApp(badges = badges) }
         if (tap != null) rule.onNodeWithContentDescription(tap).performClick()
+        then()
         save()
     }
 

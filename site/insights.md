@@ -59,15 +59,15 @@ $$ \text{priority} = 100 \times \sqrt{\text{harm} \times \text{rate}} $$
 
 Most patterns have to happen at least twice, and do some harm, before they are listed.
 
-## The questions on Day
+## The questions on Glucose
 
-The pump knows about carbs only when you enter them with a bolus. So Day asks about two things it cannot explain:
+The pump knows about carbs only when you enter them with a bolus. So Glucose asks about two things it cannot explain:
 
 - **Lows**: did you eat carbs for this low?
 - **Rises**: glucose climbed quickly to 250 or more with no carb bolus. Did you eat?
 
 <div class="screens" markdown="0">
-{% include screen.html file="RealMomentPictureTests/day_real_low.png" alt="Day asks about a low" caption="A low of 55 with no carbs logged, then a climb back to about 175. Your answer says whether you ate." %}
+{% include screen.html file="RealMomentPictureTests/day_real_low.png" alt="Glucose asks about a low" caption="A low of 55 with no carbs logged, then a climb back to about 175. Your answer says whether you ate." %}
 </div>
 
 | Answer | What it does |

@@ -3,7 +3,10 @@ package com.harmonichq.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,8 +32,9 @@ data class SettingsStatus(
 )
 
 /**
- * Settings, opened from the gear over any tab. Dexcom Share, Watch and Tandem Source with their state,
- * amber when one stops; Glossary; Send a problem report. Dexcom Share's row, first and shown when
+ * Settings, opened from the gear over any tab. Devices, in a card of its own, with what it needs of him in amber or
+ * nothing ([devices]), opens [onDevices]. Dexcom Share, Watch and Tandem Source with their state,
+ * amber when one stops; Glossary; Send a problem report. Dexcom Share's row, shown when
  * [dexcomShare] is not null, reads Share's newest reading's age, "None yet" or "Not signed in", or an
  * amber refusal, and opens [onDexcomShare]. Watch's row, shown when [SettingsStatus.watch]
  * is not null, opens [onWatch];
@@ -43,6 +47,8 @@ data class SettingsStatus(
 fun SettingsPage(
     status: SettingsStatus,
     onBack: () -> Unit,
+    devices: ServiceState? = null,
+    onDevices: () -> Unit = {},
     onWatch: () -> Unit = {},
     dexcomShare: ServiceState? = null,
     onDexcomShare: () -> Unit = {},
@@ -62,7 +68,8 @@ fun SettingsPage(
 ) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Settings", onBack)
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            HarmonicCard { Service("Devices", devices, onDevices, divider = false) }
             val services = listOfNotNull(
                 dexcomShare?.let { Triple("Dexcom Share", it, onDexcomShare) },
                 status.watch?.let { Triple("Watch", it, onWatch) },

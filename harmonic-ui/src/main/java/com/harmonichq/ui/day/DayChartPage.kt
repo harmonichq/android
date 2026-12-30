@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.BackTopBar
+import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
@@ -53,7 +54,7 @@ fun DayChartPage(link: DayLink, screen: DayScreen, onClose: () -> Unit) {
     LaunchedEffect(screen.shown) { screen.shown?.let(link::open) }
     val day = screen.shown?.let(link.state.days::get)
     if (day == null) {
-        BackTopBar("Day", onClose)
+        BackTopBar(Tab.Day.title, onClose)
         if (link.updating) Working()
         return
     }

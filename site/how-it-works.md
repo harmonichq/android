@@ -17,11 +17,11 @@ flowchart TD
   glucose --> forecast[Forecast model]
   history --> forecast
   forecast --> rules[Suggestion rules]
-  rules --> now[Now and notifications]
+  rules --> now[Home and notifications]
   service --> tests[Tuning tests]
   history --> engine[History engine]
   carbs[Carbs you log] --> engine
-  engine --> tabs[Day, Insights, Overview]
+  engine --> tabs[Glucose, Insights, Trends]
   tests --> tabs
   now -->|your tap on Deliver| bolus[Bolus layer]
   bolus --> service
@@ -52,15 +52,15 @@ A reading seen by two sources is kept once. The G7 sign-on is ported from [xDrip
 3. The [forecast model]({{ site.baseurl }}{% link forecast.md %}) runs over those 12 hours and gives a line from 5 to 120 minutes ahead.
 4. [Carbs needed]({{ site.baseurl }}{% link suggestions.md %}#carbs-needed) is worked out from the line.
 5. If no carbs are needed, the [bolus rule]({{ site.baseurl }}{% link suggestions.md %}#the-bolus-rule) runs.
-6. Now shows the answer, and a notification alerts if a suggestion or a carb request starts.
+6. Home shows the answer, and a notification alerts if a suggestion or a carb request starts.
 
 An answer is good for ten minutes after its reading. After that the card goes and Deliver sends nothing.
 
 ## History on the phone
 
-Day, [Insights]({{ site.baseurl }}{% link insights.md %}), [Tuning]({{ site.baseurl }}{% link tuning.md %}) and Overview come from the app's history engine. It is written in Python and runs inside the app through Chaquopy, over a SQLite store on the phone, with no server.
+Glucose, [Insights]({{ site.baseurl }}{% link insights.md %}), [Tuning]({{ site.baseurl }}{% link tuning.md %}) and Trends come from the app's history engine. It is written in Python and runs inside the app through Chaquopy, over a SQLite store on the phone, with no server.
 
-It works only while Harmonic is on screen. A finished day is worked out once and kept, and Insights and Tuning are worked out once a day, and again when your logged carbs change. Your logged carbs, your answers on Day, and what the pump's settings were over time sit in the same store.
+It works only while Harmonic is on screen. A finished day is worked out once and kept, and Insights and Tuning are worked out once a day, and again when your logged carbs change. Your logged carbs, your answers on Glucose, and what the pump's settings were over time sit in the same store.
 
 Test results are kept beside it. [Tuning]({{ site.baseurl }}{% link tuning.md %}#the-tests) puts the two together.
 

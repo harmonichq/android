@@ -85,7 +85,7 @@ data class CorrectionState(
     /** Whether this round's Start can be tapped: never without the pump's low alert. */
     val canStart: Boolean get() = startable && !otherRuns && lowAlert is LowAlert.On
 
-    /** The Now tab's grey 1: something waits for him. The offer has none. */
+    /** The Home tab's grey 1: something waits for him. The offer has none. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false
 
     /** "Low alert: Pump, under 70", on the offer every time. */

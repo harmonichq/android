@@ -1026,7 +1026,7 @@ class OvernightCorrectionRoundTest {
                 // An old answer is good for 11 minutes.
                 if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
                 asksFor("$name, ended", asked)
-                if (asked != null) rule.onNodeWithContentDescription("Now, 1 waiting").assertExists()
+                if (asked != null) rule.onNodeWithContentDescription("Home, 1 waiting").assertExists()
             }
             inApp(restarted = true) {
                 look(); asksFor("$name, ended and restarted", asked)
@@ -1200,7 +1200,7 @@ class OvernightCorrectionRoundTest {
             lowAlert(); runBlocking { night.check() }
             rule.onNodeWithText("Start").assertIsEnabled().performClick()
             rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); card != null }
-            rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+            rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
             asksFor("started", CorrectionStep.Bolus)
         }
     }

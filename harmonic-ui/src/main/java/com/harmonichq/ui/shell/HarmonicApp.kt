@@ -48,9 +48,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.BottomBar
+import com.harmonichq.ui.components.LocalGearBadge
 import com.harmonichq.ui.components.NavRail
 import com.harmonichq.ui.components.Tab
-import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.day.DayChartPage
 import com.harmonichq.ui.day.DayHost
 import com.harmonichq.ui.day.DayLink
@@ -133,6 +133,7 @@ import com.harmonichq.ui.tuning.RoundPanels
 import java.time.Instant
 
 private const val SETTINGS = "settings"
+private const val DEVICES = "devices"
 private const val BEFORE_YOU_PAIR = "before-you-pair"
 private const val PAIR_PUMP = "pair-pump"
 private const val GLOSSARY = "glossary"
@@ -163,21 +164,21 @@ private const val MUTE = "suggestions-mute"
 private const val FORECAST = "forecast"
 
 /**
- * Harmonic's phone app: five tabs with Now first, and Settings behind the gear.
+ * Harmonic's phone app: four tabs, Home first, and Settings behind the gear.
  *
  * The tabs sit on a bottom bar, or on a rail from 600 dp wide. Each tab keeps its place
- * when he switches away and back. Back from another tab returns to Now, and Back from Now
+ * when he switches away and back. Back from another tab returns to Home, and Back from Home
  * leaves the app. Settings opens over any tab and Back returns to that tab.
  *
- * [pump] and [glucose] feed the Devices tab; its "!" badge follows [pump] only (an alert, or not
- * connected), never the sensor. The Pump section's Connection opens Before you pair, then Pair pump,
+ * [pump] and [glucose] feed Devices, a page opened from Settings and from Home; the gear's "!" follows [pump] only (an
+ * alert, or not connected), never the sensor. The Pump section's Connection opens Before you pair, then Pair pump,
  * which returns to Devices once paired. Leaving Pair pump, by Back or by pairing, tells [pump] so.
  * [openPairing] opens Pair pump directly, for a pairing that restarted the app part way. The Sensor
  * section's Connection opens Pair sensor, which returns to Devices once paired and stops the pairing
  * when left by Back. Devices tells every age by Now's clock.
  *
  * [now] feeds Now with [pump], and its panels, which slide up over the tabs too.
- * Now's reading and its "Pump not connected" each switch to the Devices tab, so Back returns to Now.
+ * Now's reading and its "Pump not connected" each open Devices, so Back returns to Now.
  * Its Forecast row, and the suggestion's and Carbs needed's cards, open the Forecast page.
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
@@ -203,9 +204,9 @@ private const val FORECAST = "forecast"
  * [overview] feeds Overview with the engine's answers for each window.
  *
  * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
- * row, first and shown with [dexcom], reads Share's newest reading's age or the account's state and
+ * row, shown with [dexcom], reads Share's newest reading's age or the account's state and
  * opens the Dexcom Share page. Its Tandem Source
- * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs put a meal together through, with [scanner] for its barcodes, its Claude row [claude], which finds past meals in his words there, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
+ * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs put a meal together through, with [scanner] for its barcodes, its Claude row [claude], which finds past meals in his words there and shows only while SparkyFitness is connected, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
  * [onProblemReport]. [onTab] hears which tab is on screen (the Day chart counts as Day; a page of
  * no tab, such as Settings, is null).
  *
@@ -254,7 +255,8 @@ fun HarmonicApp(
     }
     LaunchedEffect(openPairing) {
         if (openPairing && navController.currentDestination?.route != PAIR_PUMP) {
-            navController.selectTab(Tab.Devices)
+            navController.selectTab(Tab.Now)
+            navController.navigate(DEVICES)
             navController.navigate(PAIR_PUMP)
         }
     }
@@ -269,9 +271,8 @@ fun HarmonicApp(
         LaunchedEffect(shownTab) { onTab(shownTab) }
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         val onSelect: (Tab) -> Unit = { navController.selectTab(it) }
-        val pumpShown = if (pump.status.needsAttention) badges + (Tab.Devices to Badge.Alert) else badges - Tab.Devices
         val questions = day.state.prompts.count { it.answer == null }
-        val dayShown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
+        val dayShown = if (questions > 0) badges + (Tab.Day to Badge.Count(questions)) else badges
         val shown = if (rounds.state.waiting || overnight.state.waiting || carbRatio.state.waiting || correction.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
         var eventDay by rememberSaveable(stateSaver = DayScreen.Saver) { mutableStateOf(DayScreen()) }
@@ -283,7 +284,7 @@ fun HarmonicApp(
             Row(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
                 if (tab != null && wide) NavRail(selected = tab, badges = shown, onSelect = onSelect)
                 Column(Modifier.weight(1f)) {
-                    Box(Modifier.weight(1f)) {
+                    CompositionLocalProvider(LocalGearBadge provides Badge.Alert.takeIf { pump.status.needs != null }) { Box(Modifier.weight(1f)) {
                         val motion = MaterialTheme.motionScheme
                         NavHost(
                             navController,
@@ -294,33 +295,33 @@ fun HarmonicApp(
                             popExitTransition = { exit(motion) },
                         ) {
                             val onSettings = { navController.navigate(SETTINGS) }
+                            val onDevices = { navController.navigate(DEVICES) { launchSingleTop = true } }
                             Tab.entries.forEach { t ->
                                 page(t.name) {
                                     when (t) {
                                         Tab.Now -> NowPage(
-                                            now, pump, panels, onSettings, onDevices = { navController.selectTab(Tab.Devices) },
+                                            now, pump, panels, onSettings, onDevices = onDevices,
                                             onForecast = { navController.navigate(FORECAST) },
                                         )
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
                                         Tab.Overview -> OverviewPage(overview, onSettings)
-                                        Tab.Devices -> {
-                                            KeepNowCurrent(now)
-                                            DevicesPage(
-                                                pump, glucose, Instant.ofEpochMilli(now.state.nowMs), onSettings,
-                                                onPairPump = { navController.navigate(BEFORE_YOU_PAIR) },
-                                                onPairSensor = { navController.navigate(PAIR_SENSOR) },
-                                            )
-                                        }
                                         Tab.Insights -> InsightsPage(
                                             insights, tuning, insightsTab, onTab = { insightsTab = it },
                                             onSettings, onSetting = { navController.navigate("tuning-setting/${it.name}") }, onSnoozed = { navController.navigate(SNOOZED) },
                                             onPattern = { subject, cause -> navController.navigate("insights-pattern/${Uri.encode(subject)}/${cause ?: ALL}") },
                                         )
-                                        else -> TabPage(t, onSettings)
                                     }
                                 }
                             }
                             page(FORECAST) { ForecastPage(now, panels, onBack = { navController.popBackStack() }) }
+                            page(DEVICES) {
+                                KeepNowCurrent(now)
+                                DevicesPage(
+                                    pump, glucose, Instant.ofEpochMilli(now.state.nowMs), onBack = { navController.popBackStack() },
+                                    onPairPump = { navController.navigate(BEFORE_YOU_PAIR) },
+                                    onPairSensor = { navController.navigate(PAIR_SENSOR) },
+                                )
+                            }
                             page(BEFORE_YOU_PAIR) {
                                 BeforeYouPairPage(onBack = { navController.popBackStack() }, onNext = { navController.navigate(PAIR_PUMP) })
                             }
@@ -334,7 +335,7 @@ fun HarmonicApp(
                                 LaunchedEffect(pairing) {
                                     if (pairing == Pairing.Paired && was != Pairing.Paired) {
                                         pump.leave()
-                                        navController.popBackStack(Tab.Devices.name, inclusive = false)
+                                        navController.popBackStack(DEVICES, inclusive = false)
                                     }
                                     was = pairing
                                 }
@@ -352,18 +353,22 @@ fun HarmonicApp(
                                     onPauseOrDispose {}
                                 }
                                 KeepNowCurrent(now)
+                                // Candy and Claude only serve SparkyFitness, so their rows come and go with it.
+                                val food = meals?.takeIf { it.account is MealAccount.Connected }
                                 SettingsPage(
                                     status = status,
                                     onBack = { navController.popBackStack() },
+                                    devices = pump.status.needs?.let(ServiceState::Stopped),
+                                    onDevices = onDevices,
                                     dexcomShare = dexcom?.account?.settingsState(Instant.ofEpochMilli(now.state.nowMs)),
                                     onDexcomShare = { navController.navigate(DEXCOM) },
                                     tandemSource = tandemSource?.account?.tandemSourceState(Instant.ofEpochMilli(now.state.nowMs)),
                                     onTandemSource = { navController.navigate(TANDEM_SOURCE) },
                                     sparkyFitness = meals?.settingsState,
                                     onSparkyFitness = { navController.navigate(SPARKY_FITNESS) },
-                                    candy = meals?.takeIf { it.account is MealAccount.Connected }?.let { ServiceState.Working(it.candies.firstOrNull()?.name.orEmpty()) },
+                                    candy = food?.let { ServiceState.Working(it.candies.firstOrNull()?.name.orEmpty()) },
                                     onCandy = { navController.navigate(CANDY) },
-                                    claude = claude?.account?.settingsState,
+                                    claude = claude?.takeIf { food != null }?.account?.settingsState,
                                     onClaude = { navController.navigate(CLAUDE) },
                                     suggestions = suggestions?.settings,
                                     onSuggestions = { navController.navigate(SUGGESTIONS) },
@@ -380,7 +385,7 @@ fun HarmonicApp(
                                 val result = glucose.pairing?.result
                                 var was by remember { mutableStateOf(result) }
                                 LaunchedEffect(result) {
-                                    if (result == PairResult.PAIRED && was != PairResult.PAIRED) navController.popBackStack(Tab.Devices.name, inclusive = false)
+                                    if (result == PairResult.PAIRED && was != PairResult.PAIRED) navController.popBackStack(DEVICES, inclusive = false)
                                     was = result
                                 }
                                 KeepNowCurrent(now)
@@ -453,7 +458,7 @@ fun HarmonicApp(
                                 GlossaryPage(onBack = { navController.popBackStack() })
                             }
                         }
-                    }
+                    } }
                     if (tab != null && !wide) BottomBar(selected = tab, badges = shown, onSelect = onSelect)
                 }
             }
@@ -518,11 +523,10 @@ private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == 
     EVENT_CHART -> Place(Tab.Insights, 3)
     DAY_CHART -> Place(Tab.Day, 1)
     FORECAST -> Place(Tab.Now, 1)
-    BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)
-    PAIR_PUMP -> Place(Tab.Devices, 2)
-    PAIR_SENSOR -> Place(Tab.Devices, 1)
     SETTINGS -> Place(null, 1)
-    else -> Place(null, 2) // Settings' own pages, Dexcom Share among them
+    BEFORE_YOU_PAIR, PAIR_SENSOR -> Place(null, 3)
+    PAIR_PUMP -> Place(null, 4)
+    else -> Place(null, 2) // Settings' own pages, Devices among them
 }
 
 private enum class Move { Sibling, Deeper, Back }
@@ -551,12 +555,4 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.exit(motion: Motio
     Move.Sibling -> fadeOut(motion.fastEffectsSpec())
     Move.Deeper -> slideOutHorizontally(motion.defaultSpatialSpec()) { -it / 4 }
     Move.Back -> slideOutHorizontally(motion.defaultSpatialSpec()) { it }
-}
-
-/** A tab not built yet: its title and the gear, nothing else. */
-@Composable
-private fun TabPage(tab: Tab, onSettings: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        TopBar(tab.title, onSettings)
-    }
 }

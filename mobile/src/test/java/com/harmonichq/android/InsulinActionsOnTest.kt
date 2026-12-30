@@ -51,7 +51,7 @@ class InsulinActionsOnTest {
     @Test
     fun aFreshInstallOpensOnHarmonicWithItsServiceReadyToPair() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            rule.onNodeWithContentDescription("Now").assertIsSelected()
+            rule.onNodeWithContentDescription("Home").assertIsSelected()
             rule.onNodeWithText("Health and Safety Warning").assertDoesNotExist()
         }
         val prefs = Prefs(context)

@@ -29,7 +29,7 @@ The APK lands in `mobile/build/outputs/apk/`. For a development install on an em
 
 ## First run
 
-1. Open Devices and pair the pump with the code the pump shows.
+1. Open Settings → Devices and pair the pump with the code the pump shows.
 2. Optional: pair a Dexcom G7 under Devices, or sign in to Dexcom Share in Settings.
 3. Optional: turn on Boluses and Carbs under Settings → Suggestions.
 

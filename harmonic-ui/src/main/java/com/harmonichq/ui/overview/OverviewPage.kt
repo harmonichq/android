@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.harmonichq.ui.components.HarmonicCard
+import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.components.TabSwitch
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.components.Working
@@ -81,7 +82,7 @@ fun OverviewPage(overview: OverviewLink, onSettings: () -> Unit, scroll: ScrollS
     val answer = overview.answer(window)
     val working = answer == null && overview.updating
     Column(Modifier.fillMaxSize()) {
-        TopBar("Overview", onSettings, updating = answer != null && overview.updating)
+        TopBar(Tab.Overview.title, onSettings, updating = answer != null && overview.updating)
         Column(
             Modifier
                 .fillMaxSize()

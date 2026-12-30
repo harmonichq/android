@@ -1,7 +1,7 @@
 # The phone smoke test
 
-`HarmonicSmokeTest` opens the real debug app on harmonic-data's test store and opens Now,
-Overview, Day, Insights and Pump in turn. It waits until Overview, Day and Insights show the
+`HarmonicSmokeTest` opens the real debug app on harmonic-data's test store and opens Home,
+Trends, Glucose and Insights in turn, then Devices from Settings. It waits until Trends, Glucose and Insights show the
 engine's answers. It fails on a crash, on a screen that never shows its answers, and on any
 error the engine logs (an answer that failed, or an engine that would not load).
 

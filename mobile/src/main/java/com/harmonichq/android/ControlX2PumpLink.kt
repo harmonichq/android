@@ -55,7 +55,7 @@ import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
 /**
- * Harmonic's Devices tab and pairing, through ControlX2. One per process ([of]): rotation and a
+ * Harmonic's Devices page and pairing, through ControlX2. One per process ([of]): rotation and a
  * recreated activity keep the attempt under way and when each alert was first seen.
  *
  * Reading: [status] follows ControlX2's [DataStore], which its pump connection fills, and the

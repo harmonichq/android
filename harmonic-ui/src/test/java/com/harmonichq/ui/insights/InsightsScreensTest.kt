@@ -351,11 +351,11 @@ class InsightsScreensTest {
     fun theTabIsKeptAcrossTheOthersAndOnceBackHasLeftInsights() {
         open(FakeInsights(Made.settingFirst))
         toTuning()
-        rule.onNodeWithContentDescription("Day").performClick()
+        rule.onNodeWithContentDescription("Glucose").performClick()
         rule.onNodeWithContentDescription("Insights").performClick()
         rule.onNodeWithText("Tuning").assertIsSelected()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.onNodeWithContentDescription("Now").assertIsSelected()
+        rule.onNodeWithContentDescription("Home").assertIsSelected()
         rule.onNodeWithContentDescription("Insights").performClick()
         rule.onNodeWithText("Tuning").assertIsSelected()
     }
