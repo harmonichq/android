@@ -3,13 +3,16 @@ package com.harmonichq.meals
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import fi.iki.elonen.NanoHTTPD
+import org.hamcrest.CoreMatchers.equalTo
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ErrorCollector
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -349,6 +352,99 @@ class ClaudeTest {
         assertEquals("it is another part's", MealFailure.CantReachClaude, failure { sort() })
         // The meal it is swapped into, over again.
         failed(typed, part(typed, "past_meal", 1, swaps = listOf(swap(7, "80 g quinoa", "past_meal", 2))))
+    }
+
+    private fun sorts(typed: String, vararg parts: String): List<Said> {
+        parts(*parts)
+        return claude().sort(typed, listOf(dinner), RECIPES, NOW).parts
+    }
+    /** Each case of a table is checked, also after one that does not hold. */
+    @get:Rule val cases = ErrorCollector()
+    private fun fails(typed: String, vararg parts: String) = cases.checkThat("$typed: ${parts.toList()}", runCatching { sorts(typed, *parts) }.fold({ null }, { (it as MealException).failure }), equalTo(MealFailure.CantReachClaude))
+    /** What Claude made of [typed] stands: [parts], one said of each. */
+    private fun passes(typed: String, vararg parts: String) = cases.checkThat("$typed: ${parts.toList()}", runCatching { sorts(typed, *parts).size }.getOrNull(), equalTo(parts.size))
+
+    @Test fun `a part that starts or ends inside an amount is a failed answer`() {
+        for ((before, after, amount) in listOf(
+            Triple("1", "1/2 servings of the bean soup", "1/2 servings"), Triple("two", "thirds of the bean soup", "thirds"), Triple("2", "5% of the bean soup", "5%"), Triple("1.", "5 servings of the bean soup", "5 servings"),
+            Triple("1", "/ 2 of the bean soup", "2"), Triple("one and", "a half servings of the bean soup", "a half servings"), Triple("half", "a serving of the bean soup", "a serving"), Triple("3 x", "1/4 serving of the bean soup", "1/4 serving"),
+            Triple("3x", "1/4 serving of the bean soup", "1/4 serving"), Triple("3 times", "1/4 serving of the bean soup", "1/4 serving"), Triple("1/2 or", "1/4 of the bean soup", "1/4"), Triple("all but", "a quarter of the bean soup", "a quarter"), Triple("all except", "a quarter of the bean soup", "a quarter"),
+            Triple("all except for", "a quarter of the bean soup", "a quarter"), Triple("everything but", "a quarter of the bean soup", "a quarter"), Triple("twice", "1/4 of the bean soup", "1/4"),
+        )) {
+            val typed = "$before $after".replace("2 5%", "25%").replace("1. 5", "1.5")
+            fails(typed, part(before, "other"), part(after, "recipe", 3, amount = much(amount, if ("serving" in amount) "servings" else "share")))
+        }
+        // With the amount in no part's "amount" it would be all of it.
+        fails("half of dinner yesterday", part("half", "other"), part("of dinner yesterday", "past_meal", 1))
+        fails("half dinner yesterday", part("half", "other"), part("dinner yesterday", "past_meal", 1))
+        fails("two eggs", part("two", "other"), part("eggs", "food"))
+        // The same words stand whole earlier: it is the place of the part that counts.
+        fails("1/2 bagel, 1 1/2 servings of the bean soup", part("1/2 bagel", "food"), part("1", "other"), part("1/2 servings of the bean soup", "recipe", 3, amount = much("1/2 servings", "servings")))
+        fails("the bean soup, 1/4 more bread", part("the bean soup, 1/4", "recipe", 3, amount = much("1/4")), part("more bread", "food"))
+        fails("the bean soup, 1/4 serving x3", part("the bean soup, 1/4 serving", "recipe", 3, amount = much("1/4 serving", "servings")), part("x3", "other"))
+    }
+
+    @Test fun `a part after another's amount is its own`() {
+        val soup = "1/4 of the bean soup"
+        val some = part(soup, "recipe", 3, amount = much("1/4"))
+        for ((before, joined) in listOf("two eggs" to ", ", "12g mayo" to " and ", "eggs x2" to ", ", "150 g rice" to " with ", "zucchini 150g" to " and ", "a coffee, 2" to ", ", "same as the 13th" to " and ", "zucchini 150g" to " ")) {
+            passes(before + joined + soup, part(before, "food"), some)
+        }
+        for (before in listOf("dinner at 7", "dinner at 7pm", "dinner at 7:30", "not the pasta but")) passes("$before $soup", part(before, "other"), some)
+        passes("1/2 bagel, 1/2 of the bean soup", part("1/2 bagel", "food"), part("1/2 of the bean soup", "recipe", 3, amount = much("1/2")))
+    }
+
+    /** Dinner yesterday with [new] for the rice. */
+    private fun swapped(typed: String, new: String) = part(typed, "past_meal", 1, swaps = listOf(swap(7, new)))
+
+    @Test fun `a new food that cuts its amount is a failed answer`() {
+        val soup = "a quarter of the bean soup"
+        for (but in listOf("all but", "all except", "all except for", "everything but")) {
+            val typed = "dinner yesterday, swap rice for $but $soup"
+            fails(typed, part(typed, "past_meal", 1, swaps = listOf(swap(7, soup, "recipe", 3, amount = much("a quarter")))))
+        }
+        for ((new, cut) in listOf(
+            "zucchini, 150g" to "zucchini", "zucchini: 150 g" to "zucchini", "zucchini , 150g" to "zucchini", "zucchini (150g)" to "zucchini", "zucchini, about 150 g" to "zucchini", "zucchini ~150g" to "zucchini", "zucchini x2" to "zucchini", "zucchini x 2" to "zucchini",
+            "1 1/2 cups of cooked rice" to "rice", "1 1/2 cups of cooked rice" to "cooked rice", "80 g of cooked brown rice" to "rice", "1 1/2 cups quinoa" to "1/2 cups quinoa", "one and a half cups quinoa" to "a half cups quinoa",
+            "100 to 150 g quinoa" to "150 g quinoa", "2 x 80 g quinoa" to "80 g quinoa",
+        )) {
+            val typed = "same as dinner yesterday, swap peas for $new"
+            fails(typed, swapped(typed, cut))
+            passes(typed, swapped(typed, new))
+        }
+    }
+
+    @Test fun `an amount that is another food's cuts no new food`() {
+        for ((typed, new) in listOf(
+            "same as dinner yesterday, swap rice for zucchini 150g and quinoa" to "quinoa", "same as dinner yesterday, swap rice for zucchini 150g plus quinoa" to "quinoa", "same as dinner yesterday, swap rice for 2 eggs and 80 g quinoa" to "80 g quinoa",
+            "same as dinner yesterday, swap rice for zucchini 150g and 1/2 cup quinoa" to "1/2 cup quinoa", "same as dinner yesterday, 80 g peas, quinoa for rice" to "quinoa", "dinner yesterday, swap the 100 g rice for quinoa" to "quinoa",
+            "dinner yesterday, change 100 g rice to quinoa" to "quinoa", "same as dinner on the 13th but quinoa for rice" to "quinoa", "dinner yesterday, 100 g rice → quinoa" to "quinoa", "dinner yesterday with all the trimmings but quinoa for rice" to "quinoa", "dinner yesterday, swap rice for quinoa, half the peas" to "quinoa",
+        )) passes(typed, swapped(typed, new))
+        // The 80 g stand with the chicken, which is a new food too.
+        val typed = "dinner yesterday, swap rice for quinoa, 80 g chicken for salmon"
+        passes(typed, part(typed, "past_meal", 1, swaps = listOf(swap(7, "quinoa"), swap(6, "80 g chicken"))))
+    }
+
+    @Test fun `an amount without its unit is a failed answer`() {
+        for ((amount, counts) in listOf("1/2" to "share", "1/2" to "servings", "half" to "share")) for (unit in listOf("cup", "cups", "a cup", "of a cup", "big bowl", "slice", "tbsp", "oz", "g", "pound")) {
+            fails("$amount $unit of the bean soup", part("$amount $unit of the bean soup", "recipe", 3, amount = much(amount, counts)))
+        }
+        // A quarter of a serving is none of the whole.
+        for (unit in listOf("serving", "of a serving", "portion")) fails("1/4 $unit of the corn bread", part("1/4 $unit of the corn bread", "recipe", 4, amount = much("1/4")))
+        for ((typed, amount) in listOf("1/4 serving of the corn bread" to much("1/4", "servings"), "half the corn bread" to much("half"), "1/2 of the whole corn bread" to much("1/2"), "half a batch of the corn bread" to much("half"))) {
+            passes(typed, part(typed, "recipe", 4, amount = amount))
+        }
+        for ((typed, amount) in listOf("3 x 1/4 serving of the corn bread" to "1/4 serving", "1/4 serving x 3 of the corn bread" to "1/4 serving", "3 times 1/4 serving of the corn bread" to "1/4 serving", "all except for a quarter of the corn bread" to "a quarter")) {
+            fails(typed, part(typed, "recipe", 4, amount = much(amount, if ("serving" in amount) "servings" else "share")))
+        }
+    }
+
+    @Test fun `some of a meal of which no food is left is not found`() {
+        val typed = "half of yesterday's dinner, but quinoa instead"
+        fun all(amount: String, other: Boolean) = part(typed, "past_meal", 1, other = other, amount = amount, leftOut = listOf(6, 8), swaps = listOf(swap(7, "quinoa")))
+        assertEquals(listOf(Said.NotFound(typed)), sorts(typed, all(much("half"), false)))
+        assertEquals(listOf(Said.NotFound(typed)), sorts(typed, all("null", true)))
+        assertEquals("with no change of the amount it is the new food", 1, (sorts(typed, all("null", false)).single() as Said.Eaten).swaps.size)
     }
 
     private companion object {

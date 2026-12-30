@@ -140,7 +140,7 @@ class Claude(private val key: String, private val address: String = "https://api
 
     /**
      * Nothing of the [answer] is trusted. Its parts have to be separate stretches of his [words], in his order, with no more between them than
-     * joining words, and no meal in two of them: it would be eaten twice, and a part left out would be missing. [numbers] has what each number sent stands for.
+     * joining words, none of them [torn] from an amount, and no meal in two of them: it would be eaten twice, and a part left out would be missing. [numbers] has what each number sent stands for.
      */
     private fun sorted(answer: JsonObject, words: String, numbers: Numbers): Sorted {
         val typed = plain(words)
@@ -152,6 +152,7 @@ class Claude(private val key: String, private val address: String = "https://api
             val at = typed.indexOf(his, end)
             require(his.isNotEmpty() && at >= 0)
             joined(at)
+            require(!torn(typed.substring(0, at), typed.substring(at)))
             end = at + his.length
             changed(said, part, numbers)
         }
@@ -170,8 +171,9 @@ class Claude(private val key: String, private val address: String = "https://api
         fun otherAmount() = part.get("other_amount").asBoolean
         fun much() = part.get("amount").takeUnless { it.isJsonNull }?.asJsonObject?.let { amount ->
             val much = amount.text("words")!!.trim()
-            require(stands(plain(much), plain(his), amount = true))
-            Much(much, Much.Counts.entries.first { it.name.lowercase() == amount.text("counts") })
+            val counts = Much.Counts.entries.first { it.name.lowercase() == amount.text("counts") }
+            require(amountStands(plain(much), plain(his), counts))
+            Much(much, counts)
         }
         return when (part.text("kind")) {
             PAST -> numbers.meals(given())?.let { Said.Eaten(his, it, otherAmount(), much()) } ?: Said.NotFound(his)
@@ -196,14 +198,18 @@ class Claude(private val key: String, private val address: String = "https://api
         val swaps = part.getAsJsonArray("swaps").map { it.asJsonObject }.map { swap ->
             val new = said(swap, numbers)
             val words = plain(new.words)
-            require(new !is Said.Other && stands(words, his, amount = false))
+            require(new !is Said.Other && words.isNotEmpty())
             taken += generateSequence(his.indexOf(words)) { his.indexOf(words, it + 1) }.takeWhile { it >= 0 }.map { it until it + words.length }.first { place -> taken.none { it.first <= place.last && place.first <= it.last } }
             Swap(numbers.food(swap.get("food").asInt), new)
         }
+        // An amount that is in another new food's words is that one's.
+        taken.forEach { own -> require(foodStands(his.substring(own), (taken - setOf(own)).fold(his) { words, other -> words.replaceRange(other, "|".repeat(other.count())) })) }
         if (leftOut.isEmpty() && swaps.isEmpty()) return said
         val foods = (said as Said.Eaten).foods.map { it.first }
         val swapped = swaps.map { it.old }
         require(foods.containsAll(leftOut + swapped) && swapped.none { it in leftOut } && leftOut.size < foods.size)
+        // "Half of yesterday's pasta, but rice instead": the half would be of nothing he has.
+        if ((said.much != null || said.otherAmount) && foods.all { it in leftOut || it in swapped }) return Said.NotFound(said.words)
         return said.copy(leftOut = leftOut, swaps = swaps)
     }
 
@@ -284,8 +290,8 @@ class Claude(private val key: String, private val address: String = "https://api
 
         fun day(day: LocalDate) = "${day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)} $day"
 
-        /** Without the differences in spaces, capitals and apostrophes that a copy may have. */
-        fun plain(text: String) = text.trim().replace('\u2019', '\'').replace(Regex("\\s+"), " ").lowercase()
+        /** [marked], and without the differences in spaces, capitals and apostrophes that a copy may have. */
+        fun plain(text: String) = marked(text).replace('\u2019', '\'').replace(Regex("\\s+"), " ").lowercase()
 
         /** Every failure of [ask] in the two reasons he reads. */
         fun <T> reasoned(ask: () -> T): T = try {

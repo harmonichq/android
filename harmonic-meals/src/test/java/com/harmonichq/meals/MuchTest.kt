@@ -45,6 +45,16 @@ class MuchTest {
         for (words in listOf("some servings", "2 bowls", "serving", "25%", "0 servings", "twenty servings", "1/4 serving more")) assertNull(words, Much(words, Servings).of(recipe(6.0)))
     }
 
+    @Test fun `a number in words before a fraction is no mixed number`() {
+        val servings = listOf("one 1/4 serving", "two 1/4 servings", "one 1/2 serving", "two ¼ servings", "one 1 / 4 serving", "two-1/4 servings", "two one-quarter servings", "2 one-quarter servings", "one 1/4", "3 x 1/4 serving", "3 times 1/4 serving")
+        assertEquals("none is read", emptyMap<String, Double>(), servings.associateWith { Much(it, Servings).of(recipe(6.0)) }.filterValues { it != null })
+        for (words in listOf("one 1/4", "two 1/8", "a one 1/4")) assertNull(words, Much(words, Share).of(recipe(1.0)))
+        assertNull(carbs("two 1/4 cups", Measure, food("Beans", 0.5, "cup", 20)))
+        for ((words, count) in mapOf("one and a half servings" to 1.5, "one and 1/2 servings" to 1.5, "1 1/2 servings" to 1.5, "1½ servings" to 1.5, "two and one half servings" to 2.5, "two thirds of a serving" to 2 / 3.0, "a 1/4 serving" to 0.25)) {
+            assertEquals(words, count, Much(words, Servings).of(recipe(6.0)) ?: -1.0, 1e-9)
+        }
+    }
+
     @Test fun `a share of a past meal is of each food, and any other amount only of one food in its own unit`() {
         val rice = food("Rice", 200.0, "g", 60)
         val beans = food("Beans", 0.5, "cup", 20)

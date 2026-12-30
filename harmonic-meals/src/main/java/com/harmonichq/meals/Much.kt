@@ -63,9 +63,11 @@ private val NUMBERS = listOf("one", "two", "three", "four", "five", "six", "seve
 private val PARTS = mapOf("half" to 2, "halves" to 2, "third" to 3, "quarter" to 4, "fourth" to 4, "fifth" to 5, "sixth" to 6, "seventh" to 7, "eighth" to 8, "ninth" to 9, "tenth" to 10, "twelfth" to 12, "sixteenth" to 16)
     .flatMap { (name, under) -> listOf(name to under, name + "s" to under) }.toMap()
 private val PART = Regex("(?:\\b([0-9]+) |\\ban? )?\\b(${PARTS.keys.sortedByDescending { it.length }.joinToString("|")})\\b")
+/** "Two 1/4 servings" are two of them and not 2 1/4, which he would write in figures or with "and". */
+private val SOME_OF_A_PART = NUMBERS.keys.joinToString("|").let { Regex("\\b(?:$it)\\s+[0-9]+\\s*/|\\b(?:$it|[0-9]+)\\s+(?:$it|an?)\\s+(?:${PARTS.keys.joinToString("|")})\\b") }
 
-/** [words] with their numbers in figures, as [amount] reads them: "one and a half" is 1 1/2, "two-thirds" is 2/3, and "1½" is 1 1/2. */
-private fun figures(words: String) = marked(words.lowercase()).replace(Regex("(?<=[a-z0-9])-(?=[a-z0-9])"), " ")
+/** [words] with their numbers in figures, as [amount] reads them: "one and a half" is 1 1/2, "two-thirds" is 2/3, and "1½" is 1 1/2. Empty when it would be misread. */
+private fun figures(words: String) = marked(words.lowercase()).replace(Regex("(?<=[a-z0-9])-(?=[a-z0-9])"), " ").let { if (SOME_OF_A_PART in it) "" else it }
     .replace(Regex("[a-z]+")) { NUMBERS[it.value]?.toString() ?: it.value }
     .replace(PART) { "${it.groupValues[1].ifEmpty { "1" }}/${PARTS[it.groupValues[2]]}" }
     .replace(Regex("([0-9]) and ([0-9]+/)"), "$1 $2")
@@ -74,41 +76,104 @@ private fun figures(words: String) = marked(words.lowercase()).replace(Regex("(?
     .replace(Regex("\\s+"), " ").replace(Regex(" ?/ ?"), "/").trim()
 
 /** "1 1/2" for "1½": a sign for a fraction is one of its own to nobody else here. */
-private fun marked(text: String) = text.map { if (it.category == CharCategory.OTHER_NUMBER) " " + Normalizer.normalize("$it", Normalizer.Form.NFKC).replace('\u2044', '/') else "$it" }.joinToString("").trim()
+internal fun marked(text: String) = text.map { if (it.category == CharCategory.OTHER_NUMBER) " " + Normalizer.normalize("$it", Normalizer.Form.NFKC) else "$it" }.joinToString("").replace('\u2044', '/').trim()
 
 /**
- * Whether [some] stands in [words], both without capitals, and cuts no longer number of his wherever it does: "1/2" cuts "1 1/2", "third" cuts "two thirds", and
- * "zucchini" cuts "150 g zucchini". Of an [amount] it is also cut when more of one goes on around it, as in "a serving and a half", "all but a quarter" or "a quarter less".
+ * Whether [amount] stands in [words], and is all of his amount wherever it does: "1/2" cuts "1 1/2", "third" cuts "two thirds", and so it is when more of one goes
+ * on around it, as in "a serving and a half", "all but a quarter" or "a quarter less". Of what [counts] it cannot be "1/2" of "1/2 cup".
  */
-internal fun stands(some: String, words: String, amount: Boolean): Boolean {
-    val it = marked(some).ifEmpty { return false }
-    val text = marked(words)
-    val places = generateSequence(text.indexOf(it)) { at -> text.indexOf(it, at + 1) }.takeWhile { at -> at >= 0 }.toList()
-    return places.isNotEmpty() && places.none { at -> cut(text.substring(0, at), text.substring(at + it.length), amount) }
+internal fun amountStands(amount: String, words: String, counts: Much.Counts) = stands(amount, words) { before, after ->
+    val ahead = before.dropLastWhile { it in LITTLE || it == "for" }
+    val rest = after.dropWhile { it in LITTLE || it in LINKS }
+    val next = rest.firstOrNull()?.trimEnd(*STOPS).orEmpty()
+    val unit = rest.dropWhile { it in LITTLE || it in SIZES }.firstOrNull()?.trimEnd(*STOPS)?.let(::one)
+    ahead.lastOrNull() in LINKS || ahead.numbered() || number(next) || next in MORE || counts != Much.Counts.Measure && unit in UNITS || counts == Much.Counts.Share && unit in SERVINGS
 }
 
-private fun cut(before: String, after: String, amount: Boolean): Boolean {
-    if (RUNS_IN.containsMatchIn(before) || RUNS_ON.containsMatchIn(after)) return true
-    val ahead = before.split(GAP).filter { it.isNotEmpty() }.dropLastWhile { it in LITTLE || !amount && it in LINKS }
-    // Of a new food the amount can be a word off: "80 g quinoa".
-    if (ahead.lastOrNull() in LINKS || ahead.takeLast(if (amount) 1 else 2).any(::number)) return true
-    val rest = after.split(GAP).filter { it.isNotEmpty() }
-    val next = (if (amount) rest.dropWhile { it in LITTLE || it in LINKS } else rest).firstOrNull()?.trimEnd(*STOPS)
-    return !next.isNullOrEmpty() && (number(next) || amount && next in MORE)
+/** The same of a new [food], whose amount can be some words before it or after it: "zucchini" cuts "150 g zucchini" and "zucchini, 150 g". */
+internal fun foodStands(food: String, words: String) = stands(food, words) { before, after ->
+    val run = before.takeLastWhile { it !in BREAKS && it.last() !in STOPS && it.any(Char::isLetterOrDigit) }
+    val rest = after.map { it.trimEnd(*STOPS) }.filter { it.isNotEmpty() }.dropWhile { it in ABOUT || it in TIMES }
+    goesOn(before, food.parted()) || run.indices.any { run.take(it + 1).numbered() } ||
+        // "Quinoa, half the peas" is no half of the quinoa.
+        rest.take(1).numbered() && rest.drop(1).dropWhile { it in LITTLE }.firstOrNull() !in ANOTHER
 }
 
-private fun number(word: String) = word.first().isDigit() && word.last() !in STOPS || word in NUMBERS || word in PARTS || word in OTHER_NUMBERS
+/** Whether an amount goes on from [before], the end of one part of his words, to [after], the start of the next: neither part has it whole then. */
+internal fun torn(before: String, after: String): Boolean {
+    val ahead = before.parted().ifEmpty { return false }
+    val rest = after.parted()
+    return RUNS_IN.containsMatchIn(before) && RUNS_ON.containsMatchIn(after) || goesOn(ahead, rest) || rest.first() == "of" && ahead.last().last() !in STOPS || rest.first().trimEnd(*STOPS).let { it in TIMES || BY.matches(it) }
+}
+
+/** Whether [some] stands in [words], both as [marked] and without capitals, and is not [cut] by the words before and after it wherever it does. */
+private fun stands(some: String, words: String, cut: (List<String>, List<String>) -> Boolean): Boolean {
+    if (some.isEmpty()) return false
+    val places = generateSequence(words.indexOf(some)) { at -> words.indexOf(some, at + 1) }.takeWhile { at -> at >= 0 }.toList()
+    return places.isNotEmpty() && places.none { at ->
+        val before = words.substring(0, at)
+        val after = words.substring(at + some.length)
+        RUNS_IN.containsMatchIn(before) || RUNS_ON.containsMatchIn(after) || cut(before.parted(), after.parted())
+    }
+}
+
+/** Whether the amount that [rest] starts with is only the end of one: of "two thirds", "1 and 1/2", "3 x 80 g", "100 to 150 g" or "all but a quarter". */
+private fun goesOn(before: List<String>, rest: List<String>): Boolean {
+    val ahead = before.dropLastWhile { it in LITTLE }
+    if (ahead.numbered() && ahead.last().bare()) return true
+    val next = rest.dropWhile { it in LITTLE }.firstOrNull()?.trimEnd(*STOPS).orEmpty()
+    val less = ahead.dropLastWhile { it == "for" }
+    if (number(next) && less.lastOrNull() in LESS && less.takeLast(4).any { it in ALL }) return true
+    val whole = ahead.dropLast(1)
+    return when (ahead.lastOrNull()) {
+        in TIMES -> whole.numbered()
+        "/", "or", "to" -> whole.numbered() && number(next)
+        // "150g and 1/2 cup" are two amounts.
+        in PLUS -> whole.numbered() && whole.last().bare() && (next in PARTS || number(next) && '/' in next)
+        else -> false
+    }
+}
+
+private fun String.parted() = split(GAP).filter { it.isNotEmpty() }
+
+/** Its last word is a number, and no time or day. */
+private fun List<String>.numbered() = isNotEmpty() && number(last()) && !WHEN.matches(last()) && getOrNull(size - 2) != "at"
+
+private fun number(word: String) = word.isNotEmpty() && (word.first().isDigit() && word.last() !in STOPS || word in NUMBERS || word in PARTS || word in OTHER_NUMBERS || BY.matches(word))
+
+/** With no unit of its own, as "150g" has: what follows may be its unit, or more of it. */
+private fun String.bare() = !first().isDigit() || Regex("[0-9.,/]+(%|x|×|th|rd|nd)?").matches(this)
 
 /** A letter, a digit or a stroke right beside it, or a point between two digits. */
 private val RUNS_IN = Regex("[\\p{L}\\p{N}/]$|[0-9][.,:]$")
 private val RUNS_ON = Regex("^[\\p{L}\\p{N}/%]|^[.,:][0-9]")
-private val GAP = Regex("[\\s()-]+")
+private val GAP = Regex("[\\s()~-]+")
 private val STOPS = charArrayOf(',', '.', ';', ':', '!', '?')
+/** "7pm", "7:30" and "13th". */
+private val WHEN = Regex("[0-9]{1,2}(:[0-9]{2})?(am|pm)|[0-9]{1,2}:[0-9]{2}|[0-9]+(st|nd|rd|th)")
+/** "x3". */
+private val BY = Regex("[x×][0-9]+")
 private val LITTLE = setOf("a", "an", "of")
+private val TIMES = setOf("x", "×", "times")
+private val PLUS = setOf("and", "&", "+", "plus")
+/** What is left of [ALL] is another amount. */
+private val LESS = setOf("but", "minus", "except", "without")
+private val ALL = setOf("all", "everything", "whole", "entire")
 /** What carries an amount on, or takes it from another. */
-private val LINKS = setOf("and", "/", "&", "+", "plus", "or", "to", "but", "minus", "except", "without")
+private val LINKS = PLUS + LESS + TIMES + setOf("/", "or", "to")
+/** An amount before one of these is not of the food after it. */
+private val BREAKS = PLUS + LESS + setOf("or", "to", "for", "with", "by", "instead")
+private val ABOUT = setOf("about", "around", "roughly", "approximately")
+private val ANOTHER = setOf("the", "my")
 private val MORE = setOf("more", "less", "fewer", "extra")
 private val OTHER_NUMBERS = setOf(
     "zero", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
     "hundred", "thousand", "dozen", "couple", "point", "percent", "per", "%", "twice", "double", "triple",
 )
+private val SERVINGS = setOf(Ingredient.SERVING, "portion", "helping")
+/** Of a measure, by [one] of them. */
+private val UNITS = setOf(
+    "g", "gram", "kg", "kilo", "mg", "oz", "ounce", "fl", "fluid", "lb", "lbs", "pound", "ml", "cl", "dl", "l", "liter", "litre", "pint", "quart", "gallon", "tbsp", "tablespoon", "tsp", "teaspoon",
+    "spoon", "spoonful", "cup", "cupful", "mug", "glass", "glasse", "bowl", "bowlful", "plate", "ladle", "scoop", "can", "bottle", "slice", "piece", "handful",
+)
+private val SIZES = setOf("big", "large", "small", "medium", "little", "full", "heaping", "level")
