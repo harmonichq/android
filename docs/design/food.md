@@ -1,5 +1,5 @@
 # Food (#431) — design lock
-Status: locked 2026-12-30 by Connor, and built. Revised since for the food QA pass (#443), not locked: each line that says (QA)
+Status: locked 2026-12-30 by Connor, and built. Revised for the food QA pass (#443), and that locked 2026-12-30 too: each line that says (QA)
 Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
 Stack: Jetpack Compose with the app's own components
 Frames: 360x780
