@@ -122,7 +122,7 @@ class ControlX2NowTest {
 
     private val now by lazy {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
-            carbLog = { timeMs, grams -> logHold?.await(); if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
+            carbLog = { timeMs, grams -> logHold?.await(); if (carbLogFails) error("the store cannot be written") ; carbLog += timeMs to grams; carbLog.size.toLong() },
             harmonic = { grams, target, preBolus -> askedGrams += grams; askedTargets += target; askedPreBolus += preBolus; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
             roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, insulinLeft = { insulinLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) },
             pump = ControlX2Now.Asked({ connected }, { pumpAsked++; pumpAnswers() }, { newest }, { running }),
@@ -298,7 +298,7 @@ class ControlX2NowTest {
     @Test
     fun logCarbsWritesHarmonicsCarbLogAtNow() = runBlocking {
         // No bolus layer is needed: the carbs go in the carb log, not to the pump.
-        assertEquals(Outcome.LOGGED, now.logCarbs(20).outcome)
+        assertEquals("the store's own id of them", Outcome.LOGGED to 1L, now.logCarbs(20).run { outcome to entry })
         assertEquals(listOf(clockMs to 20), carbLog)
 
         assertEquals(Outcome.NOT_LOGGED, now.logCarbs(0).outcome)

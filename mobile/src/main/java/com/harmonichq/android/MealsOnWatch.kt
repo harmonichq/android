@@ -46,7 +46,11 @@ internal class MealsOnWatch(private val app: Context, private val meals: MealLin
         here { giveBack(meal) }
     }
 
-    override suspend fun typed(grams: Int) = here { typed(grams) } == true
+    override suspend fun fed(meal: String, request: String, bolus: Boolean, grams: Int) {
+        here { fed(meal, request, bolus, grams) }
+    }
+
+    override suspend fun typed(grams: Int, request: String, bolus: Boolean) = here { typed(grams, request, bolus) } == true
 
     private suspend fun <T> here(ask: suspend SpokenMeals.() -> T): T? = withContext(Dispatchers.Main) { spoken()?.ask() }
 }

@@ -13,6 +13,7 @@ import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
@@ -41,6 +42,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.abs
 
 /**
@@ -93,8 +95,8 @@ internal class MealEntry(
         data object Estimated : From
         data object Scanned : From
         data object SavedFood : From
-        /** A past meal of [day]. */
-        data class Eaten(val day: String) : From
+        /** A past meal of [day], [id] in his diary. */
+        data class Eaten(val day: String, val id: String) : From
         data class Cooked(val day: String) : From
     }
 
@@ -108,11 +110,13 @@ internal class MealEntry(
      * New food goes to SparkyFitness as [ask], or as his [words] when they are all there is to it, and is one row, named as he [called] it. An estimate of
      * several ingredients has them in [parts], each a row of its own, and [food] is all of them. They are for his [share] of it.
      * [from] is where the figures are from, and [part] the past meal it came with. Of a [recipe] he has [count], or has yet to say how much. A product is counted once, and is then a food like any other.
+     * [past] is the past meal's id in his diary and [estimate] what the model said, whatever he changed since: for the record alone (#453).
      */
     data class Row(
         val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: From? = null, val part: Part? = null, val barcode: String = "", val product: Product? = null,
         val asked: LocalDate? = null, val mealtime: Mealtime? = null, val sentence: Sentence? = null, val pointed: Boolean = false, val then: Double? = null, val recipe: Recipe? = null, val count: Double? = null,
         val ask: String = words, val called: String = words, val parts: List<Row> = emptyList(), val share: Double = 1.0,
+        val past: String? = null, val estimate: Meal? = null,
     ) {
         val name get() = food?.name ?: product?.name ?: recipe?.name ?: if (barcode.isEmpty()) called else "Barcode $barcode"
         /** It has only a barcode, or words that point at another meal, or may: none is a food's name. */
@@ -129,6 +133,24 @@ internal class MealEntry(
         /** This food, made of these [parts], and no estimate once each of them has his own figures. The amount of the last one left is not the food's. */
         fun of(parts: List<Row>) = copy(parts = parts, from = from.takeIf { parts.any { it.from != null } }, food = Meal(name, parts.map { it.food!! }).asOne(name).copy(portion = ""))
 
+        /** As the record has it, with its figures. */
+        fun recorded(): MealLine.Food {
+            val now = parts.ifEmpty { listOf(this) }.map { it.food!!.macros }
+            return MealLine.Food(
+                food!!,
+                when (from) {
+                    From.Estimated -> MealLine.Food.ESTIMATE
+                    From.Scanned -> MealLine.Food.BARCODE
+                    From.SavedFood -> MealLine.Food.SAVED_FOOD
+                    is From.Eaten -> MealLine.Food.PAST_MEAL
+                    is From.Cooked -> MealLine.Food.RECIPE
+                    null -> MealLine.Food.OWN
+                },
+                barcode.ifEmpty { null }, recipe?.name, past, parts.map { it.recorded() }.ifEmpty { null },
+                estimate?.ingredients?.takeIf { said -> said.map { it.macros } != now }?.map { MealLine.Food(it, MealLine.Food.ESTIMATE) },
+            )
+        }
+
         /** [share] of the whole: every ingredient goes with it, one he corrected too. */
         fun had(share: Double) = if (share == this.share) this else copy(share = share).of(parts.map { it.copy(food = it.food!! * (share / this.share)) })
     }
@@ -140,12 +162,12 @@ internal class MealEntry(
      * The save of [meal] as his [mealtime], eaten at [at], approved at [savedMs] with [carbs] in Carbs. He gave that time himself if it was [earlier], and it is of a past [day] if he opened Meal there. Its figures stay as they were, and it stays at hand until
      * SparkyFitness has said whether it has it. Once it has [failed] nobody knows.
      * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through.
-     * [his] is the meal he had open when the watch saved this one. [unsaved] is the meal for its carbs, which he can use once it has failed.
+     * [id] is Harmonic's own, for the record (#453). [his] is the meal he had open when the watch saved this one. [unsaved] is the meal for its carbs, which he can use once it has failed.
      */
-    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val carbs: String, val earlier: Boolean = false, val day: LocalDate? = null, val failed: MealFailure? = null, val left: Boolean = false, val his: Draft? = null, val unsaved: Saved? = null)
+    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val carbs: String, val earlier: Boolean = false, val day: LocalDate? = null, val failed: MealFailure? = null, val left: Boolean = false, val his: Draft? = null, val unsaved: Saved? = null, val id: String = UUID.randomUUID().toString())
 
-    /** A meal SparkyFitness has, which he ate at [at], on [day] of his diary, and approved at [savedMs], or one whose save failed, until it is [inDiary]. The carbs of one of a [past] day are never his to use. */
-    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val day: LocalDate, val past: Boolean, inDiary: Boolean = true) {
+    /** A meal SparkyFitness has, which he ate at [at], on [day] of his diary, and approved at [savedMs], or one whose save failed, until it is [inDiary]. The carbs of one of a [past] day are never his to use. [id] is its [Attempt]'s. */
+    class Saved(val id: String, val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val day: LocalDate, val past: Boolean, inDiary: Boolean = true) {
         var inDiary by mutableStateOf(inDiary)
         val grams get() = meal.total.carbs
     }
@@ -293,6 +315,9 @@ internal class MealEntry(
 
     /** The saved meals behind [carbs], as Carbs has them now: none once he has typed another number. */
     fun behind(carbs: String) = used?.takeIf { it.grams.toString() == carbs }
+
+    /** The saved meals whose carbs were put in Carbs, also once he has typed another number there. */
+    val filled get() = used?.meals.orEmpty()
 
     /** The saved meal whose carbs [grams] are, when he types them himself: his diary has them already. */
     fun typed(grams: Int) = unspent.find { it.inDiary && it.grams == grams && recent(it.savedMs) }
@@ -643,6 +668,10 @@ internal class MealEntry(
     /** The carbs of [meals] are dosed or logged. */
     fun spend(meals: List<Saved>) { unspent = unspent - meals.toSet() }
 
+    /** The [bolus] with [grams], or the log of them, by [request] is for [meals], [typed] as in [MealLine.Fed]: for the record alone. [entry] is the store's id of what the phone logged. */
+    fun fed(meals: List<Saved>, bolus: Boolean, request: String, grams: Int, typed: Boolean = false, entry: Long? = null) =
+        meals.forEach { link.record(MealLine.Fed(it.id, nowMs(), if (bolus) MealLine.Fed.BOLUS else MealLine.Fed.CARBS, request, entry, it.grams, grams, typed)) }
+
     /** The pump did not get the bolus, or the carbs were not logged: [held] can be offered again, and the carbs of [spent] are not used after all. */
     fun release(held: List<Saved>, spent: List<Saved> = emptyList()) {
         unused = held.filter(::unchanged) + unused
@@ -925,7 +954,7 @@ internal class MealEntry(
 
     /** One food of a past [meal], which he had as [then], as he has it [now], or with no figures until he says how much. */
     private fun eaten(meal: Meal, then: Ingredient, now: Ingredient?, from: From, part: Part): Row {
-        val row = Row(++lastId, meal.words, now, from = from, part = part, then = then.amount)
+        val row = Row(++lastId, meal.words, now, from = from, part = part, then = then.amount, past = (from as? From.Eaten)?.id)
         if (now != null) return row
         return row.copy(failure = MealFailure.NoAmount, product = then.exact.run { Product(then.name, then.amount, then.unit, serving = null, listOf(calories, carbs, protein, fat), then.others, then.known) })
     }
@@ -948,7 +977,7 @@ internal class MealEntry(
         mine.rows = mine.rows.map { row ->
             if (!row.estimates(typed)) return@map row
             // Words that point at another meal do not go with this one, nor are they its name: they would find it for that meal tomorrow.
-            val food = Row(++lastId, if (row.pointed) "" else row.words, from = From.Estimated, mealtime = row.mealtime, sentence = row.sentence, ask = "", called = if (row.pointed) meal.name else row.called)
+            val food = Row(++lastId, if (row.pointed) "" else row.words, from = From.Estimated, mealtime = row.mealtime, sentence = row.sentence, ask = "", called = if (row.pointed) meal.name else row.called, estimate = meal)
             if (meal.ingredients.size == 1) food.copy(food = meal.asOne(food.name)) else food.of(meal.ingredients.map { Row(++lastId, food = it, from = From.Estimated) })
         }
     }
@@ -969,10 +998,10 @@ internal class MealEntry(
         }
     }
 
-    /** [meal] that he had on [day], picked on Food: its foods are rows as from the list. One whose save was tried is seen through first. */
-    fun addAgain(meal: Meal, day: LocalDate) {
+    /** [meal] that he had on [day], [id] in his diary, picked on Food: its foods are rows as from the list. One whose save was tried is seen through first. */
+    fun addAgain(meal: Meal, day: LocalDate, id: String) {
         if (attempt != null) return
-        put(eaten(meal, From.Eaten(day(day, local(openedMs).toLocalDate()))), again = true)
+        put(eaten(meal, From.Eaten(day(day, local(openedMs).toLocalDate()), id)), again = true)
         draft.again = rows
     }
 
@@ -1099,6 +1128,7 @@ internal class MealEntry(
     }
 
     private fun begin(now: Attempt) {
+        if (attempt == null) link.record(MealLine.Approved(now.id, now.savedMs, now.at, now.meal.name, now.mealtime.type, rows.map { it.recorded() }))
         attempt = now
         noLows = false
         asking = Asking.Saving
@@ -1107,7 +1137,9 @@ internal class MealEntry(
     /** SparkyFitness is asked to save [attempt], after a look in the diary when it was tried [before]. The attempt once it has it, or null, and [attempt] or [noLows] says why not. */
     private suspend fun sent(before: Attempt?): Attempt? {
         val now = attempt ?: return null
-        val why = failing { if (before == null || !link.saved(now.meal, now.at)) link.save(now.meal, now.at, now.mealtime) }
+        var diary: String? = null
+        val why = failing { diary = (before?.let { link.saved(now.meal, now.at) } ?: SparkyFitness.Kept(link.save(now.meal, now.at, now.mealtime))).id }
+        if (why == null) inDiary(now, diary)
         val a = attempt ?: return null
         if (why == null) return a
         asking = null
@@ -1119,6 +1151,8 @@ internal class MealEntry(
         }
         return null
     }
+
+    private fun inDiary(a: Attempt, id: String?) = link.record(MealLine.InDiary(a.id, nowMs(), id))
 
     /** [spoken] as SparkyFitness has it, its carbs not used. */
     fun savedAs(spoken: Spoken) = unused.find { it.inDiary && it.meal === spoken.meal }?.let(::listOf)
@@ -1183,14 +1217,14 @@ internal class MealEntry(
     private suspend fun settle(a: Attempt): MealFailure? {
         val n = ++looks
         asking = Asking.Looking
-        var has = false
+        var has: SparkyFitness.Kept? = null
         val why = failing { has = link.saved(a.meal, a.at) }
         // He went back or closed meanwhile.
         if (n != looks) return null
         asking = null
         when {
             why != null -> attempt = a.copy(failed = why)
-            has -> say(a, here = { false })
+            has != null -> { inDiary(a, has?.id); say(a, here = { false }) }
             else -> { undo(); setAside() }
         }
         return why
@@ -1202,7 +1236,7 @@ internal class MealEntry(
     /** [a], whose carbs he has not used yet. Those of a past day are not for now. */
     private fun offer(a: Attempt, inDiary: Boolean = true) = asSaved(a, inDiary).also { if (!it.past && unchanged(it)) { unused = unused + it; unspent = unspent + it } }
 
-    private fun asSaved(a: Attempt, inDiary: Boolean = true) = Saved(a.meal, a.mealtime, a.at, a.savedMs, local(a.at).toLocalDate(), past = a.day != null, inDiary)
+    private fun asSaved(a: Attempt, inDiary: Boolean = true) = Saved(a.id, a.meal, a.mealtime, a.at, a.savedMs, local(a.at).toLocalDate(), past = a.day != null, inDiary)
 
     /** SparkyFitness has [a]: once it is known whether its carbs can still be used, [use] gets it if they can, or it is on show. Saving stands until then. */
     private fun say(a: Attempt, here: () -> Boolean, use: ((Saved) -> Unit)? = null) {
@@ -1245,12 +1279,12 @@ internal class MealEntry(
         val n = ++looks
         asking = Asking.Looking
         scope.launch {
-            var has = false
+            var has: SparkyFitness.Kept? = null
             val why = failing { has = link.saved(a.meal, a.at) }
             if (n != looks) return@launch
             asking = null
             when {
-                has -> say(a, here)
+                has != null -> { inDiary(a, has?.id); say(a, here) }
                 // Closed meanwhile, which does not lose it.
                 !here() -> Unit
                 why != null -> { attempt = a.copy(failed = why); leave() }
@@ -1316,7 +1350,7 @@ internal class MealEntry(
 
         /** The mealtime it was, such as "lunch". */
         private val PastMeal.word get() = Mealtime.entries.find { it.has(type) }?.words?.lowercase() ?: type
-        private fun PastMeal.from(today: LocalDate) = From.Eaten(day(day, today))
+        private fun PastMeal.from(today: LocalDate) = From.Eaten(day(day, today), id)
         /** "Lunch yesterday", "Dinner Monday" or "Breakfast Mar 3". */
         private fun PastMeal.at(today: LocalDate) = "$word ${day(day, today)}".trim().replaceFirstChar(Char::uppercase)
 

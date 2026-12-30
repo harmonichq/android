@@ -24,6 +24,7 @@ import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Figures
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.ui.day.Bolus
 import com.harmonichq.ui.day.CarbEntry
@@ -162,6 +163,7 @@ class FoodChangeTest {
     /** Its foods are Meal's rows at the clock's mealtime, and only Meal's own Save saves them. */
     @Test
     fun eatAgainOpensMealWithTheFoodsAndSavesNothing() {
+        now.recorded = { false }
         lunch()
         tap("Apple")
         rule.onNodeWithText("Eat again").assertDoesNotExist()
@@ -180,6 +182,13 @@ class FoodChangeTest {
         val (meal, _) = meals.saved.single()
         assertEquals(sandwich.foods.map { it.name to it.amount }, meal.ingredients.map { it.name to it.portion })
         assertEquals(45, meal.total.carbs)
+        val approved = meals.lines<MealLine.Approved>().single()
+        assertEquals("the record says which meal it repeats", List(4) { "past meal" to "m1" }, approved.foods.map { it.from to it.pastMeal })
+        assertEquals(now.state.nowMs, approved.ate)
+        assertEquals(approved.meal to "d1", meals.lines<MealLine.InDiary>().single().run { this.meal to diary })
+        tap("Log carbs")
+        tap("Log 45 g")
+        assertEquals(MealLine.Fed(approved.meal, now.state.nowMs, "carbs", now.sent.single().substringAfterLast(' '), 7, 45, 45, typed = false), meals.lines<MealLine.Fed>().single())
     }
 
     /** He closed Meal before the save was done. The meal it saved does not stand in for the one he asks for now. */

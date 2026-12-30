@@ -132,7 +132,7 @@ class FakeNow(state: NowState) : NowLink {
     override suspend fun cancel(bolusId: String) = ask("cancel", bolusId)
     /** What the food diary was to get with each log, null for none. */
     val diary = mutableListOf<Had?>()
-    override suspend fun logCarbs(grams: Int, had: Had?) = ask("log $grams", "c${++ids}").also { diary += had }.also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null, currentCarbs = null) }
+    override suspend fun logCarbs(grams: Int, had: Had?) = ask("log $grams", "c${++ids}").let { if (it.outcome != Outcome.NOT_LOGGED) it.copy(entry = 7) else it }.also { diary += had }.also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null, currentCarbs = null) }
 
     /** Whether a bolus or carbs were recorded since a time, asked at [recordedAsked]; it answers once [recordedHold] lets it. Not known unless a test says. */
     var recorded: (sinceMs: Long) -> Boolean? = { null }
