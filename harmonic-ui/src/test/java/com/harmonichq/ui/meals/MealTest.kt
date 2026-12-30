@@ -2386,6 +2386,25 @@ class MealTest {
         assertEquals("30", carbs())
     }
 
+    /** They would hide Not finished, and Add would take the place of the meal he left. */
+    @Test
+    fun wordsHeDidNotAddAreGoneWithAMealNotSaved() {
+        val meals = eaten()
+        meal(meals)
+        had("Milk Coffee")
+        type("toast")
+        scan(FakeMeals.BAR_CODE)
+        tap("1")
+        tap("Add")
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 42 g")
+        meals.failure = null
+        back()
+        assertTrue(shows("Not finished") && !has("toast"))
+        pick("Started")
+        assertTrue(shows("Save, use 42 g"))
+    }
+
     @Test
     fun aLookWithNoAnswerSavesNothingEither() {
         val meals = bowl()
@@ -2746,6 +2765,17 @@ class MealTest {
         }
         meal(meals, time = LocalTime.of(17, 0))
         type("turkey")
+        pick("Turkey sandwich")
+        assertTrue("the last one's", shows("Save, use 44 g"))
+    }
+
+    @Test
+    fun theSameDishTodayIsOfferedAgainBeforeYesterdays() {
+        val meals = FakeMeals().apply {
+            past = listOf(44, 40).mapIndexed { i, carbs -> PastMeal("s$i", Meal("Turkey sandwich", listOf(Ingredient("Turkey sandwich", "", 200.0, Macros(400, carbs, 25, 12)))), today.minusDays(i.toLong()), "lunch", LocalTime.of(12, 0)) }
+        }
+        meal(meals, time = LocalTime.of(13, 0))
+        assertEquals(1, under("Lunch again").size)
         pick("Turkey sandwich")
         assertTrue("the last one's", shows("Save, use 44 g"))
     }

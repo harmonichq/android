@@ -377,7 +377,9 @@ internal class MealEntry(
         val those = past.filter { mealtime.has(it.type) }
         // One that is saved is on the page already, where a tap does not save it again.
         val kept = waiting.map { key(it.meal) }
-        val yesterday = if (mealtime == Mealtime.BloodSugar) emptyList() else those.filter { it.day == today.minusDays(1) }.takeIf { m -> m.none { it.partly } && m.singleOrNull()?.let { key(it.meal) in kept } != true }.orEmpty()
+        // The same dish today is the last one he ate.
+        val sooner = kept + those.filter { it.day == today }.map { key(it.meal) }
+        val yesterday = if (mealtime == Mealtime.BloodSugar) emptyList() else those.filter { it.day == today.minusDays(1) }.takeIf { m -> m.none { it.partly } && m.singleOrNull()?.let { key(it.meal) in sooner } != true }.orEmpty()
         val here = kept + listOfNotNull(yesterday.singleOrNull()).map { key(it.meal) }
         val lately = those.map { it.day }.distinct().take(LATELY)
         val often = those.filter { key(it.meal) !in here }.groupBy { key(it.meal) }.values
@@ -1112,7 +1114,7 @@ internal class MealEntry(
                 // Closed meanwhile, which does not lose it.
                 !here() -> Unit
                 why != null -> { attempt = a.copy(failed = why); leave() }
-                else -> { attempt = null; setAside() }
+                else -> { attempt = null; setAside(); leaveBox() }
             }
         }
     }
