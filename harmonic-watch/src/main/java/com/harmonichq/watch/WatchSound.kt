@@ -3,11 +3,14 @@ package com.harmonichq.watch
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
@@ -32,8 +35,11 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
         /** A piece is missing, or could not be decoded: it gives no words. */
         var broken = false
         var words: Deferred<String?>? = null
+        /** Lets it go when its end does not come. */
+        var kept: Job? = null
 
         fun drop() {
+            kept?.cancel()
             words?.cancel()
             opus.close()
         }
@@ -44,7 +50,7 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
     /** Piece [n], from 0, of the recording of [meal]. One that came before changes nothing. */
     @Synchronized
     fun piece(meal: String, n: Int, ogg: ByteArray) {
-        val r = now?.takeIf { it.meal == meal } ?: Recording(meal).also { now?.drop(); now = it }
+        val r = now?.takeIf { it.meal == meal } ?: begin(meal)
         if (n < r.pieces) return
         if (n > r.pieces) r.broken = true
         r.pieces++
@@ -52,9 +58,19 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
         if (r.words == null && !r.broken) r.words = scope.async { read(r.sound) }
     }
 
+    private fun begin(meal: String): Recording {
+        now?.let(::letGo)
+        val r = Recording(meal)
+        now = r
+        // Its end may never come, when the watch is out of reach, or the link may stop before it.
+        r.kept = scope.launch(start = CoroutineStart.UNDISPATCHED) { try { delay(LONGEST_MS) } finally { letGo(r) } }
+        return r
+    }
+
     /** He is done, after so many [pieces]: the words, empty when none were heard. */
     suspend fun end(meal: String, pieces: Int): String {
         val r = synchronized(this) { now?.takeIf { it.meal == meal }?.also { now = null } } ?: return ""
+        r.kept?.cancel()
         if (r.pieces != pieces) r.broken = true
         r.decode { end() }
         r.sound.end()
@@ -64,9 +80,14 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
 
     @Synchronized
     fun drop(meal: String) {
-        if (now?.meal != meal) return
-        now?.drop()
+        now?.takeIf { it.meal == meal }?.let(::letGo)
+    }
+
+    @Synchronized
+    private fun letGo(r: Recording) {
+        if (now !== r) return
         now = null
+        r.drop()
     }
 
     private fun Recording.decode(step: OpusStream.() -> Unit) {

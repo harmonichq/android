@@ -79,7 +79,7 @@ class MadeUpMeals(app: Context) {
             val pieces = recording.readBytes().toList().chunked(PIECE)
             pieces.forEachIndexed { n, piece ->
                 delay(piece.size * 1000L / BYTES_A_SECOND)
-                send("sound", "n" to n, "sound" to piece.map { it.toInt() })
+                send("sound", "n" to n, "sound" to piece)
             }
             Timber.tag(SimulatedPump.TAG).i("spoke ${recording.name}: ${pieces.size} pieces")
             send("soundEnd", "pieces" to pieces.size)

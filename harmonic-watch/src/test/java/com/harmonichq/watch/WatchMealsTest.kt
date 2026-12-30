@@ -53,7 +53,8 @@ class WatchMealsTest {
     private fun handle(type: String, id: String, vararg fields: Pair<String, Any>, sentAt: Long = System.currentTimeMillis() / 1000) = runBlocking { link.handle(message(type, id, *fields, sentAt = sentAt)) }
     private fun last(type: String) = synchronized(sent) { sent.last { it["type"] == type } }
     private fun types() = synchronized(sent) { sent.map { it["type"] } } - "state"
-    private fun piece(n: Int, bytes: ByteArray, meal: String = "m1") = handle("sound", "s$n", "meal" to meal, "n" to n, "sound" to bytes.map { it.toInt() })
+    /** Garmin's SDK hands a byte array over as a list of bytes. */
+    private fun piece(n: Int, bytes: ByteArray, meal: String = "m1") = handle("sound", "s$n", "meal" to meal, "n" to n, "sound" to bytes.toList())
     private fun end(pieces: Int, meal: String = "m1") = handle("soundEnd", "e$meal", "meal" to meal, "pieces" to pieces)
 
     /** [ogg] in three pieces, cut anywhere. */

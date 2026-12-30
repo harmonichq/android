@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import timber.log.Timber
 
 /** The watch link's running: what it survives, and how it finds Garmin Connect again. */
@@ -105,7 +106,7 @@ class ConnectIqWatchTest {
         val requests = BolusRequests.open(tmp.newFolder(), pump)
         pump.phone = requests
         val startMs = System.currentTimeMillis()
-        return ConnectIqWatch(garmin, { requests }, quotes, feed, pump, context = StandardTestDispatcher(testScheduler), clockMs = { startMs + testScheduler.currentTime }, advice = advice)
+        return ConnectIqWatch(garmin, { requests }, quotes, feed, pump, context = StandardTestDispatcher(testScheduler), clockMs = { startMs + testScheduler.currentTime }, advice = advice, meals = FakeWatchMeals())
     }
 
     private fun request(type: String, id: String, vararg fields: Pair<String, Any>) =
@@ -120,6 +121,29 @@ class ConnectIqWatchTest {
         } finally {
             watch.stop()
         }
+    }
+
+    /** The first piece of a recording whose end never comes. */
+    private fun TestScope.speaks() {
+        readied()
+        OpenDecoders.count = 0
+        garmin.heard(listOf(request("sound", "s0", "meal" to "m1", "n" to 0, "sound" to WatchMealsTest.OGG.toList())))
+        runCurrent()
+        assertEquals(1, OpenDecoders.count)
+    }
+
+    @Test @Config(shadows = [OpenDecoders::class]) fun `a recording that never ends is let go`() = runTest {
+        running {
+            speaks()
+            advanceTimeBy(150_001)
+            assertEquals(0, OpenDecoders.count)
+        }
+    }
+
+    @Test @Config(shadows = [OpenDecoders::class]) fun `a recording is let go when the link stops`() = runTest {
+        running { speaks() }
+        runCurrent()
+        assertEquals(0, OpenDecoders.count)
     }
 
     @Test fun `a message that fails leaves the link answering the next one`() = runTest {

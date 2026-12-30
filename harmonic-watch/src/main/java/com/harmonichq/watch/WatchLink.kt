@@ -165,7 +165,7 @@ class WatchLink(
     private suspend fun spoken(m: Map<*, *>, id: String) {
         if (meals == null || sound == null) return
         when (m["type"]) {
-            "sound" -> sound.piece(id, int(m["n"]) ?: return, (m["sound"] as? List<*> ?: return).map { number(it)?.toByte() ?: return }.toByteArray())
+            "sound" -> sound.piece(id, int(m["n"]) ?: return, (m["sound"] as? List<*> ?: return).map { (it as? Number)?.toByte() ?: return }.toByteArray())
             "soundDrop" -> sound.drop(id)
             "soundEnd" -> {
                 spoken?.takeIf { it.meal == id }?.let { return it.sent.forEach(send) }

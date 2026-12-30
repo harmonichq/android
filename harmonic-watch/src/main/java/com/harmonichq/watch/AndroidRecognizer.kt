@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.FileInputStream
 import java.io.IOException
 
 /**
@@ -34,7 +35,7 @@ class AndroidRecognizer private constructor(private val make: () -> SpeechRecogn
         try {
             recognizer.setRecognitionListener(Listener(heard))
             recognizer.startListening(intent(from))
-            working = launch { feed(sound, to, heard) }
+            working = launch { feed(sound, from, to, heard) }
             heard.await().ifEmpty { null }
         } finally {
             recognizer.destroy()
@@ -44,14 +45,20 @@ class AndroidRecognizer private constructor(private val make: () -> SpeechRecogn
         }
     }
 
-    /** Hands [sound] over a tenth of a second at a time, and gives up on a recognizer that takes none or gives no answer for [SILENT_MS]. */
-    private suspend fun feed(sound: Sound.Reading, to: ParcelFileDescriptor, heard: CompletableDeferred<String>) = withContext(Dispatchers.IO) {
+    /**
+     * Hands [sound] over a tenth of a second at a time. The next is asked for, which counts the last as read, only once the pipe is empty: the pipe alone takes
+     * 2 seconds or more, also when the recognizer listens to the phone's microphone and never reads it.
+     * It gives up on a recognizer that takes none or gives no answer for [SILENT_MS].
+     */
+    private suspend fun feed(sound: Sound.Reading, from: ParcelFileDescriptor, to: ParcelFileDescriptor, heard: CompletableDeferred<String>) = withContext(Dispatchers.IO) {
         var movedMs = SystemClock.elapsedRealtime()
         launch {
             while (sound.waits || SystemClock.elapsedRealtime() - movedMs < SILENT_MS) delay(1_000)
             Timber.w("AndroidRecognizer: no answer")
             heard.complete("")
         }
+        // Never closed: the pipe's end is [words]' to close.
+        val unread = FileInputStream(from.fileDescriptor)
         try {
             ParcelFileDescriptor.AutoCloseOutputStream(to).use { out ->
                 var due = 0L
@@ -62,6 +69,7 @@ class AndroidRecognizer private constructor(private val make: () -> SpeechRecogn
                     out.write(piece)
                     due = maxOf(due, movedMs) + 100
                     delay(due - SystemClock.elapsedRealtime())
+                    while (unread.available() > 0) delay(10)
                 }
             }
         } catch (e: IOException) {
