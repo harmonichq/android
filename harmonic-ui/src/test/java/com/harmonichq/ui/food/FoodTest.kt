@@ -25,11 +25,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.Burn
 import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.ui.day.DAY_BODY
 import com.harmonichq.ui.day.DayText
+import com.harmonichq.ui.day.FakeDay
+import com.harmonichq.ui.day.dayState
 import com.harmonichq.ui.meals.FakeMeals
 import com.harmonichq.ui.meals.MealAccount
 import com.harmonichq.ui.now.FakeNow
@@ -47,6 +50,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 
 /** Food (#431), driven through the shell as he would use it, against a fake SparkyFitness. Every food and figure is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -137,7 +142,7 @@ class FoodTest {
         now(FakeFood.OVER)
         shows("187", "calorie deficit")
         assertEquals(HarmonicColors.Ink, text("187").color())
-        now(FakeFood.OVER.copy(burn = 1913))
+        now(FakeFood.OVER.copy(burn = Burn(1913, -100)))
         shows("100", "calories over the burn")
         assertEquals(HarmonicColors.Amber, text("100").color())
         now(FakeFood.PAST.copy(burn = null))
@@ -314,6 +319,64 @@ class FoodTest {
         tab("Food").performClick()
         shows(MealFailure.CantReach.words)
         gone("724")
+    }
+
+    /** He disconnects in Settings, opened from Food, and Android ends the app there: Back has no Food to go to. */
+    @Test
+    fun disconnectedInAnEarlierProcessBackGoesHome() {
+        val restored = StateRestorationTester(rule)
+        meals.days[today] = FakeFood.TODAY
+        var link = meals
+        restored.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = link) }
+        tab("Food").performClick()
+        rule.openSettings()
+        rule.runOnIdle { meals.account = MealAccount.NotConnected() }
+        rule.waitForIdle()
+        link = FakeMeals(MealAccount.NotConnected())
+        restored.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        back()
+        tab("Home").assertIsSelected()
+    }
+
+    /** The day beside it has a meal of the same name, which stays folded while the two pass. */
+    @Test
+    fun aSwipeOpensNothingOnTheDayBeside() {
+        meals.days[today.minusDays(1)] = FakeFood.PAST
+        open()
+        yesterday()
+        shows("1,016")
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width * 0.9f, height / 2f), Offset(width * 0.2f, height / 2f), 200) }
+        meal("Lunch").performClick()
+        shows("Turkey sandwich")
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { down(Offset(width * 0.2f, height / 2f)); moveTo(Offset(width * 0.5f, height / 2f)); moveTo(Offset(width * 0.6f, height / 2f)) }
+        shows(DayText.date(today), "Turkey sandwich")
+        gone("Lentil soup")
+    }
+
+    /** Glucose is asked for the months in view alone, and for none before his first reading. */
+    @Test
+    fun theCalendarAsksOnlyForTheMonthsInView() {
+        val far = today.minusDays(400)
+        meals.days[far] = FakeFood.PAST
+        meals.days[today] = FakeFood.TODAY
+        val day = FakeDay(dayState().copy(navigator = emptyMap(), first = YearMonth.from(today.minusMonths(1))))
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, day = day) }
+        tab("Food").performClick()
+        fun pick(from: LocalDate, to: LocalDate) {
+            rule.onNodeWithText(DayText.date(from)).performClick()
+            rule.waitForIdle()
+            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription(DayText.date(to)))
+            rule.onNodeWithContentDescription(DayText.date(to)).performClick()
+            rule.waitForIdle()
+        }
+        day.months.clear()
+        pick(today, far)
+        assertEquals(emptySet<YearMonth>(), day.months.filter { it < YearMonth.from(today.minusMonths(1)) }.toSet())
+        day.months.clear()
+        rule.onNodeWithText(DayText.date(far)).performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList<YearMonth>(), day.months)
     }
 
     /** Android ended the app on Food and starts it there again, where his login is not read yet. */

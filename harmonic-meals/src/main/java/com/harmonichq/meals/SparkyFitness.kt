@@ -88,27 +88,73 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val names = if (entries.any { it.text("food_entry_meal_id") != null }) meals(day).associate { it.text("id") to it.text("name") } else emptyMap()
         // The entries come in the order of his mealtimes.
         val meals = entries.groupBy { it.text("meal_type").orEmpty() }.map { (type, eaten) ->
-            val rows = eaten.groupBy { it.text("food_entry_meal_id") ?: it.text("id") }.map { (id, foods) ->
+            DiaryMeal(type, eaten.groupBy { it.text("food_entry_meal_id") ?: it.text("id")!! }.map { (id, foods) ->
                 val saved = foods.first().text("food_entry_meal_id") != null
-                DiaryRow(if (saved) names[id]?.ifBlank { null } ?: "Meal" else foods.first().text("food_name").orEmpty(), foods.map(::diaryFood), saved)
-            }
-            DiaryMeal(type.replaceFirstChar(Char::uppercase), rows, lows = Mealtime.BloodSugar.has(type))
+                DiaryRow(id, if (saved) names[id]?.ifBlank { null } ?: "Meal" else foods.first().text("food_name").orEmpty(), foods.map(::diaryFood), saved)
+            })
         }
         DayFood(
-            balance.calories("eaten"), balance.calories("remaining"), balance.child("maintenance")?.calories("calories"),
+            balance.calories("eaten"), balance.calories("remaining"), balance.child("maintenance")?.let { Burn(it.calories("calories"), it.calories("remaining")) },
             Figures(null, goals.amount("protein"), goals.amount("carbs"), goals.amount("fat")), meals.sortedBy { it.lows },
         )
     }
 
-    /** An entry of the diary, its figures for what he ate of it as SparkyFitness adds them up: a serving of no size is 100 there. */
-    private fun diaryFood(entry: JsonObject): DiaryFood {
-        val quantity = entry.amount("quantity")
-        val by = quantity?.let { it / (entry.amount("serving_size")?.takeIf { size -> size > 0 } ?: 100.0) }
-        fun figure(name: String) = entry.amount(name)?.let { each -> by?.times(each) }
-        return DiaryFood(
-            entry.text("food_name").orEmpty(), quantity?.let { Ingredient.portion(it, entry.text("unit").orEmpty()).trim() }.orEmpty(),
-            Figures(figure("calories"), figure("protein"), figure("carbs"), figure("fat")),
-        )
+    private fun diaryFood(entry: JsonObject) = DiaryFood(
+        entry.text("id")!!, entry.text("food_name").orEmpty(), entry.number("quantity"), entry.text("unit").orEmpty(),
+        Figures(entry.amount("calories"), entry.amount("protein"), entry.amount("carbs"), entry.amount("fat")),
+        entry.amount("serving_size"), entry.text("serving_unit"), entry.text("brand_name"),
+    )
+
+    /**
+     * Puts [food] in the place of the entry with its id. Its name and its figures for a serving go with it: SparkyFitness would take the food's
+     * present ones for an amount alone, and does for the nutrients not sent. Sent again it is the same.
+     */
+    fun correct(food: DiaryFood) {
+        val body = JsonObject().apply {
+            addProperty("quantity", food.quantity)
+            addProperty("food_name", food.name)
+            addProperty("brand_name", food.brand)
+            addProperty("serving_size", food.size)
+            addProperty("serving_unit", food.servingUnit)
+            addProperty("calories", food.each.calories)
+            addProperty("protein", food.each.protein)
+            addProperty("carbs", food.each.carbs)
+            addProperty("fat", food.each.fat)
+        }
+        parsed { call("PUT", "/api/food-entries/${food.id}", body, timeoutMs).asJsonObject }
+    }
+
+    /** Moves [row] of [day] to his [mealtime], a saved meal with its foods. Nothing else of it changes, and sent again it is the same. */
+    fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) {
+        val to = category(mealtime) ?: throw MealException(if (mealtime == Mealtime.BloodSugar) MealFailure.NoLows else MealFailure.Failed)
+        fun ids(sent: Boolean) = JsonArray().apply { if (sent) add(row.id) }
+        val body = JsonObject().apply {
+            addProperty("sourceDate", "$day")
+            addProperty("targetDate", "$day")
+            addProperty("targetMealTypeId", to.first)
+            add("foodEntryIds", ids(!row.saved))
+            add("loggedMealIds", ids(row.saved))
+        }
+        // It has no words for done: anything else is another server's answer.
+        parsed { require(call("POST", "/api/food-entries/move", body, timeoutMs).isJsonNull) }
+    }
+
+    /** Deletes [row], a saved meal with its foods. One that is gone already counts as deleted. */
+    fun delete(row: DiaryRow) = gone(if (row.saved) "/api/food-entry-meals/${row.id}" else "/api/food-entries/${row.id}")
+
+    /** Deletes [food] of the saved meal [of] on [day], and the meal once SparkyFitness has nothing more in it, which would stay there empty. */
+    fun delete(food: DiaryFood, of: DiaryRow, day: LocalDate) {
+        gone("/api/food-entries/${food.id}")
+        val left = parsed { call("GET", "/api/food-entries/range/$day/$day", null, timeoutMs).asJsonArray.any { it.asJsonObject.text("food_entry_meal_id") == of.id } }
+        if (!left) delete(of)
+    }
+
+    private fun gone(path: String) {
+        try {
+            parsed { require(call("DELETE", path, null, timeoutMs).run { isJsonNull || isJsonObject }) }
+        } catch (e: Gone) {
+            // It was, or an answer to the same was lost.
+        }
     }
 
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */
@@ -121,8 +167,10 @@ class SparkyFitness(private val address: String, private val key: String, privat
         call("GET", "/api/foods?broadMatch=true&name=${URLEncoder.encode(words.trim(), "UTF-8")}", null, timeoutMs).asJsonObject.getAsJsonArray("searchResults").map { it.asJsonObject }
 
     /** The meal category he keeps for lows, its id and its name, or null when he has none. */
-    fun lows(): Pair<String, String>? = parsed {
-        call("GET", "/api/meal-types", null, timeoutMs).asJsonArray.map { it.asJsonObject }.firstOrNull { Mealtime.BloodSugar.has(it.text("name").orEmpty()) }?.let { it.text("id")!! to it.text("name")!! }
+    fun lows(): Pair<String, String>? = category(Mealtime.BloodSugar)
+
+    private fun category(mealtime: Mealtime) = parsed {
+        call("GET", "/api/meal-types", null, timeoutMs).asJsonArray.map { it.asJsonObject }.firstOrNull { mealtime.has(it.text("name").orEmpty()) }?.let { it.text("id")!! to it.text("name")!! }
     }
 
     /**
@@ -231,7 +279,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /** SparkyFitness's answer to words that are none. */
     private class Empty : MealException(MealFailure.Failed)
 
-    /** SparkyFitness no longer has the food. */
+    /** SparkyFitness no longer has the food or the entry. */
     private class Gone : MealException(MealFailure.Failed)
 
     private fun failure(status: Int, text: String): MealException {
@@ -247,6 +295,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
                 // Something in front of the server, a sign-in page or a proxy with nothing behind it.
                 in 300..399, 502, 503 -> MealFailure.CantReach
                 504 -> MealFailure.TooSlow
+                // What it answers, of all its answers with 500, when a saved meal to delete is gone.
+                500 -> if (said?.text("error") == "Food entry meal not found or not authorized to delete.") return Gone() else MealFailure.Failed
                 else -> MealFailure.Failed
             }
             else -> MealFailure.Failed

@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Candies
 import com.harmonichq.meals.Candy
 import com.harmonichq.meals.Diary
+import com.harmonichq.meals.DiaryFood
+import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Eaten
 import com.harmonichq.meals.Had
 import com.harmonichq.meals.Meal
@@ -67,8 +69,8 @@ class SparkyFitnessLogin internal constructor(dir: File, key: () -> SecretKey) {
 
 /**
  * SparkyFitness for Harmonic's screens (#410), one per process ([of]). An address and key are tried before they are kept.
- * It estimates and saves meals, keeps his candies and writes what he logs to his diary (#427), and does nothing else: it knows
- * neither the pump nor a dose. Every call runs on [io]. His candies and what waits for the diary are files in [dir].
+ * It estimates and saves meals, keeps his candies and writes what he logs to his diary (#427), and reads a day of the diary and changes
+ * what is in it (#431). It knows neither the pump nor a dose. Every call runs on [io]. His candies and what waits for the diary are files in [dir].
  */
 class SparkyFitnessLink internal constructor(
     private val login: SparkyFitnessLogin,
@@ -149,8 +151,18 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun product(digits: String) = asking { it.product(digits) }
 
-    override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = try {
-        asking { it.add(meal, eaten(atMs), mealtime) }
+    override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = writing { it.add(meal, eaten(atMs), mealtime) }
+
+    override suspend fun correct(food: DiaryFood) = writing { it.correct(food) }
+
+    override suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) = writing { it.move(row, day, mealtime) }
+
+    override suspend fun delete(row: DiaryRow) = writing { it.delete(row) }
+
+    override suspend fun delete(food: DiaryFood, of: DiaryRow, day: LocalDate) = writing { it.delete(food, of, day) }
+
+    private suspend fun writing(ask: (SparkyFitness) -> Unit) = try {
+        asking(ask)
         main { written++ }
     } catch (e: MealException) {
         if (e.failure == MealFailure.NoLows) main { hasLows = false }

@@ -1,5 +1,5 @@
 # Food (#431) — design lock
-Status: locked 2026-12-30 by Connor. Built: the tabs, Devices in Settings, the gear's mark, Food, and what is left on Meal. Not built: opening, correcting, moving and deleting a food
+Status: locked 2026-12-30 by Connor. Built, all of it
 Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
 Stack: Jetpack Compose with the app's own components
 Frames: 360x780

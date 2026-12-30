@@ -1,5 +1,6 @@
 package com.harmonichq.ui.food
 
+import com.harmonichq.meals.Burn
 import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.DiaryMeal
@@ -8,16 +9,17 @@ import com.harmonichq.meals.Figures
 
 /** The days that mockups/food_page.py draws. Every food and figure is made up. */
 internal object FakeFood {
-    private fun food(name: String, amount: String, calories: Int?, protein: Int?, carbs: Int?, fat: Int?) =
-        DiaryFood(name, amount, Figures(calories?.toDouble(), protein?.toDouble(), carbs?.toDouble(), fat?.toDouble()))
-    fun one(name: String, amount: String, calories: Int?, protein: Int?, carbs: Int?, fat: Int?) = DiaryRow(name, listOf(food(name, amount, calories, protein, carbs, fat)), saved = false)
-    fun meal(name: String, vararg rows: DiaryRow) = DiaryMeal(name, rows.toList(), lows = name == "Blood sugar")
-    private val sandwich = DiaryRow(
-        "Turkey sandwich",
+    /** Its id is its name. */
+    fun food(name: String, amount: String, calories: Int?, protein: Int?, carbs: Int?, fat: Int?) =
+        DiaryFood(name, name, amount.substringBefore(' ').toDouble(), amount.substringAfter(' ', ""), Figures(calories?.toDouble(), protein?.toDouble(), carbs?.toDouble(), fat?.toDouble()), amount.substringBefore(' ').toDouble())
+    fun one(name: String, amount: String, calories: Int?, protein: Int?, carbs: Int?, fat: Int?) = DiaryRow(name, name, listOf(food(name, amount, calories, protein, carbs, fat)), saved = false)
+    fun meal(name: String, vararg rows: DiaryRow) = DiaryMeal(name, rows.toList())
+    val sandwich = DiaryRow(
+        "m1", "Turkey sandwich",
         listOf(food("Sourdough bread", "2 slices", 218, 8, 42, 2), food("Turkey breast", "4 oz", 118, 24, 2, 1), food("Cheddar", "1 oz", 115, 7, 1, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9)), saved = true,
     )
 
-    fun day(eaten: Int, goal: Int, burn: Int?, vararg meals: DiaryMeal) = DayFood(eaten, goal - eaten, burn, Figures(null, goal * 0.3 / 4, goal * 0.4 / 4, goal * 0.3 / 9), meals.toList())
+    fun day(eaten: Int, goal: Int, burn: Int?, vararg meals: DiaryMeal) = DayFood(eaten, goal - eaten, burn?.let { Burn(it, it - eaten) }, Figures(null, goal * 0.3 / 4, goal * 0.4 / 4, goal * 0.3 / 9), meals.toList())
 
     val TODAY = day(
         1276, 2000, 2500,

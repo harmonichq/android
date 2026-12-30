@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -688,6 +689,11 @@ private fun Line(name: String, how: String?, amount: String, quiet: Boolean = fa
 /** A number he types, and its unit's size beside it. */
 private val Typed = HarmonicType.Body.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
 
+/** A line between two rules: its height, its field's width and its name. */
+internal val RULED = 53.dp
+internal val RULED_BOX = 144.dp
+internal val RuledName = HarmonicType.Body.copy(color = HarmonicColors.Meta)
+
 /** What stands under a line's name, or under its field. */
 internal val Under = HarmonicType.Secondary.copy(fontSize = 14.sp)
 
@@ -697,22 +703,22 @@ internal const val AMOUNT = 0.7f
 /**
  * One number of the first step: its name, with an old reading's [age] in amber or [under] in grey under it, and the number in a
  * field at the right. All of the line takes the tap. When it is [empty], [empty]'s words stand in the
- * number's place, in amber, until he types.
+ * number's place, in amber, until he types. A [ruled] one stands between lines, its name gray and its field as wide as those above and under it.
  */
 @Composable
 internal fun EntryRow(
     name: String, value: String, onValue: (String) -> Unit, unit: String?, modifier: Modifier = Modifier,
-    empty: String? = null, age: String? = null, under: String? = null, digits: Int = 3, accent: Color = HarmonicColors.Primary, decimals: Boolean = false,
+    empty: String? = null, age: String? = null, under: String? = null, digits: Int = 3, accent: Color = HarmonicColors.Primary, decimals: Boolean = false, ruled: Boolean = false,
 ) {
-    NumberField(value, onValue, accent, modifier.padding(top = 4.dp).fillMaxWidth(), decimals, digits) { focused, field ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    NumberField(value, onValue, accent, modifier.padding(top = if (ruled) 0.dp else 4.dp).fillMaxWidth(), decimals, digits) { focused, field ->
+        Row(Modifier.fillMaxWidth().heightIn(min = if (ruled) RULED else 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                OneLine(name, HarmonicType.Body)
+                OneLine(name, if (ruled) RuledName else HarmonicType.Body)
                 if (age != null) OneLine(age, Under.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber))
                 if (under != null) OneLine(under, Under)
             }
             Row(
-                Modifier.fieldEdge(focused, accent, 12.dp).widthIn(min = 92.dp).heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 4.dp),
+                Modifier.fieldEdge(focused, accent, 12.dp).then(if (ruled) Modifier.width(RULED_BOX) else Modifier.widthIn(min = 92.dp)).heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
             ) {
                 val none = empty.takeIf { value.isEmpty() && !focused }
@@ -752,6 +758,7 @@ private fun Number(unit: String?, field: @Composable () -> Unit, over: @Composab
         if (unit != "") Text(
             unit ?: "g", style = HarmonicType.Secondary.copy(color = if (unit == null) Color.Transparent else HarmonicColors.Meta),
             modifier = Modifier.padding(start = 4.dp).alignByBaseline().then(if (unit == null) Modifier.clearAndSetSemantics {} else Modifier),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }

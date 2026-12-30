@@ -60,6 +60,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -126,7 +127,8 @@ internal fun FoodPage(screen: FoodScreen, now: NowLink, meals: MealLink, connect
         DateBar(day, open = screen.picking, onDate = { screen.picking = !screen.picking }, onSettings = onSettings)
         if (connected) DaySwipe(day.minusDays(1), day.plusDays(1).takeIf { it <= today }, onStep = { screen.show(it, today) }, modifier = Modifier.weight(1f)) { side, modifier ->
             val shown = day.plusDays(side.toLong())
-            key(shown) { FoodBody(panels.food[shown], shown, today, panels, screen, modifier) }
+            // A meal he opened is the day's on screen, not one of the same name beside it.
+            key(shown) { FoodBody(panels.food[shown], shown, today, panels, screen.open.takeIf { side == 0 }, onOpen = { screen.open = it }, modifier) }
         }
     }
 }
@@ -139,7 +141,7 @@ internal fun BoxScope.FoodPicker(screen: FoodScreen, now: NowLink, days: DayLink
 }
 
 @Composable
-private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panels: NowPanels, screen: FoodScreen, modifier: Modifier) {
+private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panels: NowPanels, open: String?, onOpen: (String?) -> Unit, modifier: Modifier) {
     val again = { panels.food.read(day) }
     Column(modifier.fillMaxSize()) {
         if (read.food != null) {
@@ -154,7 +156,7 @@ private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panel
                 if (read.food.meals.isNotEmpty()) HarmonicCard {
                     read.food.meals.forEachIndexed { i, meal ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-                        Eaten(meal, open = screen.open == meal.name) { screen.open = meal.name.takeIf { screen.open != it } }
+                        Eaten(meal, open = open == meal.name, onTap = { onOpen(meal.name.takeIf { open != it }) }) { panels.foodChange.open(day, meal, it) }
                     }
                 }
             }
@@ -193,7 +195,7 @@ private class Lead(val calories: Int, val words: String, val over: Boolean = fal
 
 /** What is left of today; of a day that is [past], what he burned and did not eat, or only what he ate where that cannot be told. Nothing in the diary is no fast. */
 private fun DayFood.lead(past: Boolean): Lead {
-    val deficit = deficit
+    val deficit = burn?.deficit
     return when {
         !past -> left(left)
         deficit == null || nothing -> Lead(eaten, "calories eaten")
@@ -232,7 +234,7 @@ private fun TopCard(food: DayFood, past: Boolean, old: Boolean, open: Boolean, o
             DayBar(food, past)
             if (open) {
                 Row(Modifier.padding(top = 7.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    for ((n, words) in listOf(food.eaten to "eaten", food.goal to "goal", food.burn to if (past) "burned" else "est. burn"))
+                    for ((n, words) in listOf(food.eaten to "eaten", food.goal to "goal", food.burn?.calories to if (past) "burned" else "est. burn"))
                         Text(numbered(n?.let(::whole) ?: NONE, " $words", ink), style = Small)
                 }
             }
@@ -255,7 +257,7 @@ private fun TopCard(food: DayFood, past: Boolean, old: Boolean, open: Boolean, o
 @Composable
 private fun DayBar(food: DayFood, past: Boolean) = Canvas(Modifier.padding(top = 4.dp).fillMaxWidth().height(18.dp)) {
     val goal = food.goal.coerceAtLeast(0)
-    val burn = food.burn ?: 0
+    val burn = food.burn?.calories ?: 0
     val end = maxOf(burn, goal, food.eaten, 1).toFloat()
     fun x(calories: Int) = size.width * calories / end
     val all = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(size.height / 2))) }
@@ -331,7 +333,7 @@ private fun Dial(name: String, grams: Double?, goal: Double?, color: Color, ink:
 
 /** A meal he ate: its calories over what they are from. Open, its grams of each and its foods. The one for lows is no meal, and has its foods alone. */
 @Composable
-private fun ColumnScope.Eaten(meal: DiaryMeal, open: Boolean, onTap: () -> Unit) {
+private fun ColumnScope.Eaten(meal: DiaryMeal, open: Boolean, onTap: () -> Unit, onFood: (DiaryRow) -> Unit) {
     val figures = meal.figures
     val grams = listOf(Triple(figures.protein, "protein", HarmonicColors.Protein), Triple(figures.carbs, "carbs", HarmonicColors.Carbs), Triple(figures.fat, "fat", HarmonicColors.Fat))
     Row(
@@ -357,19 +359,19 @@ private fun ColumnScope.Eaten(meal: DiaryMeal, open: Boolean, onTap: () -> Unit)
     Column(Modifier.padding(start = 32.dp, end = 44.dp, bottom = 6.dp)) {
         meal.rows.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-            FoodRow(row)
+            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, row.figures) { onFood(row) }
         }
     }
 }
 
-/** A food with how much he had of it, or a meal he saved with its foods. */
+/** A food with how much he had of it, or a meal he saved with its foods. A tap opens it. */
 @Composable
-private fun FoodRow(row: DiaryRow) = Row(Modifier.semantics(mergeDescendants = true) {}.fillMaxWidth().heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun FoodRow(name: String, under: String, figures: Figures, height: Dp = 50.dp, onTap: () -> Unit) = Row(Modifier.clickable(role = Role.Button, onClick = onTap).fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).padding(end = 12.dp)) {
-        Text(row.name, style = Name)
-        Text(if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, style = Name)
+        Text(under, style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    Text(whole(row.figures.calories), style = Name)
+    Text(whole(figures.calories), style = Name)
 }
 
 @Composable
@@ -390,7 +392,7 @@ private fun numbered(number: String, words: String, color: Color): AnnotatedStri
 
 private const val NONE = "–"
 private fun whole(n: Int) = String.format(Locale.US, "%,d", n)
-private fun whole(n: Double?) = n?.let { whole(it.roundToInt()) } ?: NONE
+internal fun whole(n: Double?) = n?.let { whole(it.roundToInt()) } ?: NONE
 
 private val Large = HarmonicType.Title.copy(fontSize = 44.sp, letterSpacing = (-0.02).em)
 private val Name = HarmonicType.Body.copy(lineHeight = 22.sp)
