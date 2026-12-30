@@ -115,6 +115,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
      * Called when a pump message is received (from CommService.PumpCommHandler.Pump.onReceiveMessage)
      */
     fun onPumpMessageReceived(message: Message, source: SendType = SendType.STANDARD) {
+        if (!isRunning()) return // Harmonic (#406): off, nothing takes any of this
         Timber.d("onPumpMessageReceived: $message")
         // parse+decode to force as a single line
         val jsonString = JSONObject(message.jsonToString()).toString()
@@ -129,6 +130,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
     }
 
     fun onPumpCriticalError(reason: TandemError, source: SendType = SendType.STANDARD) {
+        if (!isRunning()) return // Harmonic (#406)
         // Some pump errors are surfaced via onPumpCriticalError instead of onPumpMessageReceived.
         // Mirror ErrorResponse objects into the pump stream so /api/pump/messages subscribers
         // see the same responses produced by debug send-message flows.
@@ -174,6 +176,7 @@ class HttpDebugApiService(private val context: Context, private val port: Int = 
                 this.pumpConnected.set(false)
             }
         }
+        if (!isRunning()) return // Harmonic (#406)
         val dataString = String(data)
         val dataHex = data.joinToString("") { "%02x".format(it) }
         val jsonObject = JSONObject()
