@@ -293,7 +293,7 @@ class WatchLink(
     fun bolusInProgress(): Boolean {
         val requests = requests() ?: return false
         return requests.current() != null ||
-            requests.extended().any { sent -> !sent.unanswered && sent.pumpBolusId?.let { it != toldExtended && !requests.stopped(it) } == true }
+            requests.extended().any { sent -> !sent.unanswered && clockMs() / 1000 < sent.sentAt + UNTOLD_S && sent.pumpBolusId?.let { it != toldExtended && !requests.stopped(it) } == true }
     }
 
     /** The pump's number of the extended bolus last in the state. */
@@ -356,8 +356,9 @@ class WatchLink(
     /** Sends the watch the phone's state. [open]: what the watch app is to open on. */
     suspend fun sendState(open: String? = null) {
         val nowMs = clockMs()
+        skipState()   // a history that cannot be read is not read again until something changes
         val boluses = pump.boluses(nowMs / 1000 - DAY_MS / 1000)
-        sentKnown = known()
+        sentKnown = known()   // the read may have found an extended bolus
         val suggestion = suggestion()
         val carbsNeeded = advice?.carbsNeeded
         sentAsked = listOf(suggestion, carbsNeeded)
@@ -506,6 +507,9 @@ class WatchLink(
     companion object {
         /** The messages' version: 2 since their units became hundredths. A message of any other is ignored. */
         const val VERSION = 2
+        /** The pump's history tells of a later part well within this of its Deliver; one it has not told of by then is over. */
+        private const val UNTOLD_S = 15 * 60
+
         /** In the state's `features`: this phone sends what Harmonic suggests, and takes the requests about it. From 2 it takes an extended bolus too (#324): an older one would give all of it at once. */
         const val FEATURES = 2
         /** A reading under this, mg/dL, is low. */

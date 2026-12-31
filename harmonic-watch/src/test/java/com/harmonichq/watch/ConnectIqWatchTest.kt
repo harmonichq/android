@@ -384,6 +384,22 @@ class ConnectIqWatchTest {
         }
     }
 
+    @Test fun `a later part the history never tells of does not keep the state going out often`() = runTest {
+        running {
+            heardFrom()
+            garmin.heard(listOf(request("bolus", "b1", "units" to 450, "carbs" to 0, "later" to 225, "minutes" to 480)))
+            runCurrent()
+            pump.finish()
+            pump.phone.onPumpMessage(CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0))
+            advanceTimeBy(15 * 60_000L)
+            garmin.heard(listOf(request("refresh", "r2")))
+            runCurrent()
+            val before = states().size
+            advanceTimeBy(5 * 60_000L)
+            assertTrue("once a minute, not every 10 seconds", states().size - before in 4..6)
+        }
+    }
+
     @Test fun `the pump is asked for insulin on board during a bolus too`() = runTest {
         running {
             heardFrom()
@@ -423,6 +439,16 @@ class ConnectIqWatchTest {
             pump.historyFails = false
             advanceTimeBy(ConnectIqWatch.STATE_EVERY_MS + 1)
             assertTrue(garmin.sent.any { it["type"] == "state" })
+        }
+    }
+
+    @Test fun `a history that cannot be read is not read again every second`() = runTest {
+        running {
+            readied()
+            pump.historyFails = true
+            pump.connected = !pump.connected
+            advanceTimeBy(ConnectIqWatch.STATE_EVERY_MS)
+            assertTrue("read ${pump.historyReads} times", pump.historyReads in 1..2)
         }
     }
 

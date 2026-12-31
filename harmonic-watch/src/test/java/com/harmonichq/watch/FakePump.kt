@@ -46,8 +46,10 @@ class FakePump : PumpLink, WatchPump {
 
     /** The history cannot be read, as a broken database might fail. */
     var historyFails = false
+    var historyReads = 0
 
     override suspend fun boluses(sinceSec: Long): List<PastBolus> {
+        historyReads++
         if (historyFails) throw IllegalStateException("history cannot be read")
         return history.filter { it.time >= sinceSec }
     }
