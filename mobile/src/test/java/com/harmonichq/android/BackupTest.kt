@@ -88,7 +88,7 @@ class BackupTest {
         File(context.filesDir, "chaquopy/AssetFinder/app.zip"),
     )
 
-    private fun make() = ByteArrayOutputStream().also { Backup.make(context, zip); zip.inputStream().use { file -> file.copyTo(it) }; zip.delete() }.toByteArray()
+    private fun make(look: (Int) -> Unit = {}) = ByteArrayOutputStream().also { Backup.make(context, zip, look); zip.inputStream().use { file -> file.copyTo(it) }; zip.delete() }.toByteArray()
     private fun names(copy: ByteArray) = ZipInputStream(ByteArrayInputStream(copy)).use { z -> generateSequence { z.nextEntry }.map { it.name }.toList() }
     private fun put(copy: ByteArray, done: (Int) -> Unit = {}) {
         Backup.stage(context, ByteArrayInputStream(copy))
@@ -214,6 +214,7 @@ class BackupTest {
     fun recordsWrittenDuringACopyAreWholeInItAndNoMarkIsAhead() {
         fill()
         val mark = settings("harmonic-data")
+        val marks = context.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE) // Android writes it, as in the app
         val stop = java.util.concurrent.atomic.AtomicBoolean()
         val db = open(store).apply { execSQL("create table pairs (a integer, b integer)") }
         val writing = thread {
@@ -225,8 +226,7 @@ class BackupTest {
                 db.execSQL("update pairs set b = $n where a = $n")
                 db.setTransactionSuccessful()
                 db.endTransaction()
-                val next = File(mark.path + ".next").apply { writeText(map("<boolean name=\"storeIsAndroids\" value=\"true\" />\n    <long name=\"pumpAddedThroughMs\" value=\"$n\" />")) }
-                next.renameTo(mark)
+                marks.edit().putLong("pumpAddedThroughMs", n.toLong()).commit()
             }
         }
         while (rows(store, "select count(*) from pairs") == listOf(listOf("0"))) Thread.sleep(5)
@@ -250,6 +250,18 @@ class BackupTest {
         settings("harmonic-prebolus").renameTo(File(settings("harmonic-prebolus").path + ".bak"))
         write(settings("harmonic-prebolus"), "<?xml version='1.0'")
         val copy = make()
+        empty()
+        put(copy)
+        isAsCopied()
+    }
+
+    /** Android has a settings file under neither of its names for a look that falls as it is replaced. */
+    @Test
+    fun aSettingsFileReplacedAsTheFolderIsReadIsInTheCopy() {
+        fill()
+        val aside = File(context.cacheDir, "aside")
+        val copy = make { look -> if (look == 1) settings("harmonic-data").renameTo(aside) else aside.renameTo(settings("harmonic-data")) }
+        assertTrue("shared_prefs/harmonic-data.xml" in names(copy))
         empty()
         put(copy)
         isAsCopied()
