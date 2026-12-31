@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -209,13 +210,16 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val settled = settled(listOf(entry.stage, entry.adding, entry.removed, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), entry.unsaved?.let(entry::offers), panels.left == null))
     entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f, fill = entry.isTall)) {
-        if (entry.stage == MealEntry.Stage.Table) {
+        val opening = entry.attempt == null && (entry.adding || entry.rows.isEmpty())
+        if (entry.stage == MealEntry.Stage.Table) Row(verticalAlignment = Alignment.CenterVertically) {
             val day = entry.day
-            if (day != null) Text("For ${entry.said(day)}", style = HarmonicType.Secondary, modifier = Modifier.padding(bottom = 4.dp))
-            else panels.left?.let { CaloriesLeft(it, Modifier.padding(bottom = 4.dp)) }
+            val over = Modifier.weight(1f).padding(bottom = if (opening) 4.dp else 0.dp)
+            if (day != null) Text("For ${entry.said(day)}", style = HarmonicType.Secondary, modifier = over)
+            else panels.left.let { if (it != null) CaloriesLeft(it, over) else Spacer(Modifier.weight(1f)) }
+            if (!opening) Ate(panels)
         }
         when (val s = entry.stage) {
-            MealEntry.Stage.Table -> if (entry.attempt == null && (entry.adding || entry.rows.isEmpty())) Opening(panels, kind, settled) else Table(panels, kind, settled)
+            MealEntry.Stage.Table -> if (opening) Opening(panels, kind, settled) else Table(panels, kind, settled)
             MealEntry.Stage.Cooked -> LazyColumn(Modifier.weight(1f)) { items(entry.cooked) { OfferedRow(it.name, it.under) { if (settled()) entry.add(it) } } }
             MealEntry.Stage.Name -> MealName(entry, kind, settled)
             is MealEntry.Stage.HowMuch -> key(s.what, s.row) { HowMuch(entry, s, kind, settled) }
@@ -341,18 +345,22 @@ private fun NotReady(entry: MealEntry) {
     if (entry.scannerNotReady) Text(SCANNER_NOT_READY, style = Warning, modifier = Modifier.padding(top = 10.dp))
 }
 
-/** The meal: its carbs large over the other three, the sentences and the foods they gave, and Save. The foods scroll; the total and Save stay. */
+/** The meal as a table: its total, the sentences and the foods they gave, each with the same four figures, and Save. The foods scroll; the total and Save stay. */
 @Composable
 private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Settled) {
     val entry = panels.meal
     val stands = entry.attempt != null
     val scanner = LocalBarcodeScanner.current
     val lacking = entry.lacking
-    Total(entry.meal?.total, when {
-        lacking == null || lacking.awaited -> null
-        lacking.waiting -> "Waiting for ${lacking.name.within()}"
-        else -> "${lacking.title} needs ${lacking.needs}"
-    }, Modifier.padding(top = 6.dp)) { Ate(panels) }
+    Row {
+        Spacer(Modifier.weight(1f))
+        COLUMNS.forEach { (name, width) -> Text(name, style = HarmonicType.Label, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(width)) }
+    }
+    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Total", style = HarmonicType.Secondary, modifier = Modifier.weight(1f))
+        Figures(entry.meal?.total, FontWeight.Bold)
+    }
+    if (lacking != null && !lacking.awaited) Text(if (lacking.waiting) "Waiting for ${lacking.name.within()}" else "${lacking.title} needs ${lacking.needs}", style = Under, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
     val list = rememberLazyListState()
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
     OverRemoved(entry) { LazyColumn(Modifier.fillMaxSize().fadesDown { list.canScrollForward }, list) {
@@ -373,7 +381,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
         items(entry.listed, key = { it.id }) { row ->
             // One still looked up has Remove on its panel: its answer would find it gone, and Undo bring it back with none to come.
             SwipeAway("Remove", HarmonicColors.Rule, HarmonicColors.Ink, HarmonicColors.Surface, bothWays = true, enabled = !stands && !row.waiting, onSwiped = { entry.swipeOff(row) }) {
-                Column { FoodRow(row, !stands) { entry.fix(row.id) } }
+                Column { FoodRow(row, !stands, { entry.fix(row.id) }) { Figures(row.food?.macros) } }
             }
         }
         // Each name on one line.
@@ -393,30 +401,39 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     Save(panels, kind, settled)
 }
 
-/** Carbs large, with the other three under them, or while they are not known a dash over [why]. */
+/** The four figures of a row of the meal, under the names of their [COLUMNS], or a dash in each while they are not known. */
 @Composable
-private fun Total(total: Macros?, why: String?, modifier: Modifier, beside: @Composable RowScope.() -> Unit = {}) = Column(modifier) {
+private fun Figures(of: Macros?, weight: FontWeight = FontWeight.Normal) = Row {
+    COLUMNS.forEachIndexed { i, (_, width) ->
+        val figure = of?.all?.get(i)
+        // A screen reader says whose column it is.
+        val said = "${figure ?: "No"} ${if (i == 0) "" else "g "}${MACROS[i].lowercase()}"
+        Text(if (figure == null) "–" else if (i == 0) "$figure" else "$figure\u00a0g", style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = weight), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(width).semantics { contentDescription = said })
+    }
+}
+
+/** Carbs large, with the other three under them, or a dash while they are not known. */
+@Composable
+private fun Total(total: Macros?, modifier: Modifier = Modifier) = Column(modifier) {
     Row {
         Text(total?.carbs?.toString() ?: "–", style = Large, modifier = Modifier.alignByBaseline())
         Text("g carbs", style = HarmonicType.Body, modifier = Modifier.padding(start = 6.dp).alignByBaseline())
-        beside()
     }
-    Text(total?.run { "$calories calories · $protein g protein · $fat g fat" } ?: why.orEmpty(), style = Under, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+    Text(total?.run { "$calories calories · $protein g protein · $fat g fat" }.orEmpty(), style = Under, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
 }
 
-/** When he ate it, at the end of the line with the carbs. A tap opens the clock; it stands still once the meal is being saved. */
+/** When he ate it, at the end of the line over the table. A tap opens the clock; it stands still once the meal is being saved. */
 @Composable
-private fun RowScope.Ate(panels: NowPanels) {
+private fun Ate(panels: NowPanels) {
     val entry = panels.meal
     val stands = entry.attempt != null
     var picking by remember { mutableStateOf(false) }
-    Spacer(Modifier.weight(1f))
     Row(
-        Modifier.height(44.dp).clickable(enabled = !stands, onClickLabel = "Change", role = Role.Button) { picking = true }.padding(start = 12.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.Bottom,
+        Modifier.height(44.dp).clickable(enabled = !stands, onClickLabel = "Change", role = Role.Button) { picking = true }.padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Eaten ${entry.ate?.let { NowModel.at(it, panels.model.state) } ?: "now"}", style = HarmonicType.Secondary, maxLines = 1)
-        if (!stands) Icon(HarmonicIcons.Down, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp).size(16.dp))
+        if (!stands) Icon(HarmonicIcons.Down, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.padding(start = 4.dp).size(16.dp))
     }
     if (picking) TimeDialog("Eaten at", entry.clock, allowed = entry::canEat, onPick = { entry.eat(it); picking = false }, onDismiss = { picking = false })
 }
@@ -429,9 +446,9 @@ private fun ColumnScope.Ingredients(entry: MealEntry, food: MealEntry.Row, typin
     // What he types is his only at Done.
     val share = if (!typing || another && typed == fraction(food.share)) food.share else amount(typed)
     val some = share?.let(food::had)
-    Total(some?.food?.macros, null, Modifier)
+    Total(some?.food?.macros)
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-    LazyColumn(Modifier.weight(1f, fill = false)) { items((some ?: food).parts, key = { it.id }) { FoodRow(it, true) { if (settled()) entry.fixPart(it.id) } } }
+    LazyColumn(Modifier.weight(1f, fill = false)) { items((some ?: food).parts, key = { it.id }) { FoodRow(it, true, { if (settled()) entry.fixPart(it.id) }) { Carbs(it.food) } } }
     Heading("How much of it?")
     if (typing) Other(typed, { typed = it }, share?.let { "${fraction(it)} of it" }, kind)
     else Choices(Modifier.selectableGroup()) {
@@ -473,7 +490,7 @@ private fun HowMuch(entry: MealEntry, s: MealEntry.Stage.HowMuch, kind: ButtonKi
         is Recipe -> "Cooked ${entry.cookedOn(what)}" + if (what.servings == 1.0) "" else ", makes ${counted(what.servings, what.counts)}"
         is Product -> "Scanned" + what.of(1.0)?.let { ", ${it.macros.carbs} g carbs ${what.each}" }.orEmpty()
     }, style = Under)
-    Total(some?.macros, null, Modifier.padding(top = 14.dp))
+    Total(some?.macros, Modifier.padding(top = 14.dp))
     Heading(if (what.counts == Ingredient.RECIPE) "How much of the whole recipe?" else "How many ${several(what.counts)}?")
     if (s.typing) Other(typed, { typed = it }, some?.portion, kind)
     else Choices(Modifier.selectableGroup()) {
@@ -554,13 +571,13 @@ private fun Modifier.fadesDown(more: () -> Boolean) = graphicsLayer(compositingS
     if (more()) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - 72.dp.toPx()), blendMode = BlendMode.DstIn)
 }
 
-/** One food of the meal: its amount and where that is from, or why it has no figures; and its carbs. */
+/** One food of the meal: its amount and where that is from, or why it has no figures; and its [figures]. */
 @Composable
-private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
+private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit, figures: @Composable () -> Unit) {
     val food = row.food
     Row(Modifier.fillMaxWidth().clickable(enabled = fixable, onClickLabel = "Change", role = Role.Button, onClick = onFix).heightIn(min = 61.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 12.dp)) {
-            Text(row.title, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(row.title, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (food != null) Text(buildAnnotatedString {
                 append(row.under.removeSuffix(row.unsureWord))
                 if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(row.unsureWord) }
@@ -568,12 +585,16 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
             else if (row.waiting) Text(LOOKING_UP, style = Small)
             else Text(if (row.estimable && row.failure == MealFailure.NotFound) "Not found. Tap to fix" else row.failure?.words.orEmpty(), style = Small.copy(color = HarmonicColors.Amber))
         }
-        Row {
-            Text(food?.macros?.carbs?.toString() ?: "–", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.alignByBaseline())
-            Text("g", style = Small, modifier = Modifier.padding(start = 3.dp).alignByBaseline())
-        }
+        figures()
     }
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+}
+
+/** An ingredient's carbs, or a dash. */
+@Composable
+private fun Carbs(of: Ingredient?) = Row {
+    Text(of?.macros?.carbs?.toString() ?: "–", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.alignByBaseline())
+    Text("g", style = Small, modifier = Modifier.padding(start = 3.dp).alignByBaseline())
 }
 
 /** The line under its name, here and on the watch (#430): its amount and where its figures are from, or why it has none. */
@@ -682,6 +703,8 @@ private fun Saved(panels: NowPanels, saved: MealEntry.Saved, kind: ButtonKind, s
 }
 
 /** The carbs, on Meal, How much and Saved. */
+/** The meal's table: a column for each of [MACROS], under a short name. */
+private val COLUMNS = listOf("Cal" to 38.dp, "Carbs" to 50.dp, "Protein" to 48.dp, "Fat" to 44.dp)
 private val Large = HarmonicType.Title.copy(fontSize = 40.sp, lineHeight = 44.sp)
 /** What stands under a row's name. */
 private val Small = HarmonicType.Label.copy(fontSize = 13.sp, lineHeight = 18.sp)

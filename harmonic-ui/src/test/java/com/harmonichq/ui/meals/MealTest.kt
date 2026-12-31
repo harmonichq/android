@@ -148,6 +148,8 @@ class MealTest {
 
     private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
     private fun has(words: String) = rule.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
+    /** How many figures of the meal's table read so, such as "62 g carbs". */
+    private fun figures(words: String) = rule.onAllNodesWithContentDescription(words).fetchSemanticsNodes().size
     private fun field(name: String) = rule.onNode(hasSetTextAction() and hasText(name))
     private fun carbs() = field("Carbs").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
     private fun box() = rule.onNodeWithContentDescription(BOX)
@@ -214,7 +216,7 @@ class MealTest {
         add("two scrambled eggs")
         enter("Protein shake", 160, 9, 30, 2)
         // 13 + 2 + 9, and the calories 151 + 180 + 160.
-        assertTrue(shows("24") && has("491 calories"))
+        assertTrue(figures("24 g carbs") == 1 && figures("491 calories") == 1)
         assertTrue(has("240 g, as yesterday") && has("2 large, estimated"))
         assertTrue("nothing before he approves", meals.saved.isEmpty())
         rule.onNodeWithText("Lunch").assertDoesNotExist()
@@ -323,8 +325,8 @@ class MealTest {
         val meals = bowl()
         assertEquals(listOf(FakeMeals.WORDS), meals.asked)
         // The meal's figures, and those of its one food, as the ingredients behind it add up.
-        assertTrue(shows("518 calories · 36 g protein · 12 g fat"))
-        assertTrue(rows("62") == 2 && shows("4 ingredients, unsure") && !has("White rice"))
+        for (figure in listOf("518 calories", "62 g carbs", "36 g protein", "12 g fat")) assertEquals(figure, 2, figures(figure))
+        assertTrue( shows("4 ingredients, unsure") && !has("White rice"))
         assertTrue(meals.saved.isEmpty())
         meals.hold = CompletableDeferred()
         tap("Save, use 62 g")
@@ -418,11 +420,24 @@ class MealTest {
         dark("Save, use 727 g")
     }
 
+    @Test
+    fun theMealIsATableOfTheSameFourFigures() {
+        val meals = eaten()
+        meal(meals)
+        had("Milk Coffee")
+        for (words in listOf("Cal", "Carbs", "Protein", "Fat", "Total", "Eaten now")) assertTrue(words, shows(words))
+        assertFalse("no larger total", shows("g carbs"))
+        val latte = FakeMeals.LATTE
+        for (row in latte.ingredients.map { it.macros } + latte.total) {
+            for (words in listOf("${row.calories} calories", "${row.carbs} g carbs", "${row.protein} g protein", "${row.fat} g fat")) assertTrue(words, figures(words) > 0)
+        }
+    }
+
     // A food swiped off (#456)
 
     private fun swipeOff(name: String, left: Boolean = true) {
         // The meal can be named as its only food is.
-        rule.onNode(hasText(name) and hasClickAction() and hasText("g")).performTouchInput { if (left) swipeLeft() else swipeRight() }
+        rule.onNode(hasText(name) and hasClickAction() and hasContentDescription("carbs", substring = true)).performTouchInput { if (left) swipeLeft() else swipeRight() }
         stand()
     }
 
@@ -483,7 +498,7 @@ class MealTest {
         add("a cookie")
         assertTrue(shows("Estimating a cookie…"))
         // The latte's own figures are there; what the whole adds up to is not known.
-        assertEquals("the total alone", 1, rows("–"))
+        assertEquals("the total's four alone", 4, rows("–"))
         dark("Save")
         meals.meal = FakeMeals.COOKIE
         rule.runOnIdle { meals.hold!!.complete(Unit) }
@@ -497,7 +512,7 @@ class MealTest {
         had("Milk Coffee")
         add("a cookie")
         assertTrue(has("A cookie"))
-        assertTrue(has("No AI provider set up in SparkyFitness") && rows("–") == 2)
+        assertTrue(has("No AI provider set up in SparkyFitness") && rows("–") == 5)
         dark("Save")
         tap("A cookie")
         dark("Done")
@@ -606,7 +621,7 @@ class MealTest {
         assertTrue(shows("Oat crunch bar") && shows("Scanned, 29 g carbs a bar") && shows("How many bars?"))
         tap("1")
         tap("Add")
-        assertTrue(shows("1 bar, 40 g, scanned") && shows("29") && shows("Save, use 42 g"))
+        assertTrue(shows("1 bar, 40 g, scanned") && figures("29 g carbs") == 1 && shows("Save, use 42 g"))
         // Counted, it is a food like any other: its panel, and its amount takes the figures along.
         pick("Oat crunch bar")
         assertEquals(listOf("1", "190", "29", "3", "7"), listOf("Amount", "Calories", "Carbs", "Protein", "Fat").map(::typedIn))
@@ -643,7 +658,7 @@ class MealTest {
         for ((digits, why) in listOf(FakeMeals.BITES_CODE to "No carbs listed", FakeMeals.OATS_CODE to "No amount", FakeMeals.NOBODYS_CODE to "Not found")) {
             scan(digits)
             assertTrue(why, shows(why))
-            assertEquals("the total, and that food", 2, rows("–"))
+            assertEquals("the total's four, and that food", 5, rows("–"))
             dark("Save")
             pick(why)
             assertTrue("asking again changes nothing", !shows("Try again"))
@@ -953,7 +968,7 @@ class MealTest {
         val meals = lunches().apply { hold = CompletableDeferred() }
         meal(meals)
         add(TWO)
-        fun once() = rule.onAllNodesWithText(TWO, substring = true, ignoreCase = true).fetchSemanticsNodes().size == 1 && rows("–") == 1 && !has("Waiting for")
+        fun once() = rule.onAllNodesWithText(TWO, substring = true, ignoreCase = true).fetchSemanticsNodes().size == 1 && rows("–") == 4 && !has("Waiting for")
         assertTrue(once() && shows("Looking in your diary…"))
         rule.runOnIdle { claude.hold!!.complete(Unit) }
         assertTrue(once() && shows("Estimating…") && !has("sandwich…") && !shows("Apple"))
@@ -966,7 +981,7 @@ class MealTest {
         meals.past = lunches().past
         meal(meals)
         add(TWO)
-        assertTrue(shows("Apple") && shows("SparkyFitness took too long") && shows("44") && shows("Apple needs carbs"))
+        assertTrue(shows("Apple") && shows("SparkyFitness took too long") && figures("44 g carbs") == 1 && shows("Apple needs carbs"))
         dark("Save")
         meals.failures.clear()
         tap("Apple")
@@ -2882,7 +2897,8 @@ class MealTest {
         type("iced latte")
         assertTrue(has("Milk Coffee") && has("Yesterday, “iced latte”") && !has("Chicken Rice Bowl"))
         had("Milk Coffee")
-        for (figure in listOf("Whole milk", "Espresso", "151 calories", "13")) assertTrue(figure, has(figure))
+        for (figure in listOf("Whole milk", "Espresso")) assertTrue(figure, has(figure))
+        assertTrue(figures("151 calories") == 1 && figures("13 g carbs") == 1)
         tap("Save, use 13 g")
         assertEquals("13", carbs())
         assertEquals(FakeMeals.LATTE to now.state.nowMs, meals.saved.single())

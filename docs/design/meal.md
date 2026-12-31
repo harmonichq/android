@@ -9,7 +9,7 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
 ## Screens
 - **Meal, as it opens** owns saying what he eats: the box, then recipes cooked this week, then meals to have again. No carbs in these lists. (`mp1`)
 - **Typing** owns the words: the box with Add, the scanner and Enter numbers, and Matches under it. (`mp2`, `mp6`, `mp18`)
-- **The meal** owns the figures: carbs large, the other three on one line, when he ate, his sentence with Edit, the foods with their carbs, what was left out, Save. It sends nothing to the pump and shows no units. (`mp3`, `mp5`, `mp7`, `mp9`, `mp13`, `mp21`)
+- **The meal** owns the figures, as a table: Cal, Carbs, Protein and Fat, for the Total and then for each food, all the same size, the Total bold. Calories have no unit, and the others have g. When he ate stands over it, beside the calories left. With the table: his sentence with Edit, what was left out, Save. It sends nothing to the pump and shows no units. (`mp3`, `mp5`, `mp7`, `mp9`, `mp13`, `mp21`)
 - **How much** owns a recipe's share or a product's count. (`mp4`, `mp12`, `mp19`, `mp20`)
 - **A food's panel** owns its name, amount and four figures. (`mp8`, `mp10`)
 - **A food's ingredients** owns what an estimated food is made of: its carbs large, the other three on one line, each ingredient with its amount and carbs, how much of it he has, Remove for the whole food, and Done. (`mq1`, `mq2`)
@@ -33,7 +33,7 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
 5. **The meal:** "Type anything else" opens an empty box. Edit opens the box on that sentence, and Add then replaces the foods it gave. Emptied, the box has Remove in place of Add, which takes the sentence and its foods. (design) After a second sentence each stands on its own line with its own Edit. (design) Whatever he adds while editing replaces them. Words he had typed and not added are back in the box once the edit is added, or he goes back out of it. (design) A tap on a food opens its panel. A tap on a food of several ingredients opens those, and a tap on one opens its panel, to change or remove it. The food and the meal follow, and removing the last ingredient removes the food. (`mr4`, `mr5`) A tap on a share opens How much, which then changes that row and has Remove. A swipe on a food, either way, removes it, as Remove on its panel does. "Brown rice removed" then stands at the foot of the list with Undo, for 10 seconds as on Food. Undo puts the food back in its place, as it was. (`swiping`, `swiped-off` in the picture tests) (design)
    - **How much of it?** stands under an estimated food's ingredients: 1/2, 3/4, All, 1 1/2 and Other. A tap applies at once, and every ingredient goes with it, one he corrected too. The row then says "1/2 of it, 4 ingredients, estimated". Other is the one How much has: it counts at Done, which is dark until it is an amount, and Back drops it. (`mq1`, `mq2`) (design)
    - **A saved food, tapped,** opens its panel on Amount, with the number selected to type over. Done keeps what he typed, and Back keeps one serving. (`mq4`) (design)
-   - **Eaten now,** at the end of the line with the carbs, opens the clock. The line then says "Eaten 11:24". Today it takes no time later than now. The mealtime follows the time, until he picks one. (`mq3`) (design)
+   - **Eaten now,** at the end of the line over the table, opens the clock. The line then says "Eaten 11:24". Today it takes no time later than now. The mealtime follows the time, until he picks one. (`mq3`) (design)
 6. **Save** is the approval. The meal is in SparkyFitness before its carbs go anywhere, unless the save fails.
 7. **Bolus or Log carbs** opens with the carbs in and the meal's name under them. Next and Deliver, or Log, are taps of their own.
 
@@ -64,7 +64,9 @@ Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked th
 
 On the message after a swipe: removed, Undo.
 
-Gone: Add food, Enter figures, Total, Saved in SparkyFitness, The amount changes the rest, and the table of four figures.
+Over the table: Cal, Carbs, Protein, Fat, Total.
+
+Gone: Add food, Enter figures, Saved in SparkyFitness, The amount changes the rest, and the table of four figures.
 
 ## Must survive
 - Nothing on Meal reaches the pump. Bolus and Log carbs keep every step, state and safety line they have.
@@ -121,3 +123,4 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, The amount changes
 - 2026-12-30 (#456) Connor, on the meal with its foods: "let me swipe to remove items from this screen, with a brief undo toast." A swipe either way takes the food off, and the message is the bar Food has. A food still being looked up has no swipe: Remove on its panel takes it. (design)
 - 2026-12-30 (#456) Connor, on the panel of a food from the web: "drop 'what makes up the 18g' and 'looked up from the web' is silly. just list the sources as 'Sources' or something". The heading, the line under it and "estimated from the web" are gone from that panel. The grey line is the maker alone, and the pages stand under Sources. Claude is no longer asked what makes up the carbs.
 - 2026-12-30 (#456) Connor, offered "web estimate" for "estimated from the web" on the rows: "yes change it to web estimate". `mv2` and `mv3` were drawn before these two.
+- 2026-12-30 (#456) Connor, on "0 g" beside a food he ate a serving of: "its confusing to see 0g next to a food that I ate a serving of with so many other macro gs flying around". Shown a table, he had the large total over it dropped, "the header is silly now giving that thet able exists", and wanted carbs no larger than the rest, "and I want to see calories". Of the third drawing: "yes build the third drawing". So the meal's foods are a table of four figures under a Total row, and the large carbs and the line under them are gone from it. A food's ingredients, How much and Saved keep the large carbs. A food's name has up to three lines. The older drawings show the meal as it was. (`over`, `mp3` and `mp13` in the picture tests)

@@ -27,6 +27,7 @@ import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Swap
+import com.harmonichq.ui.food.FakeFood
 import com.harmonichq.ui.meals.ClaudeAccount
 import com.harmonichq.ui.meals.FakeClaude
 import com.harmonichq.ui.meals.FakeMeals
@@ -67,6 +68,11 @@ class MealPictureTests {
     @Test fun mp3() = page("mp3-result") { swap() }
     @Test fun mp4() = page("mp4-share") { tap("Roasted sweet potatoes"); tap("1/4") }
     @Test fun mp4Again() = page("mp4-again") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add"); pick("1/4 of the recipe") }
+    /** With the day's calories over the table, beside when he ate. */
+    @Test fun over() {
+        meals.days[Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()] = FakeFood.OVER
+        page("over") { swap() }
+    }
     @Test fun swiping() = page("swiping") { swap(); rule.onNodeWithText("Brown rice").performTouchInput { down(centerRight); moveBy(Offset(-220f, 0f)) } }
     @Test fun swipedOff() = page("swiped-off") { swap(); rule.onNodeWithText("Brown rice").performTouchInput { swipeLeft() } }
     @Test fun shared() = page("shared") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
@@ -344,7 +350,7 @@ class MealPictureTests {
 
     /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude; one the page draws at 12:24. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name.startsWith("mv") || name in setOf("shared", "sentences", "swiping", "swiped-off")
+        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name.startsWith("mv") || name in setOf("shared", "sentences", "swiping", "swiped-off", "over")
         claude = FakeClaude().takeIf { name in WITH_CLAUDE || drawn }
         if (panel == null || drawn) now.state = now.state.let { s -> (s.nowMs - (if (drawn) at(12, 24) else if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
