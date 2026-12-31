@@ -1675,14 +1675,14 @@ class MealTest {
     private fun answered(typed: String, grams: Int, part: (JSONObject) -> String): Pair<FakeMeals, Meal> {
         val meals = kitchen { Said.Food("") }
         meals.estimates["zucchini"] = FakeMeals.ZUCCHINI
-        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"$typed","name":"",${part(it)}}]}""" }
+        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"$typed","name":"","brand":"",${part(it)}}]}""" }
         add(typed)
         return meals to approved(meals, grams)
     }
 
     @Test
     fun aPastMealGoesFromClaudesAnswerToCarbs() {
-        val (meals, saved) = answered("what I had for lunch yesterday", 53) { """"kind":"past_meal","numbers":[1],"amount":null,"left_out":[],"swaps":[],"amounts":[]""" }
+        val (meals, saved) = answered("what I had for lunch yesterday", 53) { """"kind":"past_meal","numbers":[1],"amount":null,"guessed":false,"left_out":[],"swaps":[],"amounts":[]""" }
         assertEquals(FakeMeals.LUNCH.ingredients, saved.ingredients)
         assertTrue(meals.asked.isEmpty())
     }
@@ -1690,7 +1690,7 @@ class MealTest {
     @Test
     fun aShareOfARecipeGoesFromClaudesAnswerToCarbs() {
         // A third of 216 g.
-        val (meals, saved) = answered("a third of the potato soup", 72) { """"kind":"recipe","numbers":[${it.recipe("Potato soup")}],"amount":{"number":0.333333,"kind":"share","unit":""},"left_out":[],"swaps":[],"amounts":[]""" }
+        val (meals, saved) = answered("a third of the potato soup", 72) { """"kind":"recipe","numbers":[${it.recipe("Potato soup")}],"amount":{"number":0.333333,"kind":"share","unit":""},"guessed":false,"left_out":[],"swaps":[],"amounts":[]""" }
         assertEquals("1/3 of the recipe", saved.ingredients.single().portion)
         assertEquals("they point at a recipe, so they are not kept as this meal's words", "", saved.words)
         assertTrue(meals.asked.isEmpty())
@@ -1698,7 +1698,7 @@ class MealTest {
 
     @Test
     fun newFoodGoesFromClaudesAnswerToCarbs() {
-        val (meals, saved) = answered("zucchini", 5) { """"kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]""" }
+        val (meals, saved) = answered("zucchini", 5) { """"kind":"food","numbers":[],"amount":null,"guessed":false,"left_out":[],"swaps":[],"amounts":[]""" }
         assertEquals(listOf("zucchini"), meals.asked)
         assertEquals("Zucchini", saved.ingredients.single().name)
     }
@@ -1706,8 +1706,8 @@ class MealTest {
     @Test
     fun aDropAndASwapInAShareGoFromClaudesAnswerToCarbs() {
         val (meals, saved) = answered("half of yesterday's lunch, no tomatoes, zucchini and not sweet potatoes", 18) {
-            """"kind":"past_meal","numbers":[1],"amount":{"number":0.5,"kind":"share","unit":""},"left_out":[${it.food("Cherry tomatoes")}],
-            "swaps":[{"food":${it.food("Sweet potatoes")},"words":"zucchini","name":"zucchini","kind":"food","numbers":[],"amount":null}],"amounts":[]"""
+            """"kind":"past_meal","numbers":[1],"amount":{"number":0.5,"kind":"share","unit":""},"guessed":false,"left_out":[${it.food("Cherry tomatoes")}],
+            "swaps":[{"food":${it.food("Sweet potatoes")},"words":"zucchini","name":"zucchini","brand":"","kind":"food","numbers":[],"amount":null,"guessed":false}],"amounts":[]"""
         }
         assertEquals("only the zucchini", listOf("zucchini"), meals.asked)
         // All of the zucchini, and half of the rice's 23 g and of the turkey's 2 g.
@@ -1717,10 +1717,90 @@ class MealTest {
     @Test
     fun aFoodsOwnAmountGoesFromClaudesAnswerToCarbs() {
         val (_, saved) = answered("half of yesterday's lunch but a full cup of rice", 61) {
-            """"kind":"past_meal","numbers":[1],"amount":{"number":0.5,"kind":"share","unit":""},"left_out":[],"swaps":[],"amounts":[{"food":${it.food("Brown rice")},"amount":{"number":1,"kind":"measure","unit":"cup"}}]"""
+            """"kind":"past_meal","numbers":[1],"amount":{"number":0.5,"kind":"share","unit":""},"guessed":false,"left_out":[],"swaps":[],"amounts":[{"food":${it.food("Brown rice")},"amount":{"number":1,"kind":"measure","unit":"cup"}}]"""
         }
         // Half a cup was 23 g.
         assertEquals(listOf(13, 46, 1, 1), saved.ingredients.map { it.macros.carbs })
+    }
+
+    // The foods he has saved (#456)
+
+    /** He types [BARN], and Claude finds the saved one in the amount [much] and a fry to estimate. */
+    private fun barn(much: Much? = Much(230.0, Counts.Measure, "g"), guessed: Boolean = false, panel: String = "Bolus"): FakeMeals {
+        val meals = FakeMeals().apply { library = listOf(FakeMeals.DELUXE); estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI; meal = FakeMeals.FEAST }
+        claude = FakeClaude().apply { parts = { listOf(Said.Saved("Burger Barn spicy deluxe", FakeMeals.DELUXE, much, guessed), Said.Food("half a medium fry", "medium fry", "Burger Barn")) } }
+        meal(meals, panel)
+        add(BARN)
+        return meals
+    }
+
+    @Test
+    fun aSavedFoodHasItsOwnFiguresForTheAmountInBolus() = savedFood("Bolus")
+
+    @Test
+    fun aSavedFoodHasItsOwnFiguresForTheAmountInLogCarbs() = savedFood("Log carbs")
+
+    private fun savedFood(panel: String) {
+        val meals = barn(panel = panel)
+        assertEquals(listOf(FakeMeals.DELUXE), claude!!.givenFoods)
+        assertEquals("only the fry, by the restaurant he named once", listOf("Burger Barn half a medium fry") to listOf("Burger Barn"), meals.asked to meals.brands)
+        assertTrue(shows("Spicy deluxe") && shows("230 g, saved food") && shows("Medium fry"))
+        // 55 g and 5 g.
+        val saved = approved(meals, 60)
+        assertEquals(FakeMeals.DELUXE.scaled(230.0), saved.ingredients.first())
+    }
+
+    @Test
+    fun aSavedFoodGoesFromClaudesAnswerToCarbs() {
+        val meals = kitchen { Said.Food("") }
+        meals.library = listOf(FakeMeals.DELUXE)
+        reopen()
+        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"a spicy deluxe","name":"","brand":"","kind":"saved_food","numbers":[${it.getJSONArray("saved_foods").number("Spicy deluxe")}],"amount":{"number":230,"kind":"measure","unit":"g"},"guessed":false,"left_out":[],"swaps":[],"amounts":[]}]}""" }
+        add("a spicy deluxe")
+        assertEquals(FakeMeals.DELUXE.known, approved(meals, 55).ingredients.single().known)
+        assertTrue("nothing is estimated", meals.asked.isEmpty())
+    }
+
+    @Test
+    fun aGuessedAmountIsUnsureUntilHeGivesOne() {
+        val meals = barn(guessed = true)
+        assertTrue(shows("230 g, unsure"))
+        pick("230 g, unsure")
+        field("Amount").performTextReplacement("200")
+        tap("Done")
+        assertTrue(shows("200 g, saved food") && !has("unsure"))
+        approved(meals, 53)
+    }
+
+    @Test
+    fun aSavedFoodInAnotherMeasureHasNoAmountUntilHeGivesOne() {
+        val meals = barn(Much(1.0, Counts.Measure, "sandwich"))
+        assertTrue(shows("No amount"))
+        dark("Save")
+        pick("No amount")
+        field("Amount").performTextReplacement("230")
+        tap("Done")
+        assertEquals(FakeMeals.DELUXE.known to "Burger Barn", approved(meals, 60).ingredients.first().run { known to brand })
+    }
+
+    @Test
+    fun savedFoodsThatCouldNotBeReadStopTheCall() {
+        claude = FakeClaude()
+        val meals = FakeMeals().apply { libraryFailure = MealFailure.CantReach; meal = FakeMeals.COOKIE }
+        meal(meals)
+        add("a cookie")
+        assertTrue(shows("Can't reach SparkyFitness") && claude!!.asked.isEmpty() && meals.asked.isEmpty())
+        meals.libraryFailure = null
+        pick("Can't reach SparkyFitness")
+        tap("Try again")
+        assertTrue(shows("Save, use 28 g"))
+    }
+
+    @Test
+    fun aSavedFoodIsFoundByItsRestaurant() {
+        meal(eaten(Meal("Spicy deluxe", listOf(FakeMeals.DELUXE))))
+        type("burger barn")
+        assertTrue(shows("Spicy deluxe") && shows("Saved food, 100 g"))
     }
 
     // What his words come to
@@ -3789,6 +3869,7 @@ class MealTest {
         const val BOX = "Type what you’re eating"
         const val MORE = "Type anything else"
         const val SAME_AND_EGGS = "same as lunch yesterday and two eggs"
+        const val BARN = "Burger Barn spicy deluxe, half a medium fry"
         const val SWAP = "yesterday's lunch with zucchini, not sweet potatoes, and no tomatoes"
     }
 }

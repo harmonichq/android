@@ -41,7 +41,7 @@ class ClaudeTest {
 
     private fun claude(key: String = KEY, timeoutMs: Int = 5_000) = Claude(key, "http://127.0.0.1:${server.listeningPort}", timeoutMs)
     private fun failure(call: () -> Unit) = assertThrows(MealException::class.java) { call() }.failure
-    private fun sort(words: String = WORDS) = claude().sort(words, PAST, Recipes(), NOW)
+    private fun sort(words: String = WORDS) = claude().sort(words, PAST, Recipes(), emptyList(), NOW)
 
     /** Claude's answer: its thinking, then [text]. */
     private fun says(text: String, stop: String = "end_turn") {
@@ -49,11 +49,11 @@ class ClaudeTest {
         answer = 200 to """{"type":"message","role":"assistant","model":"claude-opus-5-6","content":[{"type":"thinking","thinking":"","signature":"s"},$said],"stop_reason":"$stop"}"""
     }
 
-    private fun part(words: String, kind: String, vararg numbers: Int, amount: String = "null", leftOut: List<Int> = emptyList(), swaps: List<String> = emptyList(), amounts: List<String> = emptyList(), name: String = "") =
-        """{"words":"$words","name":"$name","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"left_out":$leftOut,"swaps":$swaps,"amounts":$amounts}"""
+    private fun part(words: String, kind: String, vararg numbers: Int, amount: String = "null", leftOut: List<Int> = emptyList(), swaps: List<String> = emptyList(), amounts: List<String> = emptyList(), name: String = "", brand: String = "", guessed: Boolean = false) =
+        """{"words":"$words","name":"$name","brand":"$brand","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"guessed":$guessed,"left_out":$leftOut,"swaps":$swaps,"amounts":$amounts}"""
     private fun amount(number: String, kind: String = "share", unit: String = "") = """{"number":$number,"kind":"$kind","unit":"$unit"}"""
-    private fun swap(food: Int, words: String, kind: String = "food", vararg numbers: Int, amount: String = "null", name: String = "") =
-        """{"food":$food,"words":"$words","name":"$name","kind":"$kind","numbers":${numbers.toList()},"amount":$amount}"""
+    private fun swap(food: Int, words: String, kind: String = "food", vararg numbers: Int, amount: String = "null", name: String = "", brand: String = "", guessed: Boolean = false) =
+        """{"food":$food,"words":"$words","name":"$name","brand":"$brand","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"guessed":$guessed}"""
     private fun parts(vararg parts: String, mealtime: String = "null") = says("""{"parts":[${parts.joinToString(",")}],"mealtime":$mealtime}""")
 
     @Test fun `a sentence is a past meal and food to estimate`() {
@@ -118,7 +118,7 @@ class ClaudeTest {
         val lunch = lunch()
         fun meant(vararg numbers: Int): List<PastMeal> {
             parts(part("same as lunch yesterday", "past_meal", *numbers), part("two eggs", "food"))
-            return (claude().sort(WORDS, lunch + PAST[1], Recipes(), NOW).parts.first() as Said.Eaten).meals
+            return (claude().sort(WORDS, lunch + PAST[1], Recipes(), emptyList(), NOW).parts.first() as Said.Eaten).meals
         }
         assertEquals(lunch, meant(1))
         assertEquals(listOf(lunch[0]), meant(2))
@@ -133,7 +133,7 @@ class ClaudeTest {
     @Test fun `a meal in two parts is a failed answer`() {
         for ((first, second) in listOf(1 to 2, 2 to 1, 2 to 2)) {
             parts(part("same as lunch yesterday", "past_meal", first), part("two eggs", "past_meal", second))
-            assertEquals("$first $second", MealFailure.CantReachClaude, failure { claude().sort(WORDS, lunch(), Recipes(), NOW) })
+            assertEquals("$first $second", MealFailure.CantReachClaude, failure { claude().sort(WORDS, lunch(), Recipes(), emptyList(), NOW) })
         }
         // The dinner in place of its own rice.
         failed("dinner", part("dinner", "past_meal", 1, swaps = listOf(swap(7, "dinner", "past_meal", 2))))
@@ -143,10 +143,10 @@ class ClaudeTest {
         val lunch = lunch(partly = true)
         for (there in listOf(lunch, lunch.take(1))) {
             parts(part("same as lunch yesterday", "past_meal", 1), part("two eggs", "food"))
-            assertEquals(Said.NotFound("same as lunch yesterday"), claude().sort(WORDS, there, Recipes(), NOW).parts.first())
+            assertEquals(Said.NotFound("same as lunch yesterday"), claude().sort(WORDS, there, Recipes(), emptyList(), NOW).parts.first())
             assertTrue("Claude is told", diary()[0].asJsonObject["incomplete"].asBoolean)
             parts(part("same as lunch yesterday", "past_meal", 2), part("two eggs", "food"))
-            assertEquals(there.take(1), (claude().sort(WORDS, there, Recipes(), NOW).parts.first() as Said.Eaten).meals)
+            assertEquals(there.take(1), (claude().sort(WORDS, there, Recipes(), emptyList(), NOW).parts.first() as Said.Eaten).meals)
         }
     }
 
@@ -186,7 +186,7 @@ class ClaudeTest {
 
     @Test fun `no answer in time is one`() {
         slowMs = 600
-        assertEquals(MealFailure.CantReachClaude, failure { claude(timeoutMs = 200).sort(WORDS, PAST, Recipes(), NOW) })
+        assertEquals(MealFailure.CantReachClaude, failure { claude(timeoutMs = 200).sort(WORDS, PAST, Recipes(), emptyList(), NOW) })
         server.stop()
         assertEquals(MealFailure.CantReachClaude, failure { sort() })
     }
@@ -212,7 +212,7 @@ class ClaudeTest {
 
     @Test fun `nothing eaten still asks`() {
         parts(part("same as lunch yesterday", "past_meal_not_found"), part("two eggs", "food"))
-        assertEquals(Sorted(listOf(Said.NotFound("same as lunch yesterday"), Said.Food("two eggs")), null), claude().sort(WORDS, emptyList(), Recipes(), NOW))
+        assertEquals(Sorted(listOf(Said.NotFound("same as lunch yesterday"), Said.Food("two eggs")), null), claude().sort(WORDS, emptyList(), Recipes(), emptyList(), NOW))
     }
 
     /** What Claude was last sent. */
@@ -222,7 +222,7 @@ class ClaudeTest {
     private val dinner = PastMeal("meal-id-1", Meal("Fish and rice", listOf("Salmon", "Rice", "Peas").map(::food)), LocalDate.of(2026, 3, 13), "dinner")
     private fun one(typed: String, part: String): Said {
         parts(part)
-        return claude().sort(typed, listOf(dinner), RECIPES, NOW).parts.single()
+        return claude().sort(typed, listOf(dinner), RECIPES, SAVED, NOW).parts.single()
     }
     private fun failed(typed: String, part: String) = assertEquals("$typed: $part", MealFailure.CantReachClaude, failure { one(typed, part) })
 
@@ -249,6 +249,42 @@ class ClaudeTest {
             assertEquals("${numbers.toList()}", Said.NotFound(typed), one(typed, part(typed, "recipe", *numbers, amount = amount("0.25"))))
         }
         assertEquals("a recipe is no past meal", Said.NotFound(typed), one(typed, part(typed, "past_meal", 3)))
+    }
+
+    @Test fun `it is sent the foods he has saved, by name, brand and serving, with no figure and no id`() {
+        one("a spicy deluxe", part("a spicy deluxe", "food"))
+        assertEquals("""[{"number":9,"name":"Spicy deluxe","amount":"100 g","brand":"Burger Barn"},{"number":10,"name":"Oat milk","amount":"1 cup"}]""", sent()["saved_foods"].toString())
+        val body = asked.single().body
+        for (gone in listOf("4111", "4222", "4333", "4444", "4555", "food-id", "variant-id")) assertFalse(gone, gone in body)
+    }
+
+    @Test fun `a saved food goes by its number, in the amount given`() {
+        val typed = "a spicy deluxe"
+        assertEquals(Said.Saved(typed, SAVED[0], Much(230.0, Much.Counts.Measure, "g"), guessed = true), one(typed, part(typed, "saved_food", 9, amount = amount("230", "measure", "g"), guessed = true)))
+        assertEquals(Said.Saved(typed, SAVED[1], Much(2.0, Much.Counts.Measure, "cups")), one(typed, part(typed, "saved_food", 10, amount = amount("2", "measure", "cups"))))
+        // A food of the diary, a recipe, a meal, none, and two.
+        for (numbers in listOf(intArrayOf(8), intArrayOf(3), intArrayOf(1), intArrayOf(11), intArrayOf(), intArrayOf(9, 10))) {
+            assertEquals("${numbers.toList()}", Said.NotFound(typed), one(typed, part(typed, "saved_food", *numbers, amount = amount("230", "measure", "g"))))
+        }
+        assertEquals("one is no recipe", Said.NotFound(typed), one(typed, part(typed, "recipe", 9)))
+        val swapped = one("dinner, a spicy deluxe for the salmon", part("dinner", "past_meal", 1, swaps = listOf(swap(6, typed, "saved_food", 9, amount = amount("230", "measure", "g")))))
+        assertEquals(Said.Saved(typed, SAVED[0], Much(230.0, Much.Counts.Measure, "g")), (swapped as Said.Eaten).swaps.single().new)
+    }
+
+    @Test fun `a saved food's figures go with its amount, and only a measure is one`() {
+        fun now(amount: Double, counts: Much.Counts, unit: String = "", guessed: Boolean = false) = Said.Saved("it", SAVED[0], Much(amount, counts, unit), guessed).now
+        val some = now(230.0, Much.Counts.Measure, "g", guessed = true)!!
+        assertEquals(Triple("230 g", 9711, true), Triple(some.portion, some.macros.carbs, some.unsure))
+        assertEquals(SAVED[0].known, some.known)
+        assertFalse(now(230.0, Much.Counts.Measure, "g")!!.unsure)
+        for (none in listOf(now(0.5, Much.Counts.Share), now(1.0, Much.Counts.Servings), now(1.0, Much.Counts.Measure, "sandwich"), Said.Saved("it", SAVED[0]).now)) assertEquals(null, none)
+    }
+
+    @Test fun `a restaurant named once is each food's, and is asked about with it`() {
+        parts(part("Burger Barn spicy deluxe", "food", name = "spicy deluxe", brand = "Burger Barn"), part("half a medium fry", "food", name = "medium fry", brand = " Burger Barn "), part("an apple", "food", name = "apple"))
+        val foods = sort().parts.map { it as Said.Food }
+        assertEquals(listOf("Burger Barn", "Burger Barn", null), foods.map { it.brand })
+        assertEquals(listOf("Burger Barn spicy deluxe", "Burger Barn half a medium fry", "an apple"), foods.map { it.ask() })
     }
 
     @Test fun `foods are left out, swapped and in an amount of their own by number`() {
@@ -299,20 +335,21 @@ class ClaudeTest {
         sort()
         val names = Regex("\"([a-z_]+)\":").findAll(JsonParser.parseString(asked.single().body).asJsonObject.getAsJsonObject("output_config").toString()).map { it.groupValues[1] }.toSet()
         val schema = setOf("effort", "format", "type", "schema", "additionalProperties", "required", "properties", "items", "enum", "anyOf")
-        assertEquals(setOf("parts", "words", "name", "kind", "numbers", "number", "unit", "amount", "amounts", "left_out", "swaps", "food", "mealtime"), names - schema)
+        assertEquals(setOf("parts", "words", "name", "brand", "guessed", "kind", "numbers", "number", "unit", "amount", "amounts", "left_out", "swaps", "food", "mealtime"), names - schema)
     }
 
     private companion object {
         const val KEY = "made-up-claude-key"
         const val WORDS = "same as lunch yesterday and two eggs"
         /** An answer with nothing wrong in it. */
-        const val ALL = """{"words":"$WORDS","name":"","kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]}"""
+        const val ALL = """{"words":"$WORDS","name":"","brand":"","kind":"food","numbers":[],"amount":null,"guessed":false,"left_out":[],"swaps":[],"amounts":[]}"""
         val NOW: ZonedDateTime = ZonedDateTime.parse("2026-03-14T18:05-07:00")
         fun food(name: String) = Ingredient(name, "180 g", 180.0, Macros(4111, 4222, 4333, 4444), others = mapOf("sodium" to 4555.0), known = KnownFood("food-id", "variant-id"))
         val RECIPES = Recipes(
             listOf(Recipe("Bean soup", listOf(food("Beans"), food("Leeks")), 1.0, Instant.parse("2026-03-13T02:30:00Z")), Recipe("Corn bread", listOf(food("Corn")), 6.0, Instant.parse("2026-03-09T20:00:00Z"))),
             incomplete = listOf("Mystery stew"),
         )
+        val SAVED = listOf(food("Spicy deluxe").copy(portion = "100 g", amount = 100.0, brand = "Burger Barn"), food("Oat milk").copy(portion = "1 cup", amount = 1.0, unit = "cup"))
         val PAST = listOf(
             PastMeal("meal-id-1", Meal("Turkey lunch", listOf(food("Turkey sandwich")), words = "the usual sandwich"), LocalDate.of(2026, 3, 13), "lunch", LocalTime.of(12, 40)),
             PastMeal("meal-id-2", Meal("Oats", listOf(food("Oats"))), LocalDate.of(2026, 3, 12), "breakfast"),

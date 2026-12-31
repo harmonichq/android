@@ -37,11 +37,14 @@ class SparkyFitness(private val address: String, private val key: String, privat
         throw MealException(MealFailure.Failed)
     }
 
-    /** The meal [description] says, as SparkyFitness's model estimates it. Nothing is kept there. */
-    fun estimate(description: String): Meal {
+    /**
+     * The meal [description] says, as SparkyFitness's model estimates it, of [brand] if he named a restaurant or maker. Nothing is kept there.
+     * SparkyFitness finds a food of his by its name alone, so with a [brand] one of another is not used.
+     */
+    fun estimate(description: String, brand: String? = null): Meal {
         val words = description.trim().take(MAX_DESCRIPTION)
         val body = JsonObject().apply { addProperty("description", words) }
-        val answer = parsed { call("POST", ESTIMATE, body, estimateTimeoutMs).asJsonObject.let(::meal) }.copy(words = words)
+        val answer = parsed { call("POST", ESTIMATE, body, estimateTimeoutMs).asJsonObject.let { meal(it, brand) } }.copy(words = words)
         if (answer.ingredients.isEmpty()) throw MealException(MealFailure.NoFood)
         return answer
     }
@@ -180,6 +183,15 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */
     fun foods(words: String): List<Meal> = parsed { searched(words).mapNotNull(::food) }
+
+    /**
+     * All of his own foods that have every figure, each as one serving of it. SparkyFitness keeps 0 for a figure that a product database does not have,
+     * so one from there with no carbs is left out.
+     */
+    fun library(): List<Ingredient> = parsed {
+        call("GET", "/api/foods/foods-paginated?foodFilter=mine&currentPage=1&itemsPerPage=$MAX_LIBRARY&sortBy=name:asc", null, timeoutMs).asJsonObject.getAsJsonArray("foods").map { it.asJsonObject }
+            .mapNotNull { o -> food(o)?.ingredients?.single()?.takeIf { it.exact.carbs > 0 || byHand(o) || o.text("provider_type") == ESTIMATED } }
+    }
 
     /** His foods with all of [words] in their name, those with a figure missing too. */
     fun search(words: String): List<Found> = parsed { searched(words).mapNotNull(::found) }
@@ -347,15 +359,16 @@ class SparkyFitness(private val address: String, private val key: String, privat
         })
     }
 
-    private fun meal(o: JsonObject) = Meal(
+    private fun meal(o: JsonObject, brand: String?) = Meal(
         o.text("meal_summary")?.trim()?.ifEmpty { null } ?: "Meal",
-        o.getAsJsonArray("items").map { ingredient(it.asJsonObject) },
+        o.getAsJsonArray("items").map { ingredient(it.asJsonObject, brand) },
     )
 
-    private fun ingredient(o: JsonObject): Ingredient {
+    private fun ingredient(o: JsonObject, brand: String?): Ingredient {
         val grams = o.number("estimated_grams")
         // SparkyFitness's own choice: a food of his with the same name. Only one kept in grams, so what he sees is what the diary works out.
         val match = o.child("match")?.takeIf { o.get("preselect_match")?.takeIf { p -> p.isJsonPrimitive }?.asBoolean == true && it.text("serving_unit") == "g" && grams > 0 }
+            ?.takeIf { brand == null || it.text("brand")?.trim().equals(brand, ignoreCase = true) }
         val known = match?.let { m -> KnownFood(m.text("food_id") ?: return@let null, m.text("variant_id") ?: return@let null) }
         val scaled = match?.child("scaled")?.takeIf { known != null }
         val from = scaled ?: o
@@ -369,6 +382,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             others = OTHERS.mapNotNull { (theirs, food) -> from.get(theirs)?.takeUnless { it.isJsonNull }?.let { food to from.number(theirs) } }.toMap(),
             known = known.takeIf { scaled != null },
             exact = exact,
+            brand = brand ?: match?.text("brand")?.trim()?.ifEmpty { null }.takeIf { scaled != null },
         )
     }
 
@@ -393,7 +407,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
     private fun food(food: JsonObject): Meal? = runCatching {
         val serving = food.child("default_variant")!!
         val name = food.text("name")!!
-        Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id")))))
+        Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id"))).copy(brand = food.text("brand")?.trim()?.ifEmpty { null })))
     }.getOrNull()
 
     private fun found(food: JsonObject): Found? = runCatching {
@@ -412,7 +426,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
     private fun product(food: JsonObject, source: String, raw: JsonObject?): Product {
         val variant = food.child("default_variant") ?: JsonObject()
         val saved = source == "local"
-        val byHand = saved && food.get("is_custom") == JsonPrimitive(true) && food.text("provider_type").isNullOrBlank()
+        val byHand = saved && byHand(food)
         val off = source == "openfoodfacts"
         val size = variant.amount("serving_size")?.takeIf { it > 0 }
         val serving = if (off) raw?.amount("serving_quantity")?.takeIf { it > 0 } else size
@@ -444,6 +458,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
         )
     }
 
+    /** Whether he or his family typed this saved food in. */
+    private fun byHand(food: JsonObject) = food.get("is_custom") == JsonPrimitive(true) && food.text("provider_type").isNullOrBlank()
+
     /** The serving this food also has by the piece. Its other servings are in g, ml or the like. */
     private fun JsonObject.counted(): Measure? = get("variants")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it as? JsonObject }?.firstNotNullOfOrNull {
         val unit = it.text("serving_unit")?.trim().orEmpty()
@@ -466,6 +483,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
                 val size = if (i.unit == Ingredient.GRAMS) 100.0 else amount
                 fun perServing(name: String, eaten: Double) = addProperty(name, eaten * size / amount)
                 addProperty("name", kept(i.name))
+                i.brand?.let { addProperty("brand", kept(it)) }
                 addProperty("serving_size", size)
                 addProperty("serving_unit", i.unit)
                 perServing("calories", i.macros.calories.toDouble())
@@ -495,6 +513,12 @@ class SparkyFitness(private val address: String, private val key: String, privat
         const val DAYS = 30
         private const val ESTIMATE = "/api/foods/estimate-food-photo"
         private const val MAX_NAME = 200
+
+        /** More foods than he has: SparkyFitness gives all of them in one call. */
+        private const val MAX_LIBRARY = 1000
+
+        /** What SparkyFitness says of a food that was made as a meal was saved, as the app's own are. */
+        private const val ESTIMATED = "food_photo_estimate"
 
         /** [name] as it is saved, and looked for again: a cut can leave a space at its end, which a server may drop. */
         fun kept(name: String) = name.take(MAX_NAME).trim()

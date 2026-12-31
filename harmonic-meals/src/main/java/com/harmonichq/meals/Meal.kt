@@ -41,7 +41,7 @@ data class Measure(val amount: Double, val unit: String)
  * One ingredient as eaten: [portion] in words, [amount] in [unit], its [macros]. [unsure] is the model's own low
  * confidence. [others] are its other nutrients by SparkyFitness's names, for the diary only. [known] is the food
  * in SparkyFitness that [macros] come from; none once he has changed a figure. [exact] is [macros] before rounding.
- * [weighs] is what [amount] comes to, when it is counted and the label gives both: 1 bar, 40 g.
+ * [weighs] is what [amount] comes to, when it is counted and the label gives both: 1 bar, 40 g. [brand] is the restaurant or maker, when he or the food names one.
  */
 data class Ingredient(
     val name: String,
@@ -54,6 +54,7 @@ data class Ingredient(
     val unit: String = GRAMS,
     val exact: Exact = macros.run { Exact(calories.toDouble(), carbs.toDouble(), protein.toDouble(), fat.toDouble()) },
     val weighs: Measure? = null,
+    val brand: String? = null,
 ) {
     /** With the figures he typed. The food they came from no longer has them. One he left alone stays as exact as it was. */
     fun with(typed: Macros): Ingredient {
@@ -63,7 +64,7 @@ data class Ingredient(
             figure(typed.calories, macros.calories, exact.calories), figure(typed.carbs, macros.carbs, exact.carbs),
             figure(typed.protein, macros.protein, exact.protein), figure(typed.fat, macros.fat, exact.fat),
         )
-        return Ingredient(name, portion, amount, typed, others = others, unit = unit, exact = kept, weighs = weighs)
+        return Ingredient(name, portion, amount, typed, others = others, unit = unit, exact = kept, weighs = weighs, brand = brand)
     }
 
     /** Under the [name] he gave it. SparkyFitness logs a food of its own by that food's name, so this is no longer one. */
@@ -156,12 +157,12 @@ data class Meal(val name: String, val ingredients: List<Ingredient>, val words: 
 
     /**
      * All of an estimate as the one food he [called] it: its figures are the [total], so its carbs are those of the [ingredients] as shown. A nutrient that
-     * not every ingredient lists is not known of the whole. A single ingredient is itself under his name, and still a food of his when that is its name.
+     * not every ingredient lists is not known of the whole, nor is a brand that not all of them have. A single ingredient is itself under his name, and still a food of his when that is its name.
      */
     fun asOne(called: String): Ingredient {
         val name = called.replaceFirstChar(Char::uppercase)
         ingredients.singleOrNull()?.let { return if (it.name.equals(name, ignoreCase = true)) it else it.named(name) }
-        return Ingredient(name, "", ingredients.sumOf { it.amount }, total, unsure = ingredients.any { it.unsure }, others = ingredients.othersOfAll())
+        return Ingredient(name, "", ingredients.sumOf { it.amount }, total, unsure = ingredients.any { it.unsure }, others = ingredients.othersOfAll(), brand = ingredients.map { it.brand }.distinct().singleOrNull())
     }
 }
 

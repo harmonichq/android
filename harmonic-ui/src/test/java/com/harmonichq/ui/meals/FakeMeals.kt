@@ -40,6 +40,8 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     override var account by mutableStateOf(account)
     override var connecting by mutableStateOf(false)
     val asked = mutableListOf<String>()
+    /** The restaurant or maker of each it was [asked] about. */
+    val brands = mutableListOf<String?>()
     /** The meals it was told to save, and those it has. */
     val saved = mutableListOf<Pair<Meal, Long>>()
     val mealtimes = mutableListOf<Mealtime>()
@@ -61,6 +63,9 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     var recipes = emptyList<Recipe>()
     var incomplete = emptyList<String>()
     var recipesFailure: MealFailure? = null
+    /** All the foods he has saved. */
+    var library = emptyList<Ingredient>()
+    var libraryFailure: MealFailure? = null
     val searched = mutableListOf<String>()
     /** The products by their barcodes, and those it was asked for. */
     val products = mutableMapOf(BAR_CODE to BAR, BITES_CODE to BITES, OATS_CODE to OATS, BREAD_CODE to BREAD)
@@ -140,8 +145,9 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         account = MealAccount.NotConnected()
     }
 
-    override suspend fun estimate(words: String): Meal {
+    override suspend fun estimate(words: String, brand: String?): Meal {
         asked += words
+        brands += brand
         answer()
         holds[words]?.await()
         failures[words]?.let { throw MealException(it) }
@@ -158,6 +164,12 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         val found = foods
         holdLists?.await()
         return found
+    }
+
+    override suspend fun library(): List<Ingredient> {
+        holdLists?.await()
+        libraryFailure?.let { throw MealException(it) }
+        return library
     }
 
     override suspend fun recipes(): Recipes {
@@ -279,6 +291,8 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
             food("Beef tacos", "2 tacos", 380, 30, 20, 20), food("Black beans", "1/2 cup", 114, 20, 8, 0), food("Mexican rice", "1/2 cup", 130, 24, 3, 3), food("Tortilla chips", "1 oz", 140, 19, 2, 7),
             food("Guacamole", "2 tbsp", 45, 2, 1, 4), food("Salsa", "2 tbsp", 10, 2, 0, 0), food("Beer", "12 oz", 153, 13, 2, 0),
         ))
+        /** A saved food, kept per 100 g: 230 g of it has 55 g of carbs. */
+        val DELUXE = Ingredient("Spicy deluxe", "100 g", 100.0, Macros(240, 24, 14, 11), known = KnownFood("f deluxe", "v deluxe", earlier = true), brand = "Burger Barn")
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }
