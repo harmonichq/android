@@ -216,7 +216,8 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
     /** An extended bolus with nothing at once has the row of its later part's start (#324). Takes out one that an earlier build, or a write without that part, made of its end. */
     private fun deleteReplaced(events: List<Map<String, Any?>>, boluses: List<Map<String, Any?>>): Int {
         val rows = boluses.mapTo(HashSet()) { it["seq_num"] }
-        return events.filter { it["name"] == "LidBolusCompleted" && it.whole("seqNum") !in rows }.sumOf { e ->
+        val started = events.filter { it["name"] == "LidBolexActivated" && it.whole("seqNum") in rows }.mapTo(HashSet()) { it.whole("bolusId") }
+        return events.filter { it["name"] == "LidBolusCompleted" && it.whole("bolusId") in started }.sumOf { e ->
             store.change("DELETE FROM bolus_events WHERE seq_num = ?", e.whole("seqNum")).also { if (it > 0) store.touch(PumpRows.wallOfPump(e.whole("pumpTimeSec")!!)) }
         }.also { if (it > 0) store.advanceRevision() }
     }
