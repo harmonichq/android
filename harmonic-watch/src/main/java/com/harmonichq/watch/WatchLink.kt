@@ -507,7 +507,7 @@ class WatchLink(
     companion object {
         /** The messages' version: 2 since their units became hundredths. A message of any other is ignored. */
         const val VERSION = 2
-        /** The pump's history tells of a later part well within this of its Deliver; one it has not told of by then is over. */
+        /** The pump's history tells of a later part well within this of its Deliver. After that the state once a minute is enough. */
         private const val UNTOLD_S = 15 * 60
 
         /** In the state's `features`: this phone sends what Harmonic suggests, and takes the requests about it. From 2 it takes an extended bolus too (#324): an older one would give all of it at once. */
