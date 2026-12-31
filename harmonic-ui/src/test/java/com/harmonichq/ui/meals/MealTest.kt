@@ -1831,6 +1831,14 @@ class MealTest {
     }
 
     @Test
+    fun aGuessedAmountHeLeavesAsItIsIsHis() {
+        barn(guessed = true)
+        pick("230 g, unsure")
+        tap("Done")
+        assertTrue(shows("230 g, saved food") && !has("unsure"))
+    }
+
+    @Test
     fun aSavedFoodInAnotherMeasureHasNoAmountUntilHeGivesOne() {
         val meals = barn(Much(1.0, Counts.Measure, "sandwich"))
         assertTrue(shows("No amount"))
