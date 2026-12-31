@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.clock.PumpClock
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
@@ -32,6 +33,7 @@ import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.now.PreBolus
+import com.harmonichq.ui.now.RunningExtended
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -45,6 +47,8 @@ import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -184,6 +188,51 @@ class ControlX2NowTest {
         assertEquals(listOf(DeliveredBolus(8, 333, at(500_000_000L))), now.state.boluses)
     }
 
+    /** Of extended bolus [id], 2 U at once and 3 U over an hour, all it has given a number of minutes after [t]. */
+    private fun part(t: Long, id: Int, minute: Long, delivered: Int, status: Int = 1) = (t + 60 * minute).let {
+        HistoryLogItem(BolusDeliveryHistoryLog(
+            it, it + 1, id, status, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.GUI, 0, 2_000, 3_000, 0, 60, delivered,
+        ))
+    }
+
+    /** #324: from the pump's own records, whoever sent it: what is to come by the last of them, and until when. */
+    @Test
+    fun theExtendedBolusOnNowIsWhatThePumpsHistoryHasRunning() {
+        val t = 510_000_000L
+        clockMs = at(t) + 11 * 60_000L
+        now
+        val start = HistoryLogItem(BolexActivatedHistoryLog(t + 30, t + 30, 21, 0, 0f, 3f))
+        history.value = listOf(part(t, 21, 10, 2_500), part(t, 21, 5, 2_250), start, part(t, 21, 0, 2_000))
+        await { now.state.extended != null }
+        val until = at(t + 30) + 3_600_000L
+        assertEquals(RunningExtended(21, 500, 2_000, 2_500, until), now.state.extended)
+
+        // With no end from the pump it goes a little after its time.
+        clockMs = until + 14 * 60_000L; now.refresh()
+        assertEquals(21, now.state.extended?.pumpBolus)
+        clockMs = until + 16 * 60_000L; now.refresh()
+        assertNull(now.state.extended)
+        clockMs = at(t) + 16 * 60_000L; now.refresh()
+        assertEquals(21, now.state.extended?.pumpBolus)
+        history.value = listOf(HistoryLogItem(BolexCompletedHistoryLog(t + 900, t + 900, 0, 21, 0f, 0.75f, 3f))) + history.value!!
+        await { now.state.extended == null }
+    }
+
+    /** Its part at once is still going in, or it was stopped then: nothing of it runs later. */
+    @Test
+    fun anExtendedBolusIsNotOnNowBeforeItsLaterPart() {
+        val t = 511_000_000L
+        clockMs = at(t) + 60_000L
+        now
+        history.value = listOf(part(t, 22, 0, 0))
+        await { now.state.boluses.isNotEmpty() || now.state.extended != null || history.value!!.isNotEmpty() }
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); Thread.sleep(200); ShadowLooper.idleMainLooper()
+        assertNull(now.state.extended)
+        history.value = listOf(part(t, 22, 1, 900, status = 0), part(t, 22, 0, 0))
+        await { now.state.boluses.isNotEmpty() }
+        assertNull(now.state.extended)
+    }
+
     /** The pump's status gives its last bolus by the number its history has it under: the chart's mark counts it once. */
     @Test
     @Config(qualifiers = "w360dp-h780dp-xhdpi")
@@ -307,7 +356,7 @@ class ControlX2NowTest {
         Prefs(context).setInsulinDeliveryActions(true)
         now.refresh()
         assertFalse(now.state.bolusAllowed)
-        assertEquals(Outcome.NOT_SENT, now.bolus(670, 45, compared(null)).outcome)
+        assertEquals(Outcome.NOT_SENT, now.bolus(670, 45, compared(null), null).outcome)
     }
 
     @Test
@@ -335,7 +384,7 @@ class ControlX2NowTest {
     fun aBolusGoesThroughTheBolusLayer() = runBlocking {
         requests = BolusRequests.open(folder.newFolder(), Pump)
 
-        val answer = now.bolus(670, 45, compared(null))
+        val answer = now.bolus(670, 45, compared(null), null)
 
         assertEquals("a pump that is not connected is never sent a bolus", Outcome.NOT_SENT, answer.outcome)
         assertEquals(45, answer.carbs)
@@ -412,10 +461,20 @@ class ControlX2NowTest {
         harmonic = { answer.copy(required = 5.1, correction = 0.6, uncovered = 1.12, carbsOnBoard = null) }
         val shown = now.askHarmonic(45, 110, null)
         assertEquals(listOf(510, 60, 112, null, null), listOf(shown.required, shown.correction, shown.uncovered, shown.carbsOnBoard, shown.error))
-        now.bolus(670, 45, compared(shown))
+        now.bolus(670, 45, compared(shown), null)
         val h = kept.single().getJSONObject("harmonic")
         assertTrue(h.isNull("carbsOnBoard"))
         assertEquals(1.12, h.getDouble("uncovered"), 0.0)
+    }
+
+    /** #324: with nothing to come later the line is as it was. */
+    @Test
+    fun whatHeSentHasItsLaterPart() = runBlocking {
+        now.bolus(450, 45, compared(null), Later(225, 90))
+        now.bolus(450, 45, compared(null), null)
+        val (extended, whole) = kept
+        assertEquals(225 to 90, extended.getInt("later") to extended.getInt("laterMinutes"))
+        assertFalse(whole.has("later") || whole.has("laterMinutes"))
     }
 
     /** No answer is said in the words of the Forecast page, and no number comes with it. */
@@ -437,7 +496,7 @@ class ControlX2NowTest {
     @Test
     fun aBolusFromThePanelKeepsHarmonicsWholeAnswerBesideThePumpsQuoteAndTheTypedDose() = runBlocking {
         val shown = now.askHarmonic(45, 110, null)
-        val answer = now.bolus(550, 45, compared(shown, typed = 550))
+        val answer = now.bolus(550, 45, compared(shown, typed = 550), null)
 
         val line = kept.single()
         assertEquals("panel", line.getString("what"))
@@ -464,7 +523,7 @@ class ControlX2NowTest {
         harmonic = { answer.copy(required = 4.19, correction = -0.31, figures = answer.figures.copy(needed = -0.31)) }
         val shown = now.askHarmonic(45, 110, null)
         assertEquals(listOf(419, -31, 450), listOf(shown.required, shown.correction, shown.forCarbs))
-        now.bolus(670, 45, compared(shown))
+        now.bolus(670, 45, compared(shown), null)
         val h = kept.single().getJSONObject("harmonic")
         assertEquals(listOf(4.19, -0.31, 0.0), listOf("required", "correction", "stillNeeded").map(h::getDouble))
         assertEquals(670, kept.single().getInt("offered"))
@@ -475,7 +534,7 @@ class ControlX2NowTest {
     fun anAnswerNoLongerKeptWholeIsKeptAsItWasShown() = runBlocking {
         val shown = now.askHarmonic(45, 110, null)
         repeat(8) { now.askHarmonic(45, 110, null) }
-        now.bolus(670, 45, compared(shown))
+        now.bolus(670, 45, compared(shown), null)
         val h = kept.single().getJSONObject("harmonic")
         assertEquals(
             listOf(5.5, 1.0, 0.72, 110.0, 4.0, 168.0, 1.12, 212.0),
@@ -486,7 +545,7 @@ class ControlX2NowTest {
     /** Correction off (#165): the line says so, and the pump's whole quote still holds the two amounts not used. */
     @Test
     fun aBolusWithCorrectionOffKeepsThatAndTheAmountsNotUsed() = runBlocking {
-        now.bolus(450, 45, compared(null).copy(offered = 450, correction = false))
+        now.bolus(450, 45, compared(null).copy(offered = 450, correction = false), null)
 
         val line = kept.single()
         assertFalse(line.getBoolean("correction"))
@@ -511,7 +570,7 @@ class ControlX2NowTest {
     @Test
     fun aRecordThatCannotBeWrittenNeverStopsTheBolus() = runBlocking {
         keepFails = true
-        assertEquals(Outcome.NOT_SENT, now.bolus(670, 45, compared(null)).outcome)
+        assertEquals(Outcome.NOT_SENT, now.bolus(670, 45, compared(null), null).outcome)
     }
 
     private fun bolusLog(pumpTimeSec: Long, delivered: Int, id: Int = 7) = HistoryLogItem(
@@ -852,6 +911,22 @@ class ControlX2NowTest {
     fun aBolusHarmonicGaveSinceIsRecorded() {
         recorded(bolusFrom(BolusDeliveryHistoryLog.BolusSource.BLUETOOTH_REMOTE_BOLUS))
         assertEquals(true, since())
+    }
+
+    /** #324: a meal saved while a later part runs is still offered. */
+    @Test
+    fun theLaterPartOfABolusFromBeforeIsNotSince() {
+        fun part(seq: Long, minutesAgo: Long, given: Int) = (clockMs - minutesAgo * 60_000L).let { ms ->
+            stored(seq, ms, HistoryLogItem(BolusDeliveryHistoryLog(pumpTime(ms), seq, 31, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.BLUETOOTH_REMOTE_BOLUS, 0, 2_000, 3_000, 0, 60, given)))
+        }
+        val runs = arrayOf(part(SAVED_AT, 12, 2_000), part(SAVED_AT + 1, 7, 2_250))
+        recorded(*runs)
+        assertEquals(false, since())
+        // The pump may say that it is busy with it.
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(1, 31, 0, 3_000, BolusDeliveryHistoryLog.BolusSource.BLUETOOTH_REMOTE_BOLUS.id(), 0) }
+        assertEquals(false, since())
+        recorded(*runs, bolusFrom(BolusDeliveryHistoryLog.BolusSource.GUI))
+        assertEquals("another one is", true, since())
     }
 
     @Test

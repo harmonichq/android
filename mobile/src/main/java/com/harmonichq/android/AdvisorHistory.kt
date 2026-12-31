@@ -2,6 +2,7 @@ package com.harmonichq.android
 
 import android.content.Context
 import android.os.SystemClock
+import com.harmonichq.bolus.SentExtended
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.StoreReads
@@ -30,6 +31,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistory
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.ControlIQUserModeChangeHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.PumpingSuspendedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -157,6 +159,35 @@ object AdvisorHistory {
         }.toMap()
     }
 
+    /**
+     * Whether the pump never took [sent], an extended bolus it gave no answer to (#324): the phone has every record from the last one before it was
+     * sent up to [newest], and none is of its number. False while that is not known. It reads a database: call it off the main thread.
+     */
+    fun neverTook(app: Context, sent: SentExtended, newest: Long, now: Instant): Boolean {
+        val sid = Prefs(app).currentPumpSid()
+        val dao = HistoryLogDatabase.getDatabase(app).historyLogDao()
+        val at = Instant.ofEpochSecond(sent.sentAt)
+        val from = (at - LOOKBACK).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
+        fun read() = runBlocking { dao.getItemsForTypesSince(sid, listOf(BOLUS, BASAL, REQUESTED, LATER_STARTED, PROGRESS, LATER_ENDED), from).first() }.sortedBy { it.seqId }
+        val items = read()
+        val dates = HarmonicData.pumpClock(app).inSequence(items.map { it.pumpTimeSec }, now)
+        val before = items.zip(dates).lastOrNull { (_, date) -> date != null && date.latest <= at - CLOCKS_DIFFER }?.first?.seqId ?: return false
+        // Its numbers are read before its records: one that is stored between the two is then missing, not passed over.
+        val here = dao.getAllIds(sid, before, newest).toSet()
+        if (newest < before || !(before..newest).all(here::contains)) return false
+        return read().filter { it.seqId > before && it.typeId != BASAL }.none { item -> item.parse().let { it == null || bolusId(it) == sent.pumpBolusId } }
+    }
+
+    /** The number of the bolus a record is of; null for one of none. */
+    internal fun bolusId(log: HistoryLog): Int? = when (log) {
+        is BolusRequestedMsg1HistoryLog -> log.bolusId
+        is BolusCompletedHistoryLog -> log.bolusId
+        is BolexActivatedHistoryLog -> log.bolusId
+        is BolusDeliveryHistoryLog -> log.bolusID
+        is BolexCompletedHistoryLog -> log.bolusId
+        else -> null
+    }
+
     /** The connected pump's stops up to [now], with what bears on them (#378). [newest] is the number of its newest record, as it answered. It reads a database: call it off the main thread. */
     fun stops(app: Context, now: Instant, newest: Long?): StopLog {
         val sid = Prefs(app).currentPumpSid()
@@ -204,6 +235,12 @@ object AdvisorHistory {
 
     /** Control-IQ's Exercise, as [MODE] names it. */
     private const val EXERCISE = 2
+
+    /** Far enough back to have a record from before a time, whatever zone the pump's clock is in: it writes one every five minutes. */
+    private val LOOKBACK: Duration = Duration.ofDays(1)
+
+    /** The phone's and the pump's clocks are not read closer than this. */
+    private val CLOCKS_DIFFER: Duration = Duration.ofMinutes(1)
 
     /** The most the pump's wall clock is from UTC. */
     private val ANY_ZONE: Duration = Duration.ofHours(14)

@@ -991,4 +991,280 @@ class BolusRequestsTest {
         assertTrue(currentTime - before < 1_000)
         check.await()
     }
+
+    // --- Extended boluses (#324) ---
+
+    /** Half of 4.50 U now, half over two hours. */
+    private val half = Later(225, 120)
+    private suspend fun Rig.extended(id: String = "b1", hundredths: Int = 450, carbs: Int = 0, later: Later = half) = phone.bolus(id, sentAt(), hundredths, carbs, later)
+    private fun InitiateBolusRequest.numbers() = listOf(totalVolume, bolusTypeBitmask.toLong(), foodVolume, bolusCarbs.toLong(), extendedVolume, extendedSeconds)
+    private fun Rig.logged() = File(dir, "requests.log").readLines()
+    private val Rig.stops get() = pump.received.count { it is CancelBolusRequest }
+
+    @Test
+    fun anExtendedBolusTellsThePumpBothPartsAndTheTime() = rig { r ->
+        assertEquals(Answer("b1", SENT, carbs = 0, running = true), r.extended())
+        assertEquals(listOf(2_250L, 12L, 0L, 0L, 2_250L, 7_200L), r.pump.boluses.single().numbers())
+        assertEquals("the whole is what he sent", 450, r.phone.current()!!.hundredths)
+    }
+
+    /** No capture shows one with carbs: the type and the food are as an ordinary bolus has them. */
+    @Test
+    fun anExtendedBolusWithCarbsHasTheFoodOfTheWhole() = rig { r ->
+        assertEquals(SENT, r.extended(carbs = 45).outcome)
+        assertEquals(listOf(2_250L, 13L, 4_500L, 45L, 2_250L, 7_200L), r.pump.boluses.single().numbers())
+        assertEquals(45, r.pump.received.filterIsInstance<RemoteCarbEntryRequest>().single().carbs)
+    }
+
+    /** The bytes of two messages Tandem's own app sent, by PumpX2's captures. */
+    @Test
+    fun theTwoCapturedMessagesEncodeAsCaptured() = rig { r ->
+        assertEquals(
+            "fa000000" + "f501" + "0000" + "0c" + "00000000" + "00000000" + "0000" + "aa00" + "fa0a0000" + "fa000000" + "201c0000" + "00000000",
+            InitiateBolusRequest(250, 501, 12, 0, 0, 0, 170, 2_810, 250, 7_200, 0).cargo.hex(),
+        )
+        // 2 U over 8 hours with nothing now, as Harmonic sends it; only the number is the pump's own.
+        r.extended(hundredths = 200, later = Later(200, 480))
+        assertEquals("00000000" + "c800" + "0000" + "0c" + "00".repeat(16) + "d0070000" + "80700000" + "00000000", r.pump.boluses.single().cargo.hex())
+    }
+
+    @Test
+    fun withNoLaterPartTheLogsLineIsAsItWas() = rig { r ->
+        r.phone.bolus("b1", r.sentAt(), 450, 0)
+        r.pump.finish()
+        r.phone.bolus("b2", r.sentAt(), 450, 30)
+        val t = r.phoneNow()
+        assertEquals("3\tb1\tBOLUS\t$t\tSENDING\t450\t0\t\t\tfalse\t\tfalse\t\tfalse", r.logged().first())
+        assertTrue(r.logged().contains("3\tb2\tBOLUS\t$t\tSENDING\t450\t30\t\t201\ttrue\t\tfalse\t1001\tfalse"))
+    }
+
+    @Test
+    fun aSplitThePumpDoesNotTakeIsNotSent() = rig { r ->
+        val refused = listOf(39 to Later(20, 120), 450 to Later(449, 120), 450 to Later(446, 120), 450 to Later(0, 120), 450 to Later(451, 120), 450 to Later(225, 29), 450 to Later(225, 481), 2_501 to Later(225, 120))
+        for ((i, bolus) in refused.withIndex()) assertEquals("$bolus", NOT_SENT, r.extended("n$i", bolus.first, later = bolus.second).outcome)
+        assertTrue("the pump is asked nothing", r.pump.received.isEmpty())
+
+        for ((i, bolus) in listOf(40 to Later(20, 30), 450 to Later(445, 480), 450 to Later(450, 120)).withIndex()) {
+            assertEquals("$bolus", SENT, r.extended("s$i", bolus.first, later = bolus.second).outcome)
+            if (r.pump.running != null) r.pump.finish()
+            r.pump.finishLater()
+        }
+    }
+
+    @Test
+    fun nothingExtendedLeavesWithTheSwitchOffOrNoPump() = rig { r ->
+        r.pump.bolusAllowed = false
+        assertEquals(NOT_SENT, r.extended("b1").outcome)
+        r.pump.bolusAllowed = true
+        r.pump.connected = false
+        assertEquals(NOT_SENT, r.extended("b2").outcome)
+        assertTrue(r.pump.received.isEmpty())
+    }
+
+    @Test
+    fun oneIdSendsOneExtendedBolusThroughRepeatsAndARestart() = rig { r ->
+        r.pump.quietTo += InitiateBolusRequest::class.java
+        val request = launch { r.extended() }
+        runCurrent()
+        r.kill(request)
+        r.restart()
+
+        assertEquals(NO_ANSWER, r.extended().outcome)
+        r.phone.check("c1", r.sentAt(), "b1")
+        assertEquals("the pump shows it", SENT, r.extended().outcome)
+        r.restart()
+        assertEquals(SENT, r.extended(hundredths = 900).outcome)
+        assertEquals(1, r.pump.boluses.size)
+        assertEquals("both parts outlive a restart", listOf(SentExtended("b1", 1_800_000_000L, 200, unanswered = false)), r.phone.extended())
+    }
+
+    @Test
+    fun aRestartBeforeThePumpIsAskedSendsNothingExtended() = rig { r ->
+        r.pump.quietTo += BolusPermissionRequest::class.java
+        val request = launch { r.extended() }
+        runCurrent()
+        r.kill(request)
+        r.restart()
+        r.pump.quietTo.clear()
+
+        assertEquals(NOT_SENT, r.extended().outcome)
+        assertEquals(0, r.pump.boluses.size)
+        assertEquals(emptyList<SentExtended>(), r.phone.extended())
+    }
+
+    /** Whatever the pump says of a running bolus while the later part goes on. */
+    @Test
+    fun anExtendedBolusIsInProgressOnlyForItsPartNow() = rig { r ->
+        for (busy in listOf(false, true)) {
+            val id = "b$busy"
+            r.pump.busyInLaterPart = busy
+            assertEquals(SENT, r.extended(id).outcome)
+            r.phone.check("c1$busy", r.sentAt(), id)
+            assertTrue("the part now runs", r.phone.current()!!.running)
+            r.pump.finish()
+
+            val after = r.phone.check("c2$busy", r.sentAt(), id)
+            assertEquals("only the part now is in", listOf(SENT, 2_250L, false), listOf(after.outcome, after.deliveredMilliunits, after.running))
+            advanceTimeBy(60_000)
+            r.phone.check("c3$busy", r.sentAt(), id)
+            assertNull("busy $busy", r.phone.current())
+
+            r.pump.finishLater()
+            assertEquals("all of it", 4_500L, r.phone.check("c4$busy", r.sentAt(), id).deliveredMilliunits)
+        }
+    }
+
+    @Test
+    fun oneWithNothingNowIsNeverInProgress() = rig { r ->
+        r.pump.busyInLaterPart = true
+        val answer = r.extended(later = Later(450, 120))
+        assertEquals(SENT to false, answer.outcome to answer.running)
+        r.phone.check("c1", r.sentAt(), "b1")
+        assertNull(r.phone.current())
+        assertEquals(1, r.phone.extended().size)
+    }
+
+    /** The phone was away while the part now ended and he gave another on the pump. */
+    @Test
+    fun anExtendedBolusIsOverWhenAnotherIsThePumpsLast() = rig { r ->
+        r.extended()
+        r.pump.finish()
+        r.pump.outsideBolus(1_000)
+        r.pump.finish()
+        r.phone.check("c1", r.sentAt(), "b1")
+        assertNull(r.phone.current())
+        assertEquals(SENT, r.phone.lastBolus()!!.outcome)
+    }
+
+    @Test
+    fun anUnansweredExtendedBolusHoldsThePumpForTwoIdleReads() = rig { r ->
+        for (later in listOf(half, Later(450, 120))) {
+            r.pump.losesBolus = true
+            val id = "b${later.hundredths}"
+            assertEquals(NO_ANSWER, r.extended(id, later = later).outcome)
+            assertEquals(NO_ANSWER, r.phone.current()!!.outcome)
+            assertFalse(r.phone.extended().single { it.id == id }.unanswered)
+            advanceTimeBy(30_000)
+            assertNull(r.phone.current())
+            assertTrue(r.phone.extended().single { it.id == id }.unanswered)
+        }
+        r.pump.losesBolus = false
+        assertEquals("another can go", SENT, r.phone.bolus("n1", r.sentAt(), 100, 0).outcome)
+    }
+
+    @Test
+    fun cancelInThePartNowStopsAllOfIt() = rig { r ->
+        r.extended()
+        r.pump.running!!.delivered = 1_000
+
+        val answer = r.phone.cancel("x1", r.sentAt(), "b1")
+
+        assertEquals(CANCELED to 1_000L, answer.outcome to answer.deliveredMilliunits)
+        assertNull(r.pump.laterPart)
+        assertEquals("nothing of it is to come", emptyList<SentExtended>(), r.phone.extended())
+    }
+
+    @Test
+    fun stopInTheLaterPartReportsBothParts() = rig { r ->
+        r.extended()
+        r.pump.finish()
+        r.pump.laterPart!!.delivered = 1_050
+        r.phone.check("c1", r.sentAt(), "b1")
+
+        val answer = r.phone.stopExtended("x1", r.sentAt(), 200, 2_250)
+
+        assertEquals(CANCELED to 3_300L, answer.outcome to answer.deliveredMilliunits)
+        assertEquals("the same again asks nothing", answer, r.phone.stopExtended("x1", r.sentAt(), 200, 2_250))
+        assertEquals("nor does a second one", CANCELED, r.phone.stopExtended("x2", r.sentAt(), 200, 2_250).outcome)
+        assertEquals(1, r.stops)
+        assertEquals(1, r.pump.boluses.size)
+    }
+
+    /** The part now was reported complete before the stop: that says nothing of the later part. */
+    @Test
+    fun aCompletePartNowIsNoProofThatTheLaterPartStopped() = rig { r ->
+        r.extended()
+        r.pump.finish()
+        r.pump.quietTo += CancelBolusRequest::class.java
+        r.pump.lastCatchesUpAfterMs = 60_000
+
+        val answer = r.phone.stopExtended("x1", r.sentAt(), 200, 2_250)
+        assertEquals(CANCEL_NO_ANSWER to null, answer.outcome to answer.deliveredMilliunits)
+
+        advanceTimeBy(60_000)
+        r.phone.check("c1", r.sentAt(), "b1")
+        assertEquals("once the pump says so", CANCELED, r.phone.lastBolus()!!.outcome)
+        assertEquals(2_250L, r.phone.lastBolus()!!.deliveredMilliunits)
+    }
+
+    @Test
+    fun aStopThePumpConfirmsHasItsUnitsOnceThePumpGivesThem() = rig { r ->
+        r.extended()
+        r.pump.finish()
+        r.pump.laterPart!!.delivered = 500
+        r.pump.lastCatchesUpAfterMs = 30_000
+
+        val answer = r.phone.stopExtended("x1", r.sentAt(), 200, 2_250)
+        assertEquals(CANCELED to null, answer.outcome to answer.deliveredMilliunits)
+
+        advanceTimeBy(30_000)
+        r.phone.check("c1", r.sentAt(), "b1")
+        assertEquals(2_750L, r.phone.lastBolus()!!.deliveredMilliunits)
+    }
+
+    @Test
+    fun oneStartedOnThePumpIsStoppedByItsNumber() = rig { r ->
+        val x = r.pump.outsideExtended(1_000, 2_000)
+        r.pump.laterPart!!.delivered = 300
+
+        val answer = r.phone.stopExtended("x1", r.sentAt(), x, 1_000)
+
+        assertEquals(CANCELED to 1_300L, answer.outcome to answer.deliveredMilliunits)
+        r.restart()
+        assertEquals(answer, r.phone.stopExtended("x1", r.sentAt(), x, 1_000))
+        assertEquals(1, r.stops)
+        assertEquals(0, r.pump.boluses.size)
+        assertNull(r.phone.current())
+    }
+
+    @Test
+    fun aLateOrUnansweredStopIsNoAnswer() = rig { r ->
+        val x = r.pump.outsideExtended(1_000, 2_000)
+        assertEquals(CANCEL_NO_ANSWER, r.phone.stopExtended("x1", r.sentAt(ago = 61), x, 1_000).outcome)
+        assertEquals(0, r.stops)
+
+        r.pump.quietTo += CancelBolusRequest::class.java
+        val request = launch { r.phone.stopExtended("x2", r.sentAt(), x, 1_000) }
+        runCurrent()
+        r.kill(request)
+        r.restart()
+        assertEquals(CANCEL_NO_ANSWER, r.phone.stopExtended("x2", r.sentAt(), x, 1_000).outcome)
+        assertEquals("one message for one id", 1, r.stops)
+    }
+
+    @Test
+    fun anotherBolusGoesWhileTheLaterPartRunsUnlessThePumpSaysItIsBusy() = rig { r ->
+        r.extended()
+        r.pump.finish()
+        r.pump.busyInLaterPart = true
+        assertEquals(NOT_SENT, r.phone.bolus("b2", r.sentAt(), 100, 0).outcome)
+        r.pump.busyInLaterPart = false
+        assertEquals(SENT, r.phone.bolus("b3", r.sentAt(), 100, 0).outcome)
+        assertEquals("the first is still to be told of", listOf("b1"), r.phone.extended().map { it.id })
+    }
+
+    @Test
+    fun oneRefusedOrCanceledDoesNotEndTheFirst() = rig { r ->
+        r.extended()
+        r.pump.finish()
+        r.pump.grantsPermission = false
+        assertEquals(NOT_SENT, r.extended("b2").outcome)
+        r.pump.grantsPermission = true
+        assertEquals(SENT, r.extended("b3").outcome)
+        r.phone.cancel("x3", r.sentAt(), "b3")
+        assertEquals(listOf("b1"), r.phone.extended().map { it.id })
+
+        advanceTimeBy(120 * 60_000L)
+        assertEquals("until its time is over", emptyList<SentExtended>(), r.phone.extended())
+    }
 }

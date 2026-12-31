@@ -23,3 +23,17 @@ An extended bolus gives part of its insulin at once and the rest evenly over a t
 - If the pump says that it is delivering all through the later part, there are no suggestions until it ends. PumpX2 does not say what the pump answers then.
 - The replay of old suggestions (`SuggestionHistory.read`) works from the store's rows, so it has the whole bolus at the time it began.
 - Python counted only the part at once. The made-up history that Kotlin is held to it by has no extended bolus.
+
+## Sending and stopping one
+
+Harmonic sends one from the Bolus panel, by his Deliver alone, and stops one from Now ([extended-bolus-send.md](../design/extended-bolus-send.md)). It never suggests one. [ADR 7](adr-7-bolus-requests.md) holds: one id, one bolus.
+
+1. **The message** has the part at once as its total, type 12 (8 standard and 4 extended), the later part in thousandths and its seconds. That is as Tandem's own app sends it, by two captures in PumpX2. Both have no carbs.
+2. **With carbs** the type is 13 and the food is the whole dose. No capture shows one, so this follows how an ordinary bolus has them. A pump that does not take it refuses it, and the panel says Not sent.
+3. **It is in progress for its part at once only.** The pump may or may not say that it is delivering during the later part, and PumpX2 does not show which. So the later part holds back no other bolus of Harmonic's. A pump that says it is busy still does.
+4. **Stopped only on the pump's word.** During the later part the last-bolus answer still has the part at once as complete, so that is no proof of a stop. A stop needs a last-bolus answer of type 4, or one that says stopped, or the pump's own "canceled" with the bolus no longer running. The units come from the last-bolus answer alone, which has each part by itself.
+5. **Suggestions and Carbs needed wait for the pump's record.** Only its history has what is still to come. From Deliver to the first progress record (280) nothing is worked out. If the pump gave no answer, the wait ends once the phone has every record since and none is of that bolus. It always ends with the time asked for.
+6. **Up to 8 hours, unchecked.** Tandem gives 8 hours for Control-IQ+, and 2 hours on a Mobi before software 7.9. The app does not read the software. A pump that refuses the time gives nothing.
+7. **The pump's separate extended-status question is not used.** PumpX2 has only empty samples of its answer.
+
+No test shows what a real pump does with carbs in one, or answers during the later part. The first real one should be small and watched on the pump's own screen.

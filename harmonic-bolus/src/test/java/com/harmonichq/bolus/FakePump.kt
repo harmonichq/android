@@ -26,9 +26,13 @@ import kotlinx.coroutines.test.TestScope
  * numbers. It hands out increasing bolus ids, delivers what it is asked for,
  * stops a running bolus on cancel, and remembers its last bolus. A test can
  * make it drop the link, keep quiet, answer late, refuse, or lose a message.
+ *
+ * An extended bolus runs as real captures have it (#324): once the part at once is in, its last bolus is that part alone, type 8,
+ * and once the later part has ended, that alone, type 4.
  */
 class FakePump(private val scope: TestScope) : PumpLink {
-    class Bolus(val id: Int, val requested: Long, var delivered: Long)
+    /** [status] and [type] are the last-bolus answer's: 3 is complete, 0 stopped by the user. */
+    class Bolus(val id: Int, val requested: Long, var delivered: Long, val later: Long = 0, var status: Int = 3, val type: Int = 0)
 
     lateinit var phone: BolusRequests
 
@@ -67,11 +71,25 @@ class FakePump(private val scope: TestScope) : PumpLink {
     var last = Bolus(id = 199, requested = 1000, delivered = 1000)
     private var nextBolusId = 200
 
+    /** The later part being delivered, if any, and whether the pump says that a bolus runs while it is. */
+    var laterPart: Bolus? = null
+    var busyInLaterPart = false
+
     /** Milliseconds after a bolus stops before the pump's last-bolus report shows it. */
     var lastCatchesUpAfterMs = 0L
 
     /** The running bolus finishes, all of it delivered. */
-    fun finish() = stop(running!!.also { it.delivered = it.requested })
+    fun finish() = stop(running!!.also { it.delivered = it.requested; startLater(it) })
+
+    /** The later part ends, all of it delivered. */
+    fun finishLater() = laterPart!!.let { it.delivered = it.requested; laterPart = null; stop(it) }
+
+    /** An extended bolus started on the pump, its part at once in. */
+    fun outsideExtended(atOnce: Long, later: Long): Int = Bolus(nextBolusId++, atOnce, atOnce, later, type = 8).let { last = it; startLater(it); it.id }
+
+    private fun startLater(b: Bolus) {
+        if (b.later > 0) laterPart = Bolus(b.id, b.later, 0, type = 4)
+    }
 
     /** A bolus started on the pump itself, or by another app. */
     fun outsideBolus(requested: Long) {
@@ -94,7 +112,7 @@ class FakePump(private val scope: TestScope) : PumpLink {
     override fun sendBolus(request: InitiateBolusRequest) = receive(request)
 
     /** The pump's current bolus, as ControlX2's own status read gets it. */
-    fun currentStatus(): CurrentBolusStatusResponse = running
+    fun currentStatus(): CurrentBolusStatusResponse = (running ?: laterPart?.takeIf { busyInLaterPart })
         ?.let { CurrentBolusStatusResponse(1, it.id, 0, it.requested, 0, 0) }
         ?: CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
 
@@ -117,13 +135,17 @@ class FakePump(private val scope: TestScope) : PumpLink {
             is TimeSinceResetRequest -> TimeSinceResetResponse(500_000_000L, 1_000_000L)
             is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0)
             is InitiateBolusRequest -> {
-                running = Bolus(message.bolusID, message.totalVolume, 0)
+                val extended = message.extendedVolume > 0
+                val bolus = Bolus(message.bolusID, message.totalVolume, 0, message.extendedVolume, type = if (extended) 8 else 0)
+                if (bolus.requested > 0) running = bolus else startLater(bolus)
                 onBolus()
                 InitiateBolusResponse(0, message.bolusID, 0)
             }
             is CancelBolusRequest -> {
-                val r = running
+                val r = running ?: laterPart
                 if (r != null && r.id == message.bolusId) {
+                    if (r.type != 0) r.status = 0
+                    laterPart = null
                     stop(r)
                     CancelBolusResponse(0, message.bolusId, 0)
                 } else {
@@ -132,7 +154,7 @@ class FakePump(private val scope: TestScope) : PumpLink {
             }
             is CurrentBolusStatusRequest -> currentStatus()
             is LastBolusStatusV2Request ->
-                LastBolusStatusV2Response(0, last.id, 0, last.delivered, 3, 0, 0, 0, last.requested)
+                LastBolusStatusV2Response(0, last.id, 0, last.delivered, last.status, 0, last.type, 0, last.requested)
             else -> null
         }
         if (answer == null || message.javaClass in quietTo || !connected) return

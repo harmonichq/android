@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.CurrentBolus
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.WaitingPreBolus
@@ -58,8 +59,8 @@ internal sealed interface Step {
     data object Queue : Step
     /** A request is with the pump. [amount] is "6.70 U" or "20 g". */
     data class Working(val wait: Wait, val amount: String) : Step
-    /** What came of it. [hundredths] and [carbs] are the bolus asked for, [amount] as in [Working]. [had] is the candy he logged, such as "12 Skittles". */
-    data class Answered(val answer: Answer, val amount: String, val hundredths: Int, val carbs: Int, val had: String? = null) : Step
+    /** What came of it. [hundredths] and [carbs] are the bolus asked for, [amount] as in [Working]. [had] is the candy he logged, such as "12 Skittles". [stops] is the extended bolus whose later part he stopped. */
+    data class Answered(val answer: Answer, val amount: String, val hundredths: Int, val carbs: Int, val had: String? = null, val stops: RunningExtended? = null) : Step
 }
 
 /**
@@ -146,6 +147,16 @@ internal class NowPanels(
     /** Below 70 with Correction off: the hundredths not taken off, as they stood at the first step's Next; 0 for none. */
     var recapNotTakenOff by mutableIntStateOf(0)
         private set
+    /** The Extended switch as he left it (#324): off each time the panel opens. */
+    private var extendedOn by mutableStateOf(false)
+    /** Whether the recap's dose can be extended, as it stood at the compare step's Next, so that the switch never changes under his finger. */
+    var extendable by mutableStateOf(false)
+        private set
+    /** The share of the dose to give at once, percent, as he left it. */
+    private var share by mutableIntStateOf(SHARE)
+    /** How long the later part takes. */
+    var laterMinutes by mutableIntStateOf(LATER_MINUTES)
+        private set
     /** What the recap works out, as it stood at Next. */
     var recapKind by mutableStateOf(Kind.Bolus)
         private set
@@ -210,6 +221,9 @@ internal class NowPanels(
         compared = null
         preBolusOn = false
         correctionOn = true
+        extendedOn = false
+        share = SHARE
+        laterMinutes = LATER_MINUTES
         finishing = link.state.preBolus
         show(Step.Enter)
     }
@@ -226,6 +240,40 @@ internal class NowPanels(
         quote = null
         show(Step.Enter)
         return true
+    }
+
+    /** The Extended switch as it shows. */
+    val extended get() = extendedOn && extendable
+
+    fun switchExtended(on: Boolean) {
+        if (extendable) extendedOn = on
+    }
+
+    /** What [share] percent of the dose comes to, hundredths, rounded half up. */
+    private fun atOnce(share: Int) = (dose * share + 50) / 100
+
+    /** The pump takes no part at once under its smallest bolus, but for none at all. */
+    private fun takes(share: Int) = atOnce(share).let { it == 0 || it >= BolusRequests.MIN_HUNDREDTHS }
+
+    /** The share given at once, percent: the one he left, or the next the pump takes of this dose. */
+    val shareNow get() = (share..MOST_NOW step SHARE_STEP).firstOrNull(::takes) ?: MOST_NOW
+
+    /** The two parts of the dose, hundredths, which always make it. */
+    val partNow get() = atOnce(shareNow)
+    val partLater get() = dose - partNow
+
+    /** The next share up or down that the pump takes; null where there is none. */
+    fun nextShare(up: Boolean): Int? = (if (up) shareNow + SHARE_STEP..MOST_NOW step SHARE_STEP else shareNow - SHARE_STEP downTo 0 step SHARE_STEP).firstOrNull(::takes)
+
+    fun stepShare(up: Boolean) {
+        share = nextShare(up) ?: return
+    }
+
+    /** The next time up or down that a later part can take; null where there is none. */
+    fun nextLater(up: Boolean): Int? = (laterMinutes + if (up) LATER_STEP else -LATER_STEP).takeIf { it in BolusRequests.LATER_MINUTES }
+
+    fun stepLater(up: Boolean) {
+        laterMinutes = nextLater(up) ?: return
     }
 
     /** What the panel works out now. */
@@ -507,6 +555,7 @@ internal class NowPanels(
         dose = d
         recapAdjusted = d - calculated
         compared = Compared(q, calculated, if (typedDose == null) null else d, harmonic, correction = !recapCorrectionOff)
+        extendable = recapKind == Kind.Bolus && d >= BolusRequests.MIN_EXTENDED_HUNDREDTHS && link.state.extended == null
         show(Step.Recap)
     }
 
@@ -541,7 +590,8 @@ internal class NowPanels(
         when (recapKind) {
             Kind.Bolus -> {
                 val (h, carbs) = dose to q.carbs
-                send(h, carbs) { link.bolus(h, carbs, c) }
+                val later = if (extended) Later(partLater, laterMinutes) else null
+                send(h, carbs) { link.bolus(h, carbs, c, later) }
             }
             Kind.PreBolus -> {
                 val (h, to, below) = Triple(dose, recapTarget, recapBelowTarget)
@@ -603,7 +653,7 @@ internal class NowPanels(
         val saved = if (counted == null) meal.behind(grams) else null
         val typed = if (counted == null && saved == null && grams != filled) meal.typed(g) else null
         val diary = had.takeIf { saved == null && typed == null }
-        run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED, if (counted == null) g else 0, saved, typed) { link.logCarbs(g, diary) } ?: return close())
+        run(Wait.Logging, "$g g", 0, g, had.words, request = endingOffers(Outcome.NOT_LOGGED, if (counted == null) g else 0, saved, typed) { link.logCarbs(g, diary) } ?: return close())
     }
 
     /** Check again, from Now or a result: asks the pump about [bolus]; it never sends one. */
@@ -618,9 +668,14 @@ internal class NowPanels(
         run(Wait.Canceling, units(bolus.hundredths), bolus.hundredths, bolus.carbs) { link.cancel(bolus.id) }
     }
 
+    /** Stop, on Now's card: ends what is still to come of [extended] (#324). */
+    fun stop(extended: RunningExtended) =
+        run(Wait.Canceling, units(extended.hundredths), extended.hundredths, 0, stops = extended) { link.stop(extended) }
+
     /** The result's own button: Try again or Check again. */
     fun again() {
         val done = step as? Step.Answered ?: return
+        done.stops?.let { return stop(it) }
         val id = bolusId
         when (done.answer.outcome) {
             Outcome.NOT_SENT -> if (suggested != null || !outdated()) (suggested ?: resend)?.invoke()
@@ -662,12 +717,12 @@ internal class NowPanels(
         return { request().also { if (it.outcome == nothing) meal.release(held, spent) else meal.fed(fed, bolus = nothing == Outcome.NOT_SENT, it.id, grams, typed = typed != null, it.entry) } }
     }
 
-    private fun run(wait: Wait, amount: String, hundredths: Int, carbs: Int, had: String? = null, request: suspend () -> Answer) {
+    private fun run(wait: Wait, amount: String, hundredths: Int, carbs: Int, had: String? = null, stops: RunningExtended? = null, request: suspend () -> Answer) {
         val working = Step.Working(wait, amount)
         show(working)
         scope.launch {
             val answer = request()
-            if (step === working) show(Step.Answered(answer, amount, hundredths, carbs, had))
+            if (step === working) show(Step.Answered(answer, amount, hundredths, carbs, had, stops))
         }
     }
 
@@ -682,6 +737,12 @@ internal class NowPanels(
         /** Results that close by themselves, after [CLOSE_AFTER_MS]; the others wait for him. */
         val CLOSES = setOf(Outcome.SENT, Outcome.CANCELED, Outcome.LOGGED)
         const val CLOSE_AFTER_MS = 2_500L
+        /** What Extended starts at: half now, and the rest over two hours. */
+        private const val SHARE = 50
+        private const val LATER_MINUTES = 120
+        private const val SHARE_STEP = 10
+        private const val MOST_NOW = 90
+        private const val LATER_STEP = 30
         /** How long "Pre-bolus ended" and "15 g logged" offer Undo. */
         const val UNDO_FOR_MS = 10_000L
 

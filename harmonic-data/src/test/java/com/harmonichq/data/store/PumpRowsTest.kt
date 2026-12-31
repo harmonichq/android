@@ -5,11 +5,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.PumpEvents
 import com.harmonichq.data.PumpHistorySync
+import com.harmonichq.data.SentBoluses.Sent
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg2HistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg3HistoryLog
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,6 +25,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 /** An extended bolus's one row (#324), from made-up pump records read back from their bytes. */
 @RunWith(AndroidJUnit4::class)
@@ -96,6 +101,43 @@ class PumpRowsTest {
         finish(at = 32, units = 1.6, status = 0)
         assertEquals(listOf(3.6, 5.0, "User Aborted", 1L), rows().single().whole())
         assertEquals(wall(32), rows().single()["completion_t"])
+    }
+
+    /** Nothing of its later part came, so it took no time: Day then says no more than that it was extended. */
+    @Test
+    fun oneStoppedInItsPartAtOnceHasNoLaterMinutes() {
+        first(77, 0, 0.9, requested = 2.0, status = 0)
+        progress(77, 0, 2000, 3000, 900, running = false)
+        val row = rows().single()
+        assertEquals(listOf(0.9, 5.0, "User Aborted", 1L), row.whole())
+        assertEquals(row["t"], row["completion_t"])
+    }
+
+    /** As the pump records one sent over Bluetooth: no settings, no insulin on board, and all of it food. */
+    private fun sentOverBluetooth(id: Int, carbs: Int, units: Float) {
+        keep(64, 0) { BolusRequestedMsg1HistoryLog(it, log.size + 1L, id, 1, false, carbs, 0, 0f, 0).cargo }
+        keep(65, 0) { BolusRequestedMsg2HistoryLog(it, log.size + 1L, id, 5, 0, 120, 0, 0, 0, false, false, 0, 0).cargo }
+        keep(66, 0) { BolusRequestedMsg3HistoryLog(it, log.size + 1L, id, 0, units, 0f, units).cargo }
+    }
+
+    /** #324: one from Harmonic with nothing at once. The same from another app has only what the pump says. */
+    @Test
+    fun anExtendedOneSentFromTheAppHasItsPartsAndSettings() {
+        val at = (start + 1_199_145_600L) * 1000 + 7 * 3_600_000L // Phoenix
+        for ((n, sent) in listOf(listOf(Sent(at, 300, 20, 300, 200)), emptyList()).withIndex()) {
+            log.clear()
+            sentOverBluetooth(80 + n, 20, 3f)
+            started(80 + n, 1, 3.0)
+            progress(80 + n, 1, 0, 3000, 0)
+            val events = log.mapNotNull { PumpEvents.record(it.parse(), clock) }
+            val file = File(folder.root, "sent$n.sqlite")
+            StoreWriter.open(file).use { store ->
+                for (day in listOf(-1L, 1L)) store.settings(PROFILE, LocalDateTime.ofEpochSecond(start + 1_199_145_600L, 0, ZoneOffset.UTC).plusDays(day))
+                store.pumpHistory(events, emptyList(), sent)
+            }
+            val row = StoreFile.open(file).use { it.rows("SELECT requested_insulin, food_insulin, correction_insulin, pump_iob, isf, target_bg, carb_ratio FROM bolus_events").single() }
+            assertEquals(listOf(3.0) + (if (n == 0) listOf(2.0, 1.0) else listOf(3.0, 0.0)) + listOf(null, 40.0, 110.0, 10.0), row)
+        }
     }
 
     @Test
@@ -196,5 +238,6 @@ class PumpRowsTest {
 
     private companion object {
         var pumps = 0
+        const val PROFILE = """{"profiles":{"activeIdp":1,"profile":[{"idp":1,"name":"Made up","insulinDuration":300,"carbEntry":1,"maxBolus":25000,"timeDependentSegments":[{"startTime":0,"basalRate":800,"isf":40,"carbRatio":10000,"targetBg":110}]}]},"controlIqSettings":{}}"""
     }
 }

@@ -31,9 +31,11 @@ internal class BolusParts(private val store: StoreFile) {
      */
     fun fill(askedAt: Map<Long, Long>, sent: List<SentBoluses.Sent>, others: Boolean = false): Int {
         for ((seq, at) in askedAt) {
-            val (units, carbs) = store.rows("SELECT requested_insulin, ifnull(carbs, 0.0) FROM bolus_events LEFT JOIN app_parts USING (seq_num) " +
-                "WHERE seq_num = ? AND (app_parts.seq_num IS NOT NULL OR $NO_PARTS)", seq).singleOrNull() ?: continue
+            val (units, carbs, options, held) = store.rows("SELECT requested_insulin, ifnull(carbs, 0.0), bolus_options, app_parts.seq_num FROM bolus_events LEFT JOIN app_parts USING (seq_num) " +
+                "WHERE seq_num = ? AND (app_parts.seq_num IS NOT NULL OR $NO_PARTS OR $NO_PARTS_EXTENDED)", seq).singleOrNull() ?: continue
             val wrote = writtenDown(sent, at, units as Double, carbs as Double)
+            // Another app can have sent an extended one: only what this app wrote down says that it did (#324).
+            if (options == FilledSettings.SENT_EXTENDED && held == null && wrote == null) continue
             // What was found before stays, and what was written down since is added.
             store.change("INSERT OR IGNORE INTO app_parts (seq_num) VALUES (?)", seq)
             store.change("UPDATE app_parts SET worked = ifnull(worked, ?), for_carbs = ifnull(for_carbs, ?), taken = ifnull(taken, ?) WHERE seq_num = ?",
@@ -75,7 +77,9 @@ internal class BolusParts(private val store: StoreFile) {
 
     private companion object {
         /** As the app sends one: all food, to the pump's 32-bit rounding, or neither part. Any other has its parts from the pump. */
-        const val NO_PARTS = "bolus_options = ${FilledSettings.SENT} AND correction_insulin = 0 AND (food_insulin = 0 OR abs(food_insulin - requested_insulin) < 0.005)"
+        private const val WHOLE = "correction_insulin = 0 AND (food_insulin = 0 OR abs(food_insulin - requested_insulin) < 0.005)"
+        const val NO_PARTS = "bolus_options = ${FilledSettings.SENT} AND $WHOLE"
+        const val NO_PARTS_EXTENDED = "bolus_options = ${FilledSettings.SENT_EXTENDED} AND $WHOLE"
 
         /** The app writes a bolus down within this many seconds of when the pump has it asked for. */
         const val SAME_BOLUS = 180.0

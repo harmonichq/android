@@ -291,6 +291,7 @@ internal fun FullPart(
             }
         }
         is Part.GoingOut -> GoingOut(part)
+        is Part.Extended -> ExtendedPart(part.bolus, model, stops = model.pump.connected) { if (settled()) panels.stop(part.bolus) }
         is Part.Offered -> OfferPart(part.of.name, part.of.offerNote, onStart = { panels.close(); part.of.openStart() }, onDismiss = { if (settled()) part.of.dismissOffer() })
         is Part.Round -> RoundPart(part.of.name, part.round, part.carbsAsked, onDone = { if (settled()) panels.roundDone(part.of) }, onEnd = part.of::askToEnd)
         is Part.Report -> ReportPart(part.of.name, part.report) { panels.close(); part.of.openReport() }
@@ -305,6 +306,7 @@ private fun Part.line(model: NowModel): Line = when (this) {
     is Part.Carbs -> Line("Carbs needed", "${carbs.grams} g", AnnotatedString(carbs.lowInMinutes?.let(::lowIn).orEmpty()), low = true)
     is Part.Pending -> Line("Pre-bolus", "${NowModel.hundredths(preBolus.hundredths)} U", sentAgo(model.preBolusMinutes))
     is Part.GoingOut -> Line("Bolus", "${NowModel.hundredths(hundredths)} U", AnnotatedString(going.word, SpanStyle(color = going.color)))
+    is Part.Extended -> Line(EXTENDED_BOLUS, "${NowModel.thousandths(bolus.toComeMilliunits)} U", AnnotatedString("until ${NowModel.at12(bolus.untilMs, model.state)}"))
     is Part.Suggested -> Line("Suggested bolus", "${NowModel.hundredths(suggestion.hundredths)} U", AnnotatedString(""))
     is Part.Offered -> Line(of.name, TEST_TONIGHT, AnnotatedString(""))
     is Part.Round -> (round.notes.firstOrNull { it.warns } ?: round.brief).let { stands ->
@@ -484,6 +486,30 @@ private fun GoingOut(part: Part.GoingOut) {
         if (part.going == Going.Delivering) {
             Gliding(Modifier.padding(top = 6.dp).fillMaxWidth().height(8.dp))
         }
+    }
+}
+
+private const val EXTENDED_BOLUS = "Extended bolus"
+
+/** An extended bolus's later part (#324): what is still to come of it, until when, and Stop, one tap, while it [stops]. */
+@Composable
+private fun ExtendedPart(bolus: RunningExtended, model: NowModel, stops: Boolean, onStop: () -> Unit) = Box {
+    FigureRow(EXTENDED_BOLUS, NowModel.thousandths(bolus.toComeMilliunits)) {
+        Text("to come, until ${NowModel.at12(bolus.untilMs, model.state)}", style = HarmonicType.Secondary.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (stops) Box(
+        Modifier.align(Alignment.TopEnd).offset(y = -CARD_GAP / 2).height(48.dp).clickable(role = Role.Button, onClick = onStop).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text("Stop", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold, color = HarmonicColors.GlucoseLow), maxLines = 1) }
+}
+
+/** An amount in units under its [label], with [beside] on its baseline side. */
+@Composable
+private fun FigureRow(label: String, amount: String, beside: @Composable () -> Unit) = Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+    CardLabel(label)
+    Row(Modifier.padding(top = 2.dp).fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Amount(amount, "U", 28, 15, Modifier.padding(end = 8.dp), gap = 28)
+        beside()
     }
 }
 

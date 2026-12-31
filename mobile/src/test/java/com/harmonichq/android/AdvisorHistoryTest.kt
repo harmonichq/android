@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
+import com.harmonichq.bolus.SentExtended
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.OpenStore
@@ -175,6 +176,24 @@ class AdvisorHistoryTest {
         runBlocking(Dispatchers.IO) { HistoryLogDatabase.getDatabase(app).clearAllTables() }
         keep(item(7, 550, 20, min(-15), BolusCompletedHistoryLog(wall(min(-15)), 550, 3, 78, 0f, 0f, 0f).cargo), progress(552, min(-5), 0, 2000, 250))
         assertEquals(listOf(0.25 to PumpRecord.Extended(0.25, 1.75)), log().values.map { it.amount to it.extended })
+    }
+
+    /** #324: known only from every record since the send, up to the pump's newest. */
+    @Test
+    fun aBolusThePumpNeverTookIsKnownByAllItsRecordsSince() {
+        val clock = clock()
+        HarmonicData::class.java.getDeclaredField("pumpClock").apply { isAccessible = true }.set(HarmonicData, clock)
+        fun neverTook(newest: Long, id: Int = 78) = AdvisorHistory.neverTook(app, SentExtended("e1", min(-12).epochSecond, id, unanswered = true), newest, now)
+        keep(*(0L..4L).map { basal(7, 700 + it, min(-22 + 5 * it), 1000) }.toTypedArray())
+        assertEquals(true, neverTook(704))
+        assertEquals("the phone lacks the newest", false, neverTook(705))
+        assertEquals("nothing since the send", false, neverTook(701))
+        // The records of another bolus say nothing of it; the start of its later part does.
+        keep(item(7, 705, 59, min(-1), BolexActivatedHistoryLog(wall(min(-1)), 705, 78, 0, 0f, 2f).cargo))
+        assertEquals(true, neverTook(705, id = 79))
+        assertEquals(false, neverTook(705))
+        keep(basal(7, 707, min(0), 1000))
+        assertEquals("a hole", false, neverTook(707, id = 79))
     }
 
     private fun inputs() = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true, carbs = true), clock())

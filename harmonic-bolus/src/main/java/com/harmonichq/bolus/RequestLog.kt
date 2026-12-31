@@ -46,7 +46,12 @@ internal data class Record(
     val pumpSid: Int? = null,
     /** An unresolved bolus the pump has since read idle twice, 10 seconds apart: no longer in progress. */
     val released: Boolean = false,
-)
+    /** The part of [hundredths] that comes later; null for an ordinary bolus. */
+    val later: Later? = null,
+) {
+    /** What is given at once, in thousandths of a unit, as the pump counts. */
+    val atOnceMilliunits: Long get() = (hundredths - (later?.hundredths ?: 0)) * 10L
+}
 
 /**
  * Every request the phone has seen, kept in one append-only file. Each write
@@ -114,15 +119,16 @@ internal class RequestLog(dir: File, syncDir: (File) -> Unit) {
         }
     }
 
-    private fun encode(r: Record) = listOf(
-        VERSION, r.id, r.kind.name, r.sentAt, r.outcome.name, r.hundredths, r.grams,
+    /** One with a later part has a version of its own: the build before it cannot read one, and any other line stays as that build reads it. */
+    private fun encode(r: Record) = (listOf(
+        if (r.later == null) VERSION else EXTENDED, r.id, r.kind.name, r.sentAt, r.outcome.name, r.hundredths, r.grams,
         r.target ?: "", r.pumpBolusId ?: "", r.asked, r.delivered ?: "", r.running,
         r.pumpSid ?: "", r.released,
-    ).joinToString("\t")
+    ) + listOfNotNull(r.later?.hundredths, r.later?.minutes)).joinToString("\t")
 
     private fun decode(line: String): Record {
         val f = line.split("\t")
-        check(f.size == 14 && (f[0] == VERSION || f[0] == TENTHS)) { "unreadable request record: $line" }
+        check(if (f[0] == EXTENDED) f.size == 16 else f.size == 14 && (f[0] == VERSION || f[0] == TENTHS)) { "unreadable request record: $line" }
         return Record(
             id = f[1],
             kind = Kind.valueOf(f[2]),
@@ -137,11 +143,14 @@ internal class RequestLog(dir: File, syncDir: (File) -> Unit) {
             running = f[11].toBoolean(),
             pumpSid = f[12].ifEmpty { null }?.toInt(),
             released = f[13].toBoolean(),
+            later = if (f[0] == EXTENDED) Later(f[14].toInt(), f[15].toInt()) else null,
         )
     }
 
     private companion object {
         const val VERSION = "3"
+        /** A bolus with a later part, whose units and minutes follow the other fields (#324). */
+        const val EXTENDED = "4"
         /** The version before units were hundredths: its units are tenths. */
         const val TENTHS = "2"
     }

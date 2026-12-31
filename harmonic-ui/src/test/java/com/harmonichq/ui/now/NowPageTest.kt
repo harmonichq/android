@@ -2054,5 +2054,42 @@ class NowPageTest {
 
 private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCountEquals(n: Int) {
     assertEquals(n, fetchSemanticsNodes().size)
-}
 
+    // --- An extended bolus's later part (#324) ---
+
+    @Test
+    fun stopEndsAnExtendedBolusAndSaysWhatWentIn() {
+        val link = open(inRange().copy(extended = toCome()))
+        rule.onNodeWithText("Extended bolus").assertIsDisplayed()
+        rule.onNodeWithText("1.20").assertIsDisplayed()
+        rule.onNodeWithText("to come, until 4:40 PM").assertIsDisplayed()
+        button("Bolus").assertIsEnabled()
+        link.answer = { _, id -> Answer(id, Outcome.CANCELED, deliveredMilliunits = 3_300) }
+        rule.onNodeWithText("Stop").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("stop 77"), link.sent)
+        rule.onNodeWithText("Bolus stopped").assertIsDisplayed()
+        rule.onNodeWithText("3.30 U of 4.50 U delivered").assertIsDisplayed()
+        rule.onNodeWithText("Extended bolus").assertDoesNotExist()
+    }
+
+    /** Try again is the stop again, never a cancel of the last bolus he sent. */
+    @Test
+    fun aStopWithNoAnswerIsTriedAgain() {
+        val link = open(inRange().copy(extended = toCome()))
+        link.answer = { _, id -> Answer(id, Outcome.CANCEL_NO_ANSWER) }
+        rule.onNodeWithText("Stop").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Bolus may still be running").assertIsDisplayed()
+        rule.onNodeWithText("Try again").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("stop 77", "stop 77"), link.sent)
+    }
+
+    @Test
+    fun withThePumpNotConnectedAnExtendedBolusHasNoStop() {
+        open(inRange().copy(extended = toCome()), LockedNow.notConnectedPump)
+        rule.onNodeWithText("to come, until 4:40 PM").assertExists()
+        rule.onNodeWithText("Stop").assertDoesNotExist()
+    }
+}

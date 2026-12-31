@@ -163,6 +163,20 @@ class BackupTest {
         assertEquals("{\"meal\":\"1\"}\n{\"meal\":\"2\"}\n", meals.readText())
     }
 
+    /** #324: an app from before extended boluses cannot read their line, and takes a copy of this format for a later app's. */
+    @Test
+    fun anExtendedBolusInTheRequestLogIsCopiedWholeAndMarksTheCopyAsNewer() {
+        fill()
+        val line = "4\tb1\tBOLUS\t1800000000\tSENT\t450\t45\t\t200\ttrue\t2250\tfalse\t1001\tfalse\t225\t120\n"
+        write(log, line)
+        val copy = make()
+        write(log, "")
+        put(copy)
+        assertEquals(line, log.readText())
+        val end = ZipInputStream(ByteArrayInputStream(copy)).use { z -> generateSequence { z.nextEntry }.first { it.name == "harmonic-backup.json" }; z.readBytes().decodeToString() }
+        assertEquals(2, org.json.JSONObject(end).getInt("format"))
+    }
+
     /** On another phone the copy's lines go before its own, and one cut short as it was copied joins none of them. */
     @Test
     fun aLineCutShortInTheCopyIsDropped() {

@@ -55,7 +55,8 @@ class BolusRecapTest {
         val now = object : NowLink, BolusQuotes by quotes {
             override val state = NowState(nowMs = nowMs, zone = ZoneOffset.UTC, readings = readings, bolusAllowed = true)
             override fun refresh() {}
-            override suspend fun bolus(hundredths: Int, carbs: Int, compared: com.harmonichq.ui.now.Compared) = error("not sent")
+            override suspend fun bolus(hundredths: Int, carbs: Int, compared: com.harmonichq.ui.now.Compared, later: Later?) = error("not sent")
+            override suspend fun stop(extended: com.harmonichq.ui.now.RunningExtended) = error("not sent")
             override suspend fun check(bolusId: String) = error("not sent")
             override suspend fun cancel(bolusId: String) = error("not sent")
             override suspend fun logCarbs(grams: Int, had: com.harmonichq.meals.Had?) = error("not sent")
