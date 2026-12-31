@@ -49,6 +49,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusR
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import kotlinx.coroutines.CompletableDeferred
@@ -914,12 +915,37 @@ class ControlX2NowTest {
         assertEquals(true, since())
     }
 
+    /** Of extended bolus 31, 2 U at once and 3 U later: all it had [given]. */
+    private fun part(seq: Long, minutesAgo: Long, given: Int) = (clockMs - minutesAgo * 60_000L).let { ms ->
+        stored(seq, ms, HistoryLogItem(BolusDeliveryHistoryLog(pumpTime(ms), seq, 31, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.GUI, 0, 2_000, 3_000, 0, 60, given)))
+    }
+
+    /** #324: one begun just before the meal can be for it, while what it gives at once still goes in. */
+    @Test
+    fun anExtendedBolusStillGivingItsPartAtOnceAtTheMealIsRecorded() {
+        recorded(part(SAVED_AT, 12, 500))
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(1, 31, 0, 2_000, BolusDeliveryHistoryLog.BolusSource.GUI.id(), 0) }
+        assertEquals("while it runs", true, since())
+        runBlocking { HistoryLogDatabase.getDatabase(context).historyLogDao().insert(part(SAVED_AT + 3, 1, 2_250)) }
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 3); running = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0) }
+        assertEquals("and in its later part", true, since())
+    }
+
+    /** The end of its part at once comes before the next progress record. */
+    @Test
+    fun anExtendedBolusWhosePartAtOnceEndedJustBeforeTheMealIsNotSince() {
+        val ms = clockMs - 12 * 60_000L
+        recorded(
+            part(SAVED_AT - 1, 14, 500),
+            stored(SAVED_AT, ms, HistoryLogItem(BolusCompletedHistoryLog(pumpTime(ms), SAVED_AT, 3, 31, 0f, 2f, 2f))),
+            part(SAVED_AT + 1, 7, 2_250),
+        )
+        assertEquals(false, since())
+    }
+
     /** #324: a meal saved while a later part runs is still offered. */
     @Test
     fun theLaterPartOfABolusFromBeforeIsNotSince() {
-        fun part(seq: Long, minutesAgo: Long, given: Int) = (clockMs - minutesAgo * 60_000L).let { ms ->
-            stored(seq, ms, HistoryLogItem(BolusDeliveryHistoryLog(pumpTime(ms), seq, 31, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.BLUETOOTH_REMOTE_BOLUS, 0, 2_000, 3_000, 0, 60, given)))
-        }
         recorded(part(SAVED_AT, 12, 2_000), part(SAVED_AT + 1, 7, 2_250))
         assertEquals(false, since())
         // The pump may say that it is busy with it.
