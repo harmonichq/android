@@ -34,6 +34,15 @@ data class Answer(
     val entry: Long? = null,
 )
 
+/** The part of a bolus the pump gives evenly over [minutes] after what it gives at once, in [hundredths] of a unit (#324). */
+data class Later(val hundredths: Int, val minutes: Int)
+
+/**
+ * An extended bolus Harmonic sent, whose later part may not be in the pump's history yet: sent at [sentAt] (Unix seconds)
+ * under the pump's number [pumpBolusId]. [unanswered]: the pump gave no answer to it, or to its Stop, and has read idle since.
+ */
+data class SentExtended(val id: String, val sentAt: Long, val pumpBolusId: Int?, val unanswered: Boolean)
+
 /** Carbs eaten without a bolus, logged at [time] (Unix seconds). */
 data class LoggedCarbs(val id: String, val time: Long, val grams: Int)
 

@@ -97,3 +97,13 @@ A bolus over 25 U, the pump's largest, answers `notSent` before the pump is aske
 ## Dexcom's LOW and HIGH on the watch, 2026-12-23
 
 The watch's quote works LOW out as 40 mg/dL and HIGH as 400, as the Bolus panel does (#316). Until then it left the reading out, so the same carbs gave one dose on the phone and another on the watch, and a pre-bolus on HIGH got no quote. An older watch app gets the new dose too.
+
+## A later part, 2026-12-31
+
+A bolus can give part of itself over a time after the rest (#324, [ADR 324](adr-324-extended-boluses.md)).
+
+- The message then has only the part at once as its total, plus 4 in its type, the later part and its seconds. Without a later part every byte is as before.
+- Its line in the request log is version 4, with the later part's hundredths and its minutes at the end. Every other line stays version 3. An app from before cannot read version 4, so its Harmonic boluses stay off, and a backup says that it was made by a later app.
+- It must be 0.40 U or more in all, with 30 minutes to 8 hours for the later part, and a part at once of nothing or at least 0.05 U. Any other answers `notSent` before the pump is asked anything.
+- It is in progress only until its part at once is in. A complete last-bolus report of that part is no proof that a cancel stopped the later one.
+- `stopExtended` stops one by the pump's number, also one started on the pump. It then has a cancel record of its own.

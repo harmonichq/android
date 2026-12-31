@@ -41,6 +41,7 @@ import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.now.lastRead
 import com.harmonichq.ui.now.pending
 import com.harmonichq.ui.now.suggested
+import com.harmonichq.ui.now.toCome
 import com.harmonichq.ui.now.carbsNeeded
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
@@ -233,6 +234,40 @@ class NowPictureTests {
     @Test fun bolus_noBloodSugarRecap() = now(high().copy(readings = day(212, lastAgoMin = 52)), pumpHigh) {
         bolus()
         toRecap()
+    }
+
+    // Extended (#324), as in es1-send and es2-running.
+    @Test fun extended_on() = extended {}
+    @Test fun extended_changed() = extended {
+        repeat(2) { rule.onNodeWithContentDescription("More now").performClick() }
+        repeat(3) { rule.onNodeWithContentDescription("More later").performClick() }
+    }
+    @Test fun extended_allLater() = extended { repeat(5) { rule.onNodeWithContentDescription("Less now").performClick() } }
+    @Test fun extended_onLarge200() = extended(2f) {}
+    @Test fun extended_off_whileOneRuns() = now(high().copy(extended = toCome()), pumpHigh) {
+        bolus()
+        toRecap()
+    }
+    private fun extended(fontScale: Float = 1f, act: () -> Unit) = now(high(), pumpHigh, fontScale = fontScale) {
+        bolus()
+        toRecap()
+        rule.mainClock.advanceTimeBy(300)
+        rule.onNode(isToggleable() and hasText("Extended")).performClick()
+        rule.mainClock.advanceTimeBy(300)
+        act()
+    }
+    @Test @Config(qualifiers = LOCKED) fun extended_running() = now(LockedNow.quiet.copy(extended = toCome()), LockedNow.pump)
+    @Test @Config(qualifiers = LOCKED) fun extended_runningSuggested() = now(LockedNow.suggested.copy(extended = toCome()), LockedNow.suggestedPump)
+    @Test @Config(qualifiers = LOCKED) fun extended_runningNotConnected() = now(LockedNow.quiet.copy(extended = toCome()), LockedNow.notConnectedPump)
+    @Test @Config(qualifiers = LOCKED) fun extended_runningLarge130() = now(LockedNow.quiet.copy(extended = toCome()), LockedNow.pump, fontScale = 1.3f)
+    @Test fun extended_stopping() = stop(null)
+    @Test fun extended_stopped() = stop(Answer("x1", Outcome.CANCELED, deliveredMilliunits = 3_300))
+    @Test fun extended_stopNoAnswer() = stop(Answer("x1", Outcome.CANCEL_NO_ANSWER))
+    @Test fun extended_stoppedLarge200() = stop(Answer("x1", Outcome.CANCELED, deliveredMilliunits = 3_300), 2f)
+    private fun stop(answer: Answer?, fontScale: Float = 1f) = now(inRange().copy(extended = toCome()), fontScale = fontScale) { link ->
+        if (answer == null) link.hold = CompletableDeferred() else link.answer = { _, _ -> answer }
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText("Stop").performClick()
     }
 
     // The compare step (#123), as in bc4-final: the pump beside Harmonic, then the dose.

@@ -12,6 +12,7 @@ import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.ControlX2Quotes
 import com.harmonichq.bolus.HarmonicBolus
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.SuggestedBolus
@@ -34,6 +35,7 @@ import com.harmonichq.ui.now.InsulinOnBoard
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
+import com.harmonichq.ui.now.RunningExtended
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.HarmonicAnswer
@@ -52,6 +54,9 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatu
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse.CurrentBolusStatus
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import kotlinx.coroutines.CancellationException
@@ -121,14 +126,15 @@ class ControlX2Now(
     init {
         scope.launch {
             history.asFlow().collectLatest { items ->
-                val (boluses, basal) = withContext(Dispatchers.IO) {
+                val (boluses, basal, extended) = withContext(Dispatchers.IO) {
                     val logs = items.sortedBy { it.seqId }.mapNotNull { runCatching { it.parse() }.getOrNull() }
                     // In the pump's own order, which says which side of a set clock each is from.
                     val moments = pumpClock().moments(logs.map { it.pumpTimeSec }, Instant.ofEpochMilli(clockMs()))
                     val dated = logs.zip(moments) { log, at -> log to at.toEpochMilli() }
-                    boluses(dated) to basal(dated)
+                    Triple(boluses(dated), basal(dated), extended(dated))
                 }
-                state = state.copy(boluses = boluses, basal = basal)
+                recordedExtended = extended
+                state = state.copy(boluses = boluses, basal = basal, extended = running())
             }
         }
         scope.launch {
@@ -139,8 +145,32 @@ class ControlX2Now(
         }
     }
 
+    /** The extended bolus whose later part the pump's history last had running (#324). */
+    private var recordedExtended: RunningExtended? = null
+    /** The pump's numbers of those it confirmed it stopped: their end is in its history a little later. */
+    private val stopped = HashSet<Int>()
+
+    /** That one, until it was stopped, or was to be over [OVERDUE_MS] ago with no word of its end. */
+    private fun running() = recordedExtended?.takeIf { it.pumpBolus !in stopped && clockMs() < it.untilMs + OVERDUE_MS }
+
+    /** How often the pump was asked for its records of each extended bolus Harmonic sent, and when last. */
+    private val asks = HashMap<String, Pair<Int, Long>>()
+
+    /** Once what an extended bolus gives at once is in, what is to come is only in the pump's history, so that is asked for at once, not at its next turn. */
+    private fun askForExtended(requests: BolusRequests) {
+        if (!pump.connected() || requests.current() != null) return
+        for (sent in requests.extended()) {
+            if (sent.pumpBolusId in stopped || sent.pumpBolusId == recordedExtended?.pumpBolus) continue
+            val (times, last) = asks[sent.id] ?: (0 to 0L)
+            if (times >= ASK_AT_MOST || clockMs() - last < ASK_EVERY_MS) continue
+            asks[sent.id] = times + 1 to clockMs()
+            pump.ask()
+        }
+    }
+
     override fun refresh() {
         val requests = requests()
+        requests?.let(::askForExtended)
         val settings = HarmonicSuggestions.settings(context).settings
         val waiting = runCatching { preBoluses.waiting() }.getOrNull()
         state = state.copy(
@@ -148,6 +178,7 @@ class ControlX2Now(
             zone = ZoneId.systemDefault(),
             bolusAllowed = requests != null && Prefs(context).insulinDeliveryActions(),
             bolus = requests?.current(),
+            extended = running(),
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
             currentSuggestion = HarmonicSuggestions.current,
@@ -164,8 +195,8 @@ class ControlX2Now(
         )
     }
 
-    override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared) =
-        send(Outcome.NOT_SENT) { r, id, at -> r.bolus(id, at, hundredths, carbs) }.also { kept("bolus", compared, it) }
+    override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared, later: Later?) =
+        send(Outcome.NOT_SENT) { r, id, at -> r.bolus(id, at, hundredths, carbs, later) }.also { kept("bolus", compared, it, later) }
     override suspend fun check(bolusId: String) = send(Outcome.NO_ANSWER) { r, id, at -> r.check(id, at, bolusId) }.also { keep { preBoluses.answered(bolusId, it) } }
 
     override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared): Answer =
@@ -219,9 +250,9 @@ class ControlX2Now(
      * One line in the suggestions' record for a bolus sent from the panel ([SentLine]), with Harmonic's whole answer
      * as the compare step showed it. A line not written is logged; the bolus goes on regardless.
      */
-    private fun kept(kind: String, compared: Compared, answer: Answer) = runCatching {
+    private fun kept(kind: String, compared: Compared, answer: Answer, later: Later? = null) = runCatching {
         val h = compared.harmonic
-        keep(SentLine.of(clockMs(), kind, answer, compared.offered, compared.typed, compared.correction, compared.quote)
+        keep(SentLine.of(clockMs(), kind, answer, compared.offered, compared.typed, compared.correction, compared.quote, later)
             .put("harmonic", if (h == null) JSONObject.NULL else harmonicJson(h)))
     }.onFailure { Timber.e(it, "Harmonic: the bolus's compare was not recorded") }
 
@@ -254,6 +285,15 @@ class ControlX2Now(
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
     override suspend fun cancel(bolusId: String) = send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.cancel(id, at, bolusId) }
+        .also { if (it.outcome == Outcome.CANCELED) ended(requests()?.pumpBolusId(bolusId)) }
+    override suspend fun stop(extended: RunningExtended) =
+        send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.stopExtended(id, at, extended.pumpBolus, extended.atOnceMilliunits) }
+            .also { if (it.outcome == Outcome.CANCELED) ended(extended.pumpBolus) }
+
+    private fun ended(pumpBolus: Int?) {
+        if (pumpBolus != null) stopped += pumpBolus
+        refresh()
+    }
     /** Logs [grams] eaten now in Harmonic's carb log, which answers a Carbs needed that is up, and [had] in his food diary; nothing is logged for none. */
     override suspend fun logCarbs(grams: Int, had: Had?): Answer = underWay {
         val id = UUID.randomUUID().toString()
@@ -307,8 +347,9 @@ class ControlX2Now(
     private suspend fun recorded(since: Instant, newest: Long, running: CurrentBolusStatusResponse): Boolean? {
         val requests = requests() ?: return null
         val mine = requests.current()
-        val runs = running.status in RUNS
-        val given = given(since, newest)
+        val (given, onlyLater) = given(since, newest)
+        // The later part of one from before the meal is not a bolus given for it (#324). Its part at once is, while that still went in at the meal.
+        val runs = running.status in RUNS && running.bolusId !in onlyLater
         return when {
             mine?.running == true || runs && running.bolusSource != AUTOMATIC || given == true -> true
             requests.loggedCarbs().any { it.time >= since.epochSecond } || carbsEntered(since) -> true
@@ -318,23 +359,25 @@ class ControlX2Now(
     }
 
     /**
-     * Whether the pump recorded a bolus since [since] that was not an automatic one. Null when the phone lacks a record between the last one from before and
+     * Whether the pump recorded a bolus since [since] that was not an automatic one, and the numbers of the extended boluses whose part at once was over before: the rest of one of those is no new bolus. Null when the phone lacks a record between the last one from before and
      * the pump's [newest]. One from less than [CLOCKS_DIFFER] before counts, as the two clocks are not read closer than that.
      */
-    private suspend fun given(since: Instant, newest: Long): Boolean? {
+    private suspend fun given(since: Instant, newest: Long): Pair<Boolean?, Set<Int>> {
         val dao = HistoryLogDatabase.getDatabase(context).historyLogDao()
         val pump = Prefs(context).currentPumpSid()
-        val items = dao.getItemsForTypesSince(pump, listOf(BOLUS, BASAL), (since - LOOKBACK).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first().sortedBy { it.seqId }
+        val items = dao.getItemsForTypesSince(pump, listOf(BOLUS, BASAL, AT_ONCE_OVER), (since - LOOKBACK).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first().sortedBy { it.seqId }
         val dates = pumpClock().inSequence(items.map { it.pumpTimeSec }, Instant.ofEpochMilli(clockMs()))
-        val before = items.zip(dates).lastOrNull { (_, date) -> date != null && date.latest <= since - CLOCKS_DIFFER }?.first?.seqId ?: return null
+        val before = items.zip(dates).lastOrNull { (_, date) -> date != null && date.latest <= since - CLOCKS_DIFFER }?.first?.seqId ?: return null to emptySet()
+        val earlier = items.filter { it.seqId <= before && it.typeId != BASAL }.mapNotNull { it.parse() }
+        val over = earlier.filter { it is BolusCompletedHistoryLog || it is BolusDeliveryHistoryLog && it.deliveredTotal >= it.requestedNow }.mapNotNullTo(HashSet(), AdvisorHistory::bolusId)
         // Its numbers are read before its records: one that is stored between the two is then missing, not passed over.
         val here = dao.getAllIds(pump, before, newest).toSet()
         val boluses = dao.getRangeForType(pump, BOLUS, before + 1, Long.MAX_VALUE).first().map { it.parse() as? BolusDeliveryHistoryLog }
         return when {
-            boluses.any { it != null && it.bolusSource != AUTOMATIC } -> true
+            boluses.any { it != null && it.bolusSource != AUTOMATIC && !(it.requestedLater > 0 && it.bolusID in over) } -> true
             null in boluses || newest < before || !(before..newest).all(here::contains) -> null
             else -> false
-        }
+        } to (earlier + boluses).filterIsInstance<BolusDeliveryHistoryLog>().filter { it.requestedLater > 0 && it.bolusID in over }.mapTo(HashSet()) { it.bolusID }
     }
 
     /** Whether carbs were entered in Harmonic's store since [since], for whatever time. created_at is the time on the wall, which a new time zone can put back, so an entry's own moment counts too. */
@@ -369,7 +412,7 @@ class ControlX2Now(
 
     /** A pre-bolus or Finish, sent while it [stands]: written down once the pump takes it, now or at a later check. */
     private suspend fun sendKept(hundredths: Int, carbs: Int, what: PreBoluses.Sending, stands: () -> Boolean = { true }): Answer =
-        send(Outcome.NOT_SENT) { r, id, at -> preBoluses.sending(id, what); r.bolus(id, at, hundredths, carbs, stands) }
+        send(Outcome.NOT_SENT) { r, id, at -> preBoluses.sending(id, what); r.bolus(id, at, hundredths, carbs, stands = stands) }
             .also { keep { preBoluses.answered(it.id, it) } }
 
     private fun keep(write: () -> Unit) {
@@ -385,6 +428,23 @@ class ControlX2Now(
                     DeliveredBolus(log.bolusID, log.deliveredTotal.toLong(), if (log.requestedLater > 0) records.minOf { it.second } else at)
                 }
             }
+
+    /** The extended bolus whose later part these records, in the pump's order, have running (#324): what is to come by its last word of it, about every five minutes. */
+    private fun extended(logs: List<Pair<HistoryLog, Long>>): RunningExtended? {
+        val ends = logs.mapNotNullTo(HashSet()) { (log, _) -> (log as? BolexCompletedHistoryLog)?.bolusId }
+        val starts = logs.mapNotNull { (log, at) -> (log as? BolexActivatedHistoryLog)?.let { it.bolusId to at } }.toMap()
+        return logs.mapNotNull { (log, at) -> (log as? BolusDeliveryHistoryLog)?.takeIf { it.requestedLater > 0 }?.let { it to at } }
+            .groupBy { (log, _) -> log.bolusID }.mapNotNull { (id, records) ->
+                val last = records.last().first
+                val begun = id in starts || last.deliveredTotal >= last.requestedNow
+                val toCome = minOf(last.requestedNow + last.requestedLater - last.deliveredTotal, last.requestedLater)
+                if (id in ends || last.bolusDeliveryStatus != BolusDeliveryHistoryLog.BolusDeliveryStatus.STARTED || !begun || toCome <= 0) null
+                else RunningExtended(
+                    id, (last.requestedNow + last.requestedLater) / 10, last.requestedNow.toLong(), toCome.toLong(),
+                    (starts[id] ?: records.first().second) + last.extendedDurationRequested * 60_000L,
+                )
+            }.maxByOrNull { it.untilMs }
+    }
 
     /**
      * The rates the pump ran, from the one running a day ago. It records one every five minutes: this keeps a step
@@ -431,14 +491,21 @@ class ControlX2Now(
         /** The pump's type ids. */
         private const val BOLUS = 280
         private const val BASAL = 279
+        /** The end of a bolus, and of an extended one's part at once. */
+        private const val AT_ONCE_OVER = 20
+        /** An extended bolus with no word of its end this long after it was to be over is taken to have ended. */
+        private const val OVERDUE_MS = 15 * 60_000L
+        /** The pump writes the later part's first record a little after what is given at once. */
+        private const val ASK_EVERY_MS = 10_000L
+        private const val ASK_AT_MOST = 6
         /** A time as Harmonic's store writes it. */
         private val WALL_CLOCK = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
         const val DAY_MS = 24 * 60 * 60_000L
         /** Harmonic's answers kept for the compare step: enough for the openings of one bolus. */
         private const val KEEP_ANSWERS = 8
-        /** What Now reads of the pump's history, and enough of it for a day's chart: basal every five minutes, and the boluses, automatic ones included. */
-        val HISTORY = listOf(BolusDeliveryHistoryLog::class.java, BasalDeliveryHistoryLog::class.java)
+        /** What Now reads of the pump's history, and enough of it for a day's chart: basal every five minutes, and the boluses, automatic ones included, with the start and the end of an extended one's later part. */
+        val HISTORY = listOf(BolusDeliveryHistoryLog::class.java, BasalDeliveryHistoryLog::class.java, BolexActivatedHistoryLog::class.java, BolexCompletedHistoryLog::class.java)
         const val HISTORY_ITEMS = 400
     }
 }

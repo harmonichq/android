@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusRequests
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
@@ -45,6 +46,7 @@ import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.PreBolus
+import com.harmonichq.ui.now.RunningExtended
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -186,6 +188,10 @@ class HarmonicSuggestionsTest {
     @Volatile private var recorded = true
     /** Its carbs, which come in a record of their own: null before that one. */
     @Volatile private var recordedCarbs: Double? = 0.0
+    /** What the phone has of the later part of [last], null with none. */
+    @Volatile private var extendedPart: PumpRecord.Extended? = null
+    /** Whether the phone's records up to a number show that the pump never took a bolus it did not answer. */
+    @Volatile private var neverTook: (newest: Long) -> Boolean = { false }
     /** How often the pump was asked for new history. */
     private val historyAsked = AtomicInteger()
     /** The number of the pump's newest record, as it answers when asked for new history; null and it does not. */
@@ -239,7 +245,7 @@ class HarmonicSuggestionsTest {
     private fun controlIq(activity: Int) = ControlIQInfoV1Response(true, 150, 1, 40, activity, 0, 0, 0, 0)
     private fun lastBolus() = last
     private fun lastRecord(b: LastBolusStatusAbstractResponse) =
-        PumpRecord(PumpRecord.Kind.BOLUS, b.timestamp, b.deliveredVolume / 1000.0, requested = b.deliveredVolume / 1000.0, carbs = recordedCarbs, bolusId = b.bolusId)
+        PumpRecord(PumpRecord.Kind.BOLUS, b.timestamp, b.deliveredVolume / 1000.0, requested = b.deliveredVolume / 1000.0, carbs = recordedCarbs, bolusId = b.bolusId, extended = extendedPart)
     /** The pump's clock, which runs with the phone's across every test here. */
     private fun pumpTime() = 900_000_000L + Duration.between(FIRST, now).seconds
 
@@ -281,6 +287,7 @@ class HarmonicSuggestionsTest {
                 if (history != null) return@carbsNeeded CarbsRequired.at(inputs)
                 if (grams > 0) CarbsAnswer.Needed(grams, 25, 200.0, 12.0, listOf(120.0, lowest), 75.0, 40.0, 8.0) else CarbsAnswer.None(12.0)
             },
+            neverTook = { _, _, newest, _ -> neverTook(newest) },
             workOut = workOut@{ inputs, onBoard, carbsAsked ->
                 handed = onBoard
                 rule?.let { return@workOut it(inputs, onBoard) }
@@ -2649,5 +2656,118 @@ class HarmonicSuggestionsTest {
         /** No two tests' records share a number: the process keeps what it parsed by pump and number. */
         val SEQ = java.util.concurrent.atomic.AtomicLong(1_000_000)
         val FIRST: Instant = Instant.now()
+    }
+
+    // --- An extended bolus Harmonic sent (#324) ---
+
+    /** 4.50 U sent under [id], half of it over two hours; the pump's last bolus is then the part given at once. */
+    private fun sendExtended(id: String = "e1") {
+        runBlocking { requests.bolus(id, Instant.now().epochSecond, 450, 0, Later(225, 120)) }
+        if (loses || refuses) return
+        last = LastBolusStatusV2Response(1, 200, pumpTime(), 2_250, 3, 0, 8, 0, 2_250)
+        requests.onPumpMessage(noBolus())
+        requests.onPumpMessage(last)
+        assertNull("the part now is over", requests.current())
+    }
+
+    /** A reading that nothing may be worked out for. */
+    private fun assertPausedAtAReading(why: String) {
+        later(5)
+        val asked = pumpAsked.get(); val before = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("the pump asked") { pumpAsked.get() > asked }
+        // It waits some seconds for a record that is not there.
+        repeat(20) { Thread.sleep(20); ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS) }
+        drawn()
+        assertEquals(why, before, workedOut.get())
+        assertBothGone()
+        assertNull(HarmonicSuggestions.liveNow(app))
+    }
+
+    @Test fun `both wait until the pump's history has an extended bolus's later part`() {
+        reading()
+        val live = HarmonicSuggestions.shown!!
+        recorded = false
+        sendExtended()
+        assertNull("not even one tapped then", runBlocking { HarmonicSuggestions.deliver(app, live, from = "phone") })
+        assertPausedAtAReading("with none of it in the history")
+        recorded = true
+        assertPausedAtAReading("with only its part at once")
+        assertEquals(Comparison.Failed("Waiting for the pump's record of the extended bolus"), compared(45))
+        extendedPart = PumpRecord.Extended(0.0, 2.25)
+        later(5); reading()
+        assertNotNull(dose); assertNotNull(carbs)
+        assertTrue(compared(45) is Comparison.Answer)
+        assertEquals("only his own", 1, toPump.count { it is InitiateBolusRequest })
+    }
+
+    /** Ended only by records that go on past the time the pump was seen without it. */
+    @Test fun `an extended bolus with no answer that the pump never took ends its pause`() {
+        loses = true
+        sendExtended()
+        loses = false; pump.connected = true
+        requests.onPumpMessage(noBolus())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(11))
+        requests.onPumpMessage(noBolus())
+        assertNull("it no longer holds the pump", requests.current())
+        newestRecord = 60
+        assertPausedAtAReading("not known yet")
+        assertPausedAtAReading("the records do not reach that far")
+        neverTook = { it == 60L }
+        later(5); reading()
+        assertNotNull(dose); assertNotNull(carbs)
+    }
+
+    /** As in the app, where every answer about the pump's newest record ends in a look at the history. */
+    @Test fun `an extended bolus with no answer asks for the pump's history once a reading`() {
+        loses = true
+        sendExtended()
+        loses = false; pump.connected = true
+        requests.onPumpMessage(noBolus())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(11))
+        requests.onPumpMessage(noBolus())
+        newestRecord = 60
+        whileHistoryAsked = { Handler(Looper.getMainLooper()).post { HarmonicSuggestions.historyStored() } }
+        assertPausedAtAReading("not known yet")
+        assertEquals(1, historyAsked.get())
+        assertPausedAtAReading("nor at the next")
+        assertEquals(2, historyAsked.get())
+        neverTook = { true }
+        HarmonicSuggestions.historyStored()
+        until("its records end the pause") { drawn(); HarmonicSuggestions.standing(app); workedOut.get() > 0 }
+        assertEquals(2, historyAsked.get())
+    }
+
+    @Test fun `a second extended bolus that is refused does not end the first one's pause`() {
+        reading() // The pump's clock is known from here.
+        sendExtended()
+        refuses = true
+        sendExtended("e2")
+        refuses = false
+        assertEquals(listOf("e1"), requests.extended().map { it.id })
+        assertPausedAtAReading("the first is not in the history")
+        extendedPart = PumpRecord.Extended(0.0, 2.25)
+        later(5); reading()
+        assertNotNull(dose)
+    }
+
+    /** Once the part at once is over, the pump is asked for its records, some seconds apart and not for ever. */
+    @Test fun `Now asks for the record of an extended bolus, and Stop ends it`() {
+        var asks = 0; var passed = 0L
+        val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { now.toEpochMilli() + passed },
+            pump = ControlX2Now.Asked({ pump.connected }, { asks++ }, { null }, { null }))
+        sendExtended()
+        phone.refresh(); phone.refresh()
+        assertEquals("at once, and not at every look", 1, asks)
+        repeat(20) { passed += 10_000; phone.refresh() }
+        assertEquals(6, asks)
+        passed = 0 // The bolus layer goes by the phone's real clock.
+
+        last = LastBolusStatusV2Response(1, 200, pumpTime(), 300, 0, 0, 4, 200, 2_250)
+        val stopped = CoroutineScope(Dispatchers.Main).async { phone.stop(RunningExtended(200, 450, 2_250, 1_950, now.toEpochMilli() + 7_000_000)) }
+        until("stopped") { stopped.isCompleted }
+        runBlocking { stopped.await() }.let { assertEquals(Outcome.CANCELED to 2_550L, it.outcome to it.deliveredMilliunits) }
+        assertEquals(1, toPump.count { it is CancelBolusRequest })
+        assertEquals(1, toPump.count { it is InitiateBolusRequest })
     }
 }

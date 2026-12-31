@@ -4,12 +4,17 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,6 +31,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.Answer
+import com.harmonichq.bolus.Later
+import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.Quote
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
@@ -481,5 +489,138 @@ class BolusCompareTest {
         openFinish("45") { it.harmonicHold = CompletableDeferred() }
         rings().assertCountEquals(3)
         rule.onNodeWithText("− 0.88 U").assertIsDisplayed()
+    }
+
+    // --- Extended (#324) ---
+
+    /** On to the recap; the dose [typed] in place of the calculator's, if any. */
+    private fun recap(typed: String? = null) {
+        if (typed != null) {
+            field("Bolus").performTextClearance()
+            field("Bolus").performTextInput(typed)
+        }
+        rule.onNodeWithText("Next").performClick()
+        settle()
+    }
+    private fun closePanel() {
+        val closes = SemanticsMatcher("closes") { n -> n.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Close" } }
+        val panel = rule.onNode(closes).fetchSemanticsNode()
+        rule.runOnUiThread { panel.config[SemanticsActions.CustomActions].single { it.label == "Close" }.action() }
+        settle()
+    }
+    private val extended get() = rule.onNode(isToggleable() and hasText("Extended"))
+    private fun tap(spoken: String, times: Int = 1) = repeat(times) { rule.onNodeWithContentDescription(spoken).performClick(); rule.waitForIdle() }
+    private fun shows(vararg words: String) = words.forEach { rule.onNodeWithText(it).assertExists() }
+
+    @Test
+    fun withExtendedOffTheBolusHasNoLaterPart() {
+        val link = open()
+        compare(); recap()
+        extended.assertIsOff()
+        rule.onNodeWithText("Later").assertDoesNotExist()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf<Later?>(null), link.later)
+    }
+
+    @Test
+    fun theTwoPartsAlwaysMakeTheDoseOnScreen() {
+        val link = open()
+        compare(); recap("6.75")
+        extended.performClick()
+        rule.waitForIdle()
+        // Half of 6.75, rounded up, and the rest.
+        shows("3.38 U", "50 %", "3.37 U", "over 2 h")
+        tap("More now"); tap("Less later")
+        shows("4.05 U", "60 %", "2.70 U", "over 1 h 30 min")
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("bolus 675 45 b1") to listOf<Later?>(Later(270, 90)), link.sent to link.later)
+    }
+
+    @Test
+    fun theStepsEndAtWhatThePumpTakes() {
+        open()
+        compare(); recap("0.44")
+        extended.performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("0.22 U").assertCountEquals(2)
+        // 10 % of 0.44 is 0.04, which the pump does not give: from 20 % to nothing now.
+        tap("Less now", 3)
+        shows("0.09 U", "20 %")
+        tap("Less now")
+        shows("0.00 U", "0 %")
+        rule.onNodeWithContentDescription("Less now").assertIsNotEnabled()
+        tap("More now")
+        shows("20 %")
+        tap("More now", 7)
+        shows("0.40 U", "90 %", "0.04 U")
+        rule.onNodeWithContentDescription("More now").assertIsNotEnabled()
+        tap("Less later", 3)
+        shows("over 30 min")
+        rule.onNodeWithContentDescription("Less later").assertIsNotEnabled()
+        tap("More later", 15)
+        shows("over 8 h")
+        rule.onNodeWithContentDescription("More later").assertIsNotEnabled()
+    }
+
+    @Test
+    fun extendedStaysThroughBackAndIsSplitAfreshAndIsOffInANewPanel() {
+        val link = open()
+        compare(); recap()
+        extended.performClick()
+        rule.waitForIdle()
+        tap("More now"); tap("More later")
+        back(); recap("5.00")
+        extended.assertIsOn()
+        shows("3.00 U", "60 %", "2.00 U", "over 2 h 30 min")
+        link.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Try again").performClick()
+        rule.waitForIdle()
+        assertEquals("the same split again", listOf<Later?>(Later(200, 150), Later(200, 150)), link.later)
+        closePanel()
+        compare(); recap()
+        extended.assertIsOff()
+    }
+
+    @Test
+    fun aSmallBolusCannotBeExtended() {
+        open()
+        compare(); recap("0.39")
+        extended.assertIsNotEnabled()
+        back(); recap("0.40")
+        extended.assertIsEnabled()
+    }
+
+    @Test
+    fun noneIsExtendedWhileOneRuns() {
+        open(inRange().copy(readings = day(212), extended = toCome()))
+        compare(); recap()
+        extended.assertIsNotEnabled()
+        extended.assertIsOff()
+    }
+
+    @Test
+    fun aPreBolusAndAFinishHaveNoExtendedRow() {
+        val link = open()
+        rule.onNodeWithText("Bolus").performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle(); recap()
+        rule.onNodeWithText("Deliver").assertExists()
+        extended.assertDoesNotExist()
+        closePanel()
+        link.state = link.state.copy(preBolus = pending())
+        rule.waitForIdle()
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle(); recap()
+        rule.onNodeWithText("Deliver").assertExists()
+        extended.assertDoesNotExist()
     }
 }

@@ -163,6 +163,8 @@ runs them while CommService runs.
   cannot be worked out, for this or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
 - While an extended bolus runs, what it is still to give comes off what is needed in full, and off the room under Max on board. So the record's `bolusInsulinActing`
   has it too, while the Forecast page shows it as a row of its own. Carbs needed counts it only as it goes in. A piece of it is not a bolus that was just given (#324, `docs/adr/adr-324-extended-boluses.md`).
+- After Harmonic sends an extended bolus, nothing is suggested, and no Carbs needed is worked out, until the pump's history has its later part. The Bolus panel's Harmonic column then says
+  "Waiting for the pump's record of the extended bolus". It ends at the latest with the time asked for (#324).
 - While insulin is stopped on the pump no bolus is suggested, and Carbs needed goes on (#379; "A stopped pump", below).
 - While Control-IQ's Exercise is on no bolus is suggested, and Carbs needed goes on (#376; "Exercise", below).
 - While a pre-bolus is pending a suggested bolus aims at that one's own target, and Carbs needed is silent, until its Finish or another bolus is sent (#399; "After a pre-bolus", below).

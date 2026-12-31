@@ -4,6 +4,7 @@ import com.harmonichq.meals.Had
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.CurrentBolus
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.Quote
 import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.glucose.GlucoseReading
@@ -31,10 +32,13 @@ interface NowLink : BolusQuotes {
      */
     fun refresh()
 
-    /** A bolus from the Bolus panel, sent with what its confirm step stands on, which is kept with it (#123). */
-    suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared): Answer
+    /** A bolus from the Bolus panel, sent with what its confirm step stands on, which is kept with it (#123). [later] is the part of it given over a time after the rest (#324), null for all at once. */
+    suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared, later: Later?): Answer
     suspend fun check(bolusId: String): Answer
     suspend fun cancel(bolusId: String): Answer
+
+    /** Stop: ends what is still to come of [extended], whoever sent it (#324). */
+    suspend fun stop(extended: RunningExtended): Answer
 
     /** Logs carbs eaten now. A Carbs needed that is up is answered by them: it goes until a reading asks for none, or he takes them out or lowers them on Day. [had] is what his food diary gets for them (#427): null when it has them already. */
     suspend fun logCarbs(grams: Int, had: Had? = Had.grams(grams)): Answer
@@ -94,9 +98,10 @@ interface NowLink : BolusQuotes {
         override val state = NowState(nowMs = 0, zone = ZoneOffset.UTC)
         override fun refresh() {}
         override suspend fun quote(carbs: Int, bloodSugar: Int?): Quote? = null
-        override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared) = error("no pump")
+        override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared, later: Later?) = error("no pump")
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
+        override suspend fun stop(extended: RunningExtended) = error("no pump")
         override suspend fun logCarbs(grams: Int, had: Had?) = error("no pump")
         override suspend fun recordedSince(sinceMs: Long): Boolean? = null
         override suspend fun askHarmonic(carbs: Int, target: Int, finishing: PreBolus?) = HarmonicAnswer("none", error = "No pump")
@@ -116,7 +121,7 @@ interface NowLink : BolusQuotes {
  *
  * [readings] are the day's Dexcom readings, oldest first. [bolusAllowed] is ControlX2's "actions
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
- * in progress. [boluses] are the pump's, from its history, for the chart's marks, and [basal] the rates it
+ * in progress, and [extended] the extended bolus whose later part runs. [boluses] are the pump's, from its history, for the chart's marks, and [basal] the rates it
  * ran over the last 24 hours, oldest first, empty when they are not known. [carbsOnBoard] is worked out at
  * each reading and when carbs are logged, whatever pauses the forecast, null until it has been, and so is
  * [insulinOnBoard], the bolus and basal in the pump's On board. [suggestion] is
@@ -132,6 +137,7 @@ data class NowState(
     val readings: List<GlucoseReading> = emptyList(),
     val bolusAllowed: Boolean = false,
     val bolus: CurrentBolus? = null,
+    val extended: RunningExtended? = null,
     val boluses: List<DeliveredBolus> = emptyList(),
     val basal: List<BasalStep> = emptyList(),
     val carbsOnBoard: CarbsOnBoard? = null,
@@ -145,6 +151,12 @@ data class NowState(
     val preBolus: PreBolus? = null,
     val preBolusTarget: Int = PreBolus.DEFAULT_TARGET,
 )
+
+/**
+ * An extended bolus whose later part the pump is giving (#324), by the pump's history: the pump's number for it, [hundredths] in all,
+ * [atOnceMilliunits] of it given at once, [toComeMilliunits] still to come, and [untilMs] (epoch milliseconds), when it is to be over.
+ */
+data class RunningExtended(val pumpBolus: Int, val hundredths: Int, val atOnceMilliunits: Long, val toComeMilliunits: Long, val untilMs: Long)
 
 /**
  * The pump's basal from [timeMs] (epoch milliseconds) until the next step: [unitsPerHour], or null where its

@@ -56,7 +56,7 @@ internal class FilledSettings(private val store: StoreFile) {
             val known = asked[seq as Long]
             if (known != null) {
                 if (!StoreFile.same(known.iob, iob)) put(seq, t as String, mapOf("pump_iob" to known.iob))
-            } else if (iob != null && askedT == null && options == SENT) {
+            } else if (iob != null && askedT == null && (options == SENT || options == SENT_EXTENDED)) {
                 // With no other record to ask, a zero may only mean that it was not written.
                 put(seq, t as String, mapOf("pump_iob" to null))
             }
@@ -116,6 +116,9 @@ internal class FilledSettings(private val store: StoreFile) {
         /** The pump's `bolus_options` for a bolus sent to it over Bluetooth. */
         const val SENT = 4L
 
+        /** The same for an extended one (#324). */
+        const val SENT_EXTENDED = 5L
+
         private val SETTINGS = listOf(Parameter.CORRECTION_FACTOR, Parameter.TARGET, Parameter.CARB_RATIO)
 
         /** A bolus with its request that carries none of the three. One without its request (#170) is not known to be such. */
@@ -127,13 +130,16 @@ internal class FilledSettings(private val store: StoreFile) {
         /** What [events] say of each bolus's request, by the sequence number the bolus is stored under. */
         fun asked(events: List<Map<String, Any?>>): Map<Long, Asked> {
             fun named(name: String) = events.filter { it["name"] == name }
-            val ends = named("LidBolusCompleted")
+            // One with nothing at once is stored under the start of its later part (PumpRows).
+            val allLater = named("LidBolusDelivery").filter { it.whole("requestedLater")!! > 0 && it.whole("requestedNow") == 0L }.mapTo(HashSet()) { it.whole("bolusId") }
+            val ends = named("LidBolusCompleted").filter { it.whole("bolusId") !in allLater }
+            val starts = named("LidBolexActivated").filter { it.whole("bolusId") in allLater }
             // Its end has what is on board with this bolus in it, so a zero there after a delivery was not written.
             val onBoard = ends.filter { it.number("iob") != 0.0 || it.number("insulinDelivered") == 0.0 }
                 .associate { it.whole("bolusId") to maxOf(0.0, it.number("iob")!! - it.number("insulinDelivered")!!) } +
                 named("LidBolusActivated").associate { it.whole("bolusId") to it.number("iob")!! }
             val requests = named("LidBolusRequestedMsg1").associate { it.whole("bolusId") to it.whole("ownTimeSec")!! }
-            return ends.filter { it.whole("bolusId") in requests }.associate { e ->
+            return (ends + starts).filter { it.whole("bolusId") in requests }.associate { e ->
                 val at = requests.getValue(e.whole("bolusId"))
                 e.whole("seqNum")!! to Asked(PumpRows.wallOfPump(at), e.whole("ownTimeSec")!! - at, onBoard[e.whole("bolusId")])
             }

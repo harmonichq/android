@@ -30,8 +30,8 @@ internal object Backup {
     /** The copy was made by a later version of the app, whose files this one cannot read. */
     class Newer : IOException("made by a later version of the app")
 
-    /** Raise it when a file in a copy changes so that an earlier app cannot read it. The databases have versions of their own. */
-    private const val FORMAT = 1
+    /** Raise it when a file in a copy changes so that an earlier app cannot read it. The databases have versions of their own. 2: an extended bolus in the request log (#324). */
+    private const val FORMAT = 2
 
     /** The last entry of a copy, with its [FORMAT] and the names of the others: a copy without it was cut short. */
     private const val END = "harmonic-backup.json"

@@ -24,6 +24,7 @@ import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.bolus.ControlX2PumpLink as BolusPump
 import com.harmonichq.bolus.Outcome
+import com.harmonichq.bolus.SentExtended
 import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
@@ -109,8 +110,10 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
@@ -196,6 +199,8 @@ object HarmonicSuggestions {
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<SuggestionInputs> = AdvisorHistory::inputs,
         val stops: (Context, Instant, Long?) -> StopLog = AdvisorHistory::stops,
         val carbsNeeded: (SuggestionInputs) -> CarbsAnswer = CarbsRequired::at,
+        /** Whether the pump never took an extended bolus it gave no answer to, by its records up to the number given (#324). */
+        val neverTook: (Context, SentExtended, Long, Instant) -> Boolean = AdvisorHistory::neverTook,
         val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
         /** A tuning round runs, and no bolus is suggested (#221). Carbs needed goes on. */
         val roundRuns: (Context) -> Boolean = ::roundPausesBoluses,
@@ -227,6 +232,8 @@ object HarmonicSuggestions {
         pumpStopped = null
         exercising = null
         newestRecord = null
+        extendedSettled.clear()
+        unansweredSince.clear()
         notifiedRun = null
         notifiedCarbsRun = null
         wrist = null
@@ -250,6 +257,11 @@ object HarmonicSuggestions {
     private val noBolusNow get() = pumpStopped?.first == true || exercising?.first == true
     /** The number of the newest record in the pump's history, and when it answered. */
     @Volatile private var newestRecord: Pair<Long, Long>? = null
+
+    /** The extended boluses Harmonic sent, by id, whose later part the pump's history has, or which the pump never took: these no longer pause anything ([awaited]). In memory: after a restart the history is read again. */
+    private val extendedSettled: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** When each of them with no answer was first seen so: only a record's number the pump gave since then says that it has none of it. */
+    private val unansweredSince = ConcurrentHashMap<String, Long>()
 
     /** Starts it. Call it on the main thread. Nothing it does can stop the pump service starting. */
     fun start(context: Context) = try {
@@ -340,6 +352,7 @@ object HarmonicSuggestions {
         scope?.launch {
             val app = appContext ?: return@launch
             runCatching {
+                readExtended(app)
                 // The next reading may be being worked out, for seconds: what this ends does not wait for it.
                 lock.withLock { endRejected(app) }
                 asking.withLock {
@@ -569,6 +582,7 @@ object HarmonicSuggestions {
         val canAsk = outside.pump.connected
         val asked = outside.now().toEpochMilli()
         askPump(app, asked, startsMute = atReading && !Settings.of(app).muteSettled)
+        readExtended(app, ask = atReading)
         val now = outside.now()
         // As it stands now: the pump may just have started it.
         val mute = Settings.of(app).settings
@@ -620,6 +634,8 @@ object HarmonicSuggestions {
         val settings = Settings.of(app).settings
         val asked = outside.now().toEpochMilli()
         askPump(app, asked)
+        readExtended(app)
+        if (outside.requests(app)?.let(::awaited) == true) return Comparison.Failed(NOT_RECORDED)
         val now = outside.now()
         val clock = clock(app, asked) ?: return Comparison.Failed(NO_CLOCK)
         val last = lastBolusSince(app, asked, clock, now)
@@ -767,10 +783,42 @@ object HarmonicSuggestions {
             .getOrDefault(true) // Asking again would not make it readable.
     }
 
-    /** A bolus is running, being sent or canceled, or has no answer. */
+    /** A bolus is running, being sent or canceled, or has no answer, or the pump's history has yet to tell of an extended one ([awaited]). */
     private fun busy(app: Context): Boolean {
-        val b = outside.requests(app)?.current() ?: return false
-        return b.running || b.outcome in setOf(Outcome.SENDING, Outcome.NO_ANSWER, Outcome.CANCELING, Outcome.CANCEL_NO_ANSWER)
+        val requests = outside.requests(app) ?: return false
+        val b = requests.current() ?: return awaited(requests)
+        return b.running || b.outcome in setOf(Outcome.SENDING, Outcome.NO_ANSWER, Outcome.CANCELING, Outcome.CANCEL_NO_ANSWER) || awaited(requests)
+    }
+
+    /**
+     * Whether an extended bolus Harmonic sent may be giving insulin that the pump's history does not tell of yet (#324): only that history has what is
+     * still to come, so until then nothing is worked out. It ends once the history has the later part, or with the time asked for.
+     */
+    private fun awaited(requests: BolusRequests) = requests.extended().any { it.id !in extendedSettled }
+
+    /**
+     * Reads what the pump's history has of the extended boluses that are [awaited]. One it cannot be read for stays so. To [ask] the pump for its
+     * newest records is for a reading alone: each answer ends in [historyStored], which reads this again.
+     */
+    private suspend fun readExtended(app: Context, ask: Boolean = false) {
+        val waiting = outside.requests(app)?.extended().orEmpty().filter { it.id !in extendedSettled }
+        if (waiting.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            runCatching {
+                // The pump's own wall clock can be most of a day from UTC.
+                val from = LocalDateTime.ofEpochSecond(waiting.minOf { it.sentAt }, 0, ZoneOffset.UTC).minusDays(1)
+                val told = outside.log(app).since(from).values.filter { it.extended != null }.mapNotNullTo(HashSet()) { it.bolusId }
+                waiting.filter { it.pumpBolusId in told }.mapTo(extendedSettled) { it.id }
+            }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's history of an extended bolus could not be read") }
+            val unanswered = waiting.filter { it.unanswered && it.id !in extendedSettled }
+            for (sent in unanswered) {
+                val since = unansweredSince.getOrPut(sent.id) { outside.now().toEpochMilli() }
+                val newest = newestRecord?.takeIf { it.second > since }?.first ?: continue
+                if (runCatching { outside.neverTook(app, sent, newest, outside.now()) }.getOrDefault(false)) extendedSettled += sent.id
+            }
+            // Its answer brings what the phone lacks, and is looked at when that is stored, or at the next reading.
+            if (ask && unanswered.any { it.id !in extendedSettled } && outside.pump.connected) outside.askPump(app, listOf(HistoryLogStatusRequest()))
+        }
     }
 
     /** Which notifications Garmin Connect may copy to the watch. */
@@ -1125,6 +1173,7 @@ object HarmonicSuggestions {
     /** Hundredths of a unit: 30 is "0.30". */
     private fun units(h: Int) = java.math.BigDecimal(h).movePointLeft(2).setScale(2).toPlainString()
 
+    private const val NOT_RECORDED = "Waiting for the pump's record of the extended bolus"
     private const val NO_CLOCK = "Could not read the pump's clock"
     private const val NO_HISTORY = "Could not read the pump's history"
     private const val NO_LAST_BOLUS = "Could not read the pump's last bolus"

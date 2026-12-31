@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.CurrentBolus
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.GlucoseReading
@@ -114,10 +115,16 @@ class FakeNow(state: NowState) : NowLink {
 
     override fun suggested(preBolus: PreBolus) = suggestedSince ?: (state.preBolus ?: preBolus).suggested
 
-    override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared): Answer {
+    /** The later part of each bolus sent from the panel, null for none. */
+    val later = mutableListOf<Later?>()
+
+    override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared, later: Later?): Answer {
         this.compared += compared
+        this.later += later
         return sendBolus(hundredths, carbs)
     }
+
+    override suspend fun stop(extended: RunningExtended) = ask("stop", "${extended.pumpBolus}").also { if (it.outcome == Outcome.CANCELED) state = state.copy(extended = null) }
 
     private suspend fun sendBolus(hundredths: Int, carbs: Int): Answer {
         val id = "b${++ids}"
@@ -226,6 +233,9 @@ fun adding(bloodSugar: Int, lowest: Int, acting: Int, grams: Int = 45, carbsOnBo
         correction = (correction * 100).roundToInt(), target = 110,
     )
 }
+
+/** The design's extended bolus, made up: 4.50 U, 2.25 U of it at once and 1.20 U of the rest to come until 4:40 PM. */
+fun toCome() = RunningExtended(77, 450, 2_250, 1_200, NOW_MS + 130 * 60_000L)
 
 /** The design's pre-bolus: 3.08 U at 2:15, down to 80, 0.88 U of it below the pump's target. */
 fun pending(sentMinAgo: Int = 15) = PreBolus("p1", NOW_MS - sentMinAgo * 60_000L, 308, 80, 88)

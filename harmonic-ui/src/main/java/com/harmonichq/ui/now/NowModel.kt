@@ -122,7 +122,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
 
     /**
      * What is asked of him and what is under way, the most urgent first (docs/design/now.md): Carbs needed, a
-     * suggestion, a pre-bolus, a bolus going out, a test offered at bedtime, a tuning round, and once that has ended its report. None of
+     * suggestion, a pre-bolus, a bolus going out, an extended bolus's later part (#324), a test offered at bedtime, a tuning round, and once that has ended its report. None of
      * Carbs needed, a suggestion and the offer stands without the pump or on an old reading, and no suggestion while a round is there. The offer waits
      * for all but a suggestion.
      */
@@ -134,7 +134,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         val suggested = state.suggestion?.takeIf { free }?.let(Part::Suggested)
         val offered = rounds.firstOrNull { it.offered }?.takeIf { free && preBolus == null }?.let(Part::Offered)
         val asked = (forecast as? ForecastNow.Answer)?.carbsNeeded?.takeIf { it > 0 && carbs == null }
-        listOfNotNull(carbs, suggested, preBolus, goingOut, offered, round?.copy(carbsAsked = asked), rounds.firstNotNullOfOrNull { kind -> kind.report?.let { Part.Report(it, kind) } })
+        listOfNotNull(carbs, suggested, preBolus, goingOut, state.extended?.let(Part::Extended), offered, round?.copy(carbsAsked = asked), rounds.firstNotNullOfOrNull { kind -> kind.report?.let { Part.Report(it, kind) } })
     }
 
     /**
@@ -293,6 +293,8 @@ internal sealed interface Part {
     data class Pending(val preBolus: PreBolus) : Part
     data class Suggested(val suggestion: Suggestion) : Part
     data class GoingOut(val hundredths: Int, val going: Going) : Part
+    /** An extended bolus whose later part runs (#324). */
+    data class Extended(val bolus: RunningExtended) : Part
     /** "Test tonight", of a round he can start at bedtime. */
     data class Offered(val of: RoundOnNow) : Part
     /** A tuning round, with [carbsAsked] the grams needed while Carbs needed is not up. */

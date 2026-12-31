@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -77,6 +79,8 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -521,9 +525,50 @@ private fun ColumnScope.Recap(panels: NowPanels) {
         Text(kind.word, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
         Text(units(panels.dose, 27.sp), style = Amount.copy(fontSize = 22.sp), maxLines = 1)
     }
+    if (kind == Kind.Bolus) Extended(panels)
     NotTakenOff(panels.recapNotTakenOff, Modifier.padding(bottom = 12.dp))
     HarmonicButton("Deliver", onClick = panels::deliver, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(16.dp))
+}
+
+/** The Extended switch (#324), and once it is on, the part given now and the part given later. */
+@Composable
+private fun Extended(panels: NowPanels) {
+    val on = panels.extended
+    SwitchRow("Extended", on, panels::switchExtended, Modifier.padding(bottom = 8.dp), enabled = panels.extendable)
+    if (!on) return
+    StepRow("Now", panels.partNow, "${panels.shareNow} %", panels.nextShare(false) != null, panels.nextShare(true) != null, panels::stepShare)
+    StepRow("Later", panels.partLater, "over ${time(panels.laterMinutes)}", panels.nextLater(false) != null, panels.nextLater(true) != null, panels::stepLater)
+    Spacer(Modifier.height(8.dp))
+}
+
+/** "30 min", "2 h", "2 h 30 min". */
+private fun time(minutes: Int) = listOfNotNull((minutes / 60).takeIf { it > 0 }?.let { "$it h" }, (minutes % 60).takeIf { it > 0 }?.let { "$it min" }).joinToString(" ")
+
+/** One part of an extended bolus: its units over [under], between − and +, each dim where there is no [less] or [more]. */
+@Composable
+private fun StepRow(name: String, hundredths: Int, under: String, less: Boolean, more: Boolean, step: (up: Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        OneLine(name, HarmonicType.Body, Modifier.weight(1f).padding(end = 8.dp))
+        StepButton("−", "Less ${name.lowercase()}", less) { step(false) }
+        Column(Modifier.width(148.dp).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            OneLine(units(hundredths), HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold))
+            OneLine(under, Under)
+        }
+        StepButton("+", "More ${name.lowercase()}", more) { step(true) }
+    }
+}
+
+private fun units(hundredths: Int) = "${NowModel.hundredths(hundredths)} U"
+
+@Composable
+private fun StepButton(sign: String, spoken: String, enabled: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(48.dp).alpha(if (enabled) 1f else 0.45f).background(HarmonicColors.Rail, CircleShape).border(1.dp, HarmonicColors.Rule, CircleShape)
+        .clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = spoken },
+    contentAlignment = Alignment.Center,
+) {
+    val size = with(LocalDensity.current) { 24.dp.toSp() }
+    Text(sign, style = HarmonicType.Body.copy(fontSize = size), modifier = Modifier.clearAndSetSemantics {})
 }
 
 /**
@@ -610,7 +655,7 @@ private fun ColumnScope.Answered(s: Step.Answered, panels: NowPanels) {
             }
             Outcome.CANCELED -> {
                 Mark(NowIcons.Cross, HarmonicColors.GlucoseLow)
-                Big("Bolus canceled", 28.sp)
+                Big(if (s.stops != null) "Bolus stopped" else "Bolus canceled", 28.sp)
                 a.deliveredMilliunits?.let {
                     Small("${NowModel.thousandths(it)} U of ${NowModel.hundredths(s.hundredths)} U delivered", HarmonicColors.Meta)
                 }

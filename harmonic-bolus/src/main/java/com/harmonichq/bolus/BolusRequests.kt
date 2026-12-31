@@ -24,6 +24,7 @@ import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse.CurrentBolusStatus
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse.BolusStatus
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
@@ -95,8 +96,9 @@ class BolusRequests internal constructor(
     /**
      * Sends a bolus of [hundredths] hundredths of a unit, with [carbs] grams, once. [stands] is asked once the pump has said how its
      * last bolus went, and again just before the bolus message: false when that made the dose out of date, and it is not sent. Nor is it when [stands] fails.
+     * [later] is the part of [hundredths] that the pump gives over a time after the rest (#324); null gives all of it at once.
      */
-    suspend fun bolus(id: String, sentAt: Long, hundredths: Int, carbs: Int, stands: () -> Boolean = { true }): Answer {
+    suspend fun bolus(id: String, sentAt: Long, hundredths: Int, carbs: Int, later: Later? = null, stands: () -> Boolean = { true }): Answer {
         if (!REQUEST_ID.matches(id)) return Answer(id, NOT_SENT)
         return guarded(listOf(id), { stored(id) ?: Answer(id, NOT_SENT) }) {
             val record = synchronized(state) {
@@ -106,6 +108,7 @@ class BolusRequests internal constructor(
                     hundredths <= 0 || carbs < 0 -> "nothing to send"
                     hundredths < MIN_HUNDREDTHS -> "under the pump's smallest bolus"
                     hundredths > MAX_HUNDREDTHS -> "over the pump's largest bolus"
+                    later != null && !later.fits(hundredths) -> "not a split the pump takes"
                     late(sentAt) -> "late"
                     !pump.connected -> "pump not connected"
                     !pump.bolusAllowed -> "insulin delivery actions are off"
@@ -115,7 +118,7 @@ class BolusRequests internal constructor(
                     else -> null
                 }
                 refusal?.let { Timber.i("BolusRequests: $id not sent: $it") }
-                log.write(Record(id, Kind.BOLUS, sentAt, if (refusal == null) SENDING else NOT_SENT, hundredths, carbs))
+                log.write(Record(id, Kind.BOLUS, sentAt, if (refusal == null) SENDING else NOT_SENT, hundredths, carbs, later = later))
             }
             if (record.outcome == SENDING) deliver(record, stands)
             synchronized(state) {
@@ -190,27 +193,9 @@ class BolusRequests internal constructor(
                 log.write(report(id, Kind.CANCEL, sentAt, bolusId, canceling))
                 canceling
             }
-            val x = target.pumpBolusId!!
-            val (reply, seen) = exchange.session(urgent = true) {
-                val reply = ask(CancelBolusRequest(x), CancelBolusResponse::class.java) { it.bolusId == x }
-                var seen = read()
-                // The pump's last-bolus report can lag a stopped bolus: wait for it rather than guess,
-                // for LAST_CATCHES_UP_MS by the clock, so slow reads cannot stretch the wait.
-                val until = monoMs() + LAST_CATCHES_UP_MS
-                while (seen.current != null && !seen.runs(x) && !seen.stopped(x) && monoMs() < until) {
-                    delay(REREAD_MS)
-                    seen = read()
-                }
-                reply to seen
-            }
+            val (outcome, delivered, seen) = stopOnPump(target.pumpBolusId!!, target.atOnceMilliunits.takeIf { target.later != null })
             synchronized(state) {
-                val (outcome, delivered) = when {
-                    seen.stopped(x) -> CANCELED to seen.last!!.deliveredVolume
-                    seen.current == null || seen.runs(x) -> CANCEL_NO_ANSWER to null
-                    // The pump shows it stopped but has not said how much went in.
-                    else -> CANCELED to null
-                }
-                Timber.i("BolusRequests: cancel $id of ${target.id}: $outcome, delivered $delivered, pump said $reply")
+                Timber.i("BolusRequests: cancel $id of ${target.id}: $outcome, delivered $delivered")
                 var bolus = log[target.id]!!
                 if (bolus.outcome == CANCELING) {
                     bolus = log.write(bolus.copy(outcome = outcome, delivered = delivered, running = outcome == CANCEL_NO_ANSWER))
@@ -220,6 +205,72 @@ class BolusRequests internal constructor(
                 answer(log.write(report(id, Kind.CANCEL, sentAt, bolusId, bolus).copy(outcome = outcome, delivered = delivered)))
             }
         }
+    }
+
+    /** What a stop came to: its outcome, what the pump says it [delivered] in all, null where it has not, and its last answers. */
+    private data class Stopped(val outcome: Outcome, val delivered: Long?, val seen: Seen)
+
+    /** Has the pump stop its bolus [x]. [atOnce]: what an extended one gives at once, in thousandths; null for an ordinary one. */
+    private suspend fun stopOnPump(x: Int, atOnce: Long?): Stopped = exchange.session(urgent = true) {
+        val reply = ask(CancelBolusRequest(x), CancelBolusResponse::class.java) { it.bolusId == x }
+        var seen = read()
+        // The pump's last-bolus report can lag a stopped bolus: wait for it rather than guess,
+        // for LAST_CATCHES_UP_MS by the clock, so slow reads cannot stretch the wait.
+        val until = monoMs() + LAST_CATCHES_UP_MS
+        while (seen.current != null && !seen.runs(x) && seen.stopped(x, atOnce) == null && monoMs() < until) {
+            delay(REREAD_MS)
+            seen = read()
+        }
+        val delivered = seen.stopped(x, atOnce)
+        Timber.i("BolusRequests: asked to stop $x, the pump said $reply")
+        val outcome = when {
+            delivered != null -> CANCELED
+            seen.current == null || seen.runs(x) -> CANCEL_NO_ANSWER
+            // The pump shows it stopped but has not said how much went in. It can read idle while a later part goes on, so for one of those it must have said so.
+            atOnce == null || reply?.wasCancelled() == true -> CANCELED
+            else -> CANCEL_NO_ANSWER
+        }
+        Stopped(outcome, delivered, seen)
+    }
+
+    /**
+     * Stops what is still to come of the extended bolus the connected pump numbers [pumpBolus], whoever sent it, and reports what the pump
+     * delivered of it in all. [atOnceMilliunits] is the part of it given at once, by the pump's history (#324).
+     */
+    suspend fun stopExtended(id: String, sentAt: Long, pumpBolus: Int, atOnceMilliunits: Long): Answer {
+        val mine = synchronized(state) {
+            log.all().lastOrNull { it.kind == Kind.BOLUS && it.outcome != NOT_SENT && it.pumpBolusId == pumpBolus && it.pumpSid == pump.pumpSid }
+        }
+        if (mine != null) return cancel(id, sentAt, mine.id)
+        if (!REQUEST_ID.matches(id)) return Answer(id, CANCEL_NO_ANSWER)
+        return guarded(listOf(id), {
+            if (log.broken) unloggedCancel(pumpBolus)
+            Answer(id, CANCEL_NO_ANSWER)
+        }) {
+            val asked = synchronized(state) {
+                log[id]?.let { return answer(it) }
+                val goes = !late(sentAt) && pump.connected
+                log.write(Record(id, Kind.CANCEL, sentAt, if (goes) CANCELING else CANCEL_NO_ANSWER, pumpBolusId = pumpBolus, pumpSid = pump.pumpSid))
+            }
+            if (asked.outcome != CANCELING) return answer(asked)
+            val (outcome, delivered, seen) = stopOnPump(pumpBolus, atOnceMilliunits)
+            synchronized(state) {
+                settle(seen)
+                syncOwner()
+                answer(log.write(asked.copy(outcome = outcome, delivered = delivered)))
+            }
+        }
+    }
+
+    /**
+     * The extended boluses the pump now connected has or may have, while the time asked for is not over (#324). One known not to have been
+     * sent, or canceled before all it gives at once was in, has nothing to come.
+     */
+    fun extended(): List<SentExtended> = synchronized(state) {
+        log.all().filter { r ->
+            r.kind == Kind.BOLUS && r.later != null && r.outcome != NOT_SENT && !r.onAnotherPump() && now() < r.sentAt + r.later.minutes * 60L &&
+                !(r.outcome == CANCELED && r.delivered != null && r.delivered < r.atOnceMilliunits)
+        }.map { SentExtended(it.id, it.sentAt, it.pumpBolusId, unanswered = it.unresolved() && it.released) }
     }
 
     /** Logs [grams] of carbs eaten without a bolus, at [sentAt]. */
@@ -327,8 +378,11 @@ class BolusRequests internal constructor(
     private suspend fun unloggedCancel(bolusId: String) {
         val bolus = log[bolusId] ?: return
         val x = bolus.pumpBolusId ?: return
-        if (bolus.pumpSid != pump.pumpSid) return
-        Timber.w("BolusRequests: the request log cannot be written; cancelling $bolusId on the pump unrecorded")
+        if (bolus.pumpSid == pump.pumpSid) unloggedCancel(x)
+    }
+
+    private suspend fun unloggedCancel(x: Int) {
+        Timber.w("BolusRequests: the request log cannot be written; cancelling $x on the pump unrecorded")
         try {
             exchange.session(urgent = true) {
                 ask(CancelBolusRequest(x), CancelBolusResponse::class.java) { it.bolusId == x }
@@ -336,7 +390,7 @@ class BolusRequests internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.e(e, "BolusRequests: unrecorded cancel of $bolusId failed")
+            Timber.e(e, "BolusRequests: unrecorded cancel of $x failed")
         }
     }
 
@@ -371,14 +425,17 @@ class BolusRequests internal constructor(
             return@session giveBack(x, record.id)
         }
         val request = InitiateBolusRequest(
-            record.hundredths * 10L,
+            record.atOnceMilliunits,
             x,
-            // The bolus type, 8, plus 1 with carbs. In numbers: PumpX2 1.9.3 gave its labels for these other values.
-            if (record.grams > 0) 9 else 8,
+            // The bolus type, 8, plus 1 with carbs and 4 with a later part. In numbers: PumpX2 1.9.3 gave its labels for these other values.
+            8 + (if (record.grams > 0) 1 else 0) + (if (record.later != null) 4 else 0),
             if (record.grams > 0) record.hundredths * 10L else 0L,
             0L,
             record.grams,
             0,
+            0L,
+            (record.later?.hundredths ?: 0) * 10L,
+            (record.later?.minutes ?: 0) * 60L,
             0L,
         )
         // The last moment before insulin: record that the pump may get it, or stop here.
@@ -416,7 +473,7 @@ class BolusRequests internal constructor(
     private fun finish(id: String, outcome: Outcome) = synchronized(state) {
         val r = log[id]!!
         // A cancel may have moved the bolus on while the pump was asked.
-        if (r.outcome == SENDING) log.write(r.copy(outcome = outcome, running = outcome == SENT))
+        if (r.outcome == SENDING) log.write(r.copy(outcome = outcome, running = outcome == SENT && r.atOnceMilliunits > 0))
     }
 
     /** What the pump says about its current and last bolus; null where it did not answer. */
@@ -424,8 +481,14 @@ class BolusRequests internal constructor(
         /** The pump is delivering some bolus, or about to. */
         val running get() = current != null && current.status != CurrentBolusStatus.ALREADY_DELIVERED_OR_INVALID
         fun runs(x: Int) = running && current!!.bolusId == x
-        /** The pump's last finished bolus is this one. */
-        fun stopped(x: Int) = last != null && last.bolusId == x
+        /** The pump's last finished bolus is this one; of an extended one, the part at once or the later part. */
+        fun names(x: Int) = last != null && last.bolusId == x
+        /** The report is of an extended bolus's later part alone: type 4, where the part at once has 8. One with both is no proof of either, so it counts as the part at once. */
+        private val ofLaterPart get() = last!!.bolusTypeBitmask and (4 or 8) == 4
+        /** All that [x] has given by that report, in thousandths, with [atOnce] what an extended one gives at once. */
+        fun delivered(x: Int, atOnce: Long?): Long? = if (!names(x)) null else last!!.deliveredVolume + if (atOnce != null && ofLaterPart) atOnce else 0
+        /** The same, once the pump shows that no more of [x] will come: the part at once of an extended one can be complete with the later part still to come. */
+        fun stopped(x: Int, atOnce: Long?): Long? = delivered(x, atOnce)?.takeIf { atOnce == null || ofLaterPart || last!!.bolusStatus !in setOf(BolusStatus.COMPLETE, null) }
     }
 
     private suspend fun PumpExchange.Session.read() = Seen(
@@ -440,7 +503,8 @@ class BolusRequests internal constructor(
      * running or as its last bolus; it is never inferred unsent, since the
      * last-bolus report can lag a finished bolus. An unresolved one stops
      * counting as in progress once the pump reads idle twice,
-     * [IDLE_RELEASE_MS] apart by [monoMs].
+     * [IDLE_RELEASE_MS] apart by [monoMs]. An extended one is in progress only for what it gives at once (#324): the pump may say that a
+     * bolus is running until its later part is over, hours on.
      */
     private fun settle(seen: Seen) {
         val sid = pump.pumpSid
@@ -450,18 +514,21 @@ class BolusRequests internal constructor(
             // A status from another pump says nothing about this bolus number; it still says whether that pump is busy.
             val samePump = sid != null && r.pumpSid == sid
             val runs = samePump && seen.runs(x)
-            val stopped = samePump && seen.stopped(x)
-            val delivered = if (stopped) seen.last!!.deliveredVolume else r.delivered
+            val atOnce = r.atOnceMilliunits.takeIf { r.later != null }
+            val over = samePump && seen.names(x)
+            val stopped = samePump && seen.stopped(x, atOnce) != null
+            val delivered = if (over) seen.delivered(x, atOnce) else r.delivered
+            val givesAtOnce = r.later == null || (r.atOnceMilliunits > 0 && r.delivered == null)
             var next = when (r.outcome) {
                 SENT -> when {
-                    runs -> r.copy(running = true)
-                    stopped -> r.copy(running = false, delivered = delivered)
+                    runs && givesAtOnce && !(over && r.later != null) -> r.copy(running = true)
+                    over -> r.copy(running = false, delivered = delivered)
                     samePump && seen.current != null -> r.copy(running = false)
                     else -> r
                 }
                 NO_ANSWER -> when {
-                    runs -> r.copy(outcome = SENT, running = true)
-                    stopped -> r.copy(outcome = SENT, running = false, delivered = delivered)
+                    runs && !(over && r.later != null) -> r.copy(outcome = SENT, running = givesAtOnce)
+                    over -> r.copy(outcome = SENT, running = false, delivered = delivered)
                     else -> r
                 }
                 CANCEL_NO_ANSWER -> if (stopped) r.copy(outcome = CANCELED, running = false, delivered = delivered) else r
@@ -569,6 +636,10 @@ class BolusRequests internal constructor(
             (!onAnotherPump() && ((unresolved() && !released) || (outcome == SENT && running)))
         )
 
+    /** Whether the pump takes this part of a bolus of [whole] hundredths later. */
+    private fun Later.fits(whole: Int): Boolean =
+        whole >= MIN_EXTENDED_HUNDREDTHS && hundredths in 1..whole && (whole - hundredths).let { it == 0 || it >= MIN_HUNDREDTHS } && minutes in LATER_MINUTES
+
     private fun Record.onAnotherPump(): Boolean {
         val connected = pump.pumpSid
         return pumpSid != null && connected != null && connected != pumpSid
@@ -579,6 +650,10 @@ class BolusRequests internal constructor(
         val MIN_HUNDREDTHS = (InitiateBolusRequest.MIN_BOLUS_MILLIUNITS / 10).toInt()
         /** The pump's largest bolus, 25 U, in hundredths. His own limit on the pump may be lower, and the pump then refuses. */
         const val MAX_HUNDREDTHS = 2_500
+        /** The pump's smallest extended bolus, 0.40 U in all, in hundredths. */
+        val MIN_EXTENDED_HUNDREDTHS = (InitiateBolusRequest.MIN_EXTENDED_BOLUS_MILLIUNITS / 10).toInt()
+        /** How long a later part can take. Tandem gives 8 hours as the longest. */
+        val LATER_MINUTES = 30..480
         const val LATE_AFTER_S = 60L
         const val AHEAD_UP_TO_S = 10L
         /** How far apart two idle reads must be, by the monotonic clock, before an unresolved bolus stops holding the pump. */
