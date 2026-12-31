@@ -193,7 +193,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             .mapNotNull { o -> food(o)?.ingredients?.single()?.takeIf { it.exact.carbs > 0 || byHand(o) || o.text("provider_type") == ESTIMATED } }
     }
 
-    /** His foods with all of [words] in their name, those with a figure missing too. */
+    /** His foods with all of [words] in their brand and name, those with a figure missing too. */
     fun search(words: String): List<Found> = parsed { searched(words).mapNotNull(::found) }
 
     private fun searched(words: String) =

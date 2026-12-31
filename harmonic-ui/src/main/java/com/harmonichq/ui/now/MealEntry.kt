@@ -216,9 +216,9 @@ internal class MealEntry(
         /** Its carbs may have been used after a save that failed: they are not offered once it is saved. */
         var spent by mutableStateOf(false)
 
-        /** The answers for this meal, by the words they are for: the estimates, and what Claude [sorted]. Those asked for and not yet answered, and those paid for. */
-        val asked = mutableSetOf<String>()
-        val paid = mutableMapOf<String, Meal>()
+        /** The answers for this meal, by the words they are for: the estimates, with the restaurant or maker too, and what Claude [sorted]. Those asked for and not yet answered, and those paid for. */
+        val asked = mutableSetOf<Pair<String, String?>>()
+        val paid = mutableMapOf<Pair<String, String?>, Meal>()
         val sorting = mutableSetOf<Pair<String, LocalDate>>()
         val sorted = mutableMapOf<Asked, Sorted>()
 
@@ -887,13 +887,13 @@ internal class MealEntry(
         val at = (stage as? Stage.Fix)?.let { s -> rows.find { it.id == s.id && it.estimable } } ?: return
         draft.rows = rows.map { if (it.id == at.id) it.copy(failure = null, asked = null, pointed = true) else it }
         stage = Stage.Table
-        estimate(draft, at.ask, at.brand)
+        estimate(draft, at.ask to at.brand)
     }
 
     /** This row for Claude, as of now, or for the estimate. */
     private fun Row.asking(claude: Boolean) = copy(asked = if (claude) local(nowMs()).toLocalDate() else null)
 
-    private fun ask(mine: Draft, row: Row) = if (row.asked != null) sort(mine, row.words, row.asked) else estimate(mine, row.ask, row.brand)
+    private fun ask(mine: Draft, row: Row) = if (row.asked != null) sort(mine, row.words, row.asked) else estimate(mine, row.ask to row.brand)
 
     /**
      * Asks Claude what [typed], asked on [day], is, with the meals of his diary, his recipes and the foods he has saved. When one of them was not read it is read again, and when it still is
@@ -964,7 +964,7 @@ internal class MealEntry(
         if (!placed) return
         // His words can have named no food.
         if (mine === draft) emptied()
-        foods.map { ask(it) to it.brand }.distinctBy { it.first }.forEach { (ask, brand) -> estimate(mine, ask, brand) }
+        foods.map { ask(it) to it.brand }.distinct().forEach { estimate(mine, it) }
     }
 
     /** The foods of a past meal as rows, with the diary's figures. */
@@ -983,23 +983,23 @@ internal class MealEntry(
     private fun Row.lacking(food: Ingredient) =
         copy(failure = MealFailure.NoAmount, product = food.exact.run { Product(food.name, food.amount, food.unit, serving = null, listOf(calories, carbs, protein, fat), food.others, food.known) })
 
-    /** Every row waiting for [typed] gets the answer: one estimate for the same words. */
-    private fun estimate(mine: Draft, typed: String, brand: String?) {
-        mine.paid[typed]?.let { return answered(mine, typed, it) }
-        if (!mine.asked.add(typed)) return
+    /** Every row waiting for [of], words and the restaurant or maker he named, gets the answer: one estimate for the same. */
+    private fun estimate(mine: Draft, of: Pair<String, String?>) {
+        mine.paid[of]?.let { return answered(mine, of, it) }
+        if (!mine.asked.add(of)) return
         scope.launch {
-            val why = failing { mine.paid[typed] = link.estimate(typed, brand) }
-            mine.asked -= typed
-            if (why == null) answered(mine, typed, mine.paid.getValue(typed))
-            else mine.rows = mine.rows.map { if (it.estimates(typed)) it.copy(failure = why) else it }
+            val why = failing { mine.paid[of] = link.estimate(of.first, of.second) }
+            mine.asked -= of
+            if (why == null) answered(mine, of, mine.paid.getValue(of))
+            else mine.rows = mine.rows.map { if (it.estimates(of)) it.copy(failure = why) else it }
         }
     }
 
-    private fun Row.estimates(typed: String) = waiting && asked == null && ask == typed
+    private fun Row.estimates(of: Pair<String, String?>) = waiting && asked == null && ask to brand == of
 
-    private fun answered(mine: Draft, typed: String, meal: Meal) {
+    private fun answered(mine: Draft, of: Pair<String, String?>, meal: Meal) {
         mine.rows = mine.rows.map { row ->
-            if (!row.estimates(typed)) return@map row
+            if (!row.estimates(of)) return@map row
             // Words that point at another meal do not go with this one, nor are they its name: they would find it for that meal tomorrow.
             val food = Row(++lastId, if (row.pointed) "" else row.words, from = From.Estimated, mealtime = row.mealtime, sentence = row.sentence, ask = "", called = if (row.pointed) meal.name else row.called, estimate = meal)
             if (meal.ingredients.size == 1) food.copy(food = meal.asOne(food.name)) else food.of(meal.ingredients.map { Row(++lastId, food = it, from = From.Estimated) })

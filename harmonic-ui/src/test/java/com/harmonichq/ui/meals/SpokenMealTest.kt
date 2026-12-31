@@ -145,7 +145,7 @@ class SpokenMealTest {
     @Test
     fun aSavedFoodHasItsOwnFiguresAndARestaurantIsEachFoods() {
         meals.library = listOf(FakeMeals.DELUXE)
-        meals.estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI
+        meals.estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI.run { copy(ingredients = ingredients.map { it.copy(brand = "Burger Barn") }) }
         claude.parts = { listOf(Said.Saved("Burger Barn spicy deluxe", FakeMeals.DELUXE, Much(230.0, Much.Counts.Measure, "g"), guessed = true), Said.Food("half a medium fry", "medium fry", "Burger Barn")) }
         open()
         val heard = speak("Burger Barn spicy deluxe, half a medium fry")
@@ -153,7 +153,15 @@ class SpokenMealTest {
         assertEquals(listOf(FakeMeals.DELUXE), claude.givenFoods)
         assertEquals(listOf("Burger Barn half a medium fry"), meals.asked)
         save()
-        assertEquals(listOf(55, 5), meals.saved.single().first.ingredients.map { it.macros.carbs })
+        assertEquals(listOf(55 to "Burger Barn", 5 to "Burger Barn"), meals.saved.single().first.ingredients.map { it.macros.carbs to it.brand })
+    }
+
+    @Test
+    fun savedFoodsThatCouldNotBeReadStopTheCall() {
+        meals.libraryFailure = MealFailure.CantReach
+        open()
+        assertNull(speak("a cookie").total)
+        assertTrue(claude.asked.isEmpty() && meals.asked.isEmpty())
     }
 
     /** What the phone keeps of it (#453). */

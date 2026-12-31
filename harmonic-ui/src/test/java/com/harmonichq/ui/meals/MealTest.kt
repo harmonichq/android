@@ -1762,6 +1762,33 @@ class MealTest {
     }
 
     @Test
+    fun aRestaurantHeNamesOnceIsEachFoodsAndIsSavedWithIt() {
+        said({ Said.Food("Burger Barn spicy deluxe", "spicy deluxe", "Burger Barn") }, { Said.Food("half a medium fry", "medium fry", "Burger Barn") })
+        val meals = FakeMeals().apply { estimates["Burger Barn spicy deluxe"] = FakeMeals.COOKIE.its("Burger Barn"); estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI.its("Burger Barn"); past = lunches().past }
+        meal(meals)
+        add(BARN)
+        assertEquals(listOf("Burger Barn spicy deluxe", "Burger Barn half a medium fry") to listOf("Burger Barn", "Burger Barn"), meals.asked to meals.brands)
+        assertEquals(listOf("Spicy deluxe" to "Burger Barn", "Medium fry" to "Burger Barn"), approved(meals, 33).ingredients.map { it.name to it.brand })
+    }
+
+    /** As SparkyFitness answers when it is asked with a restaurant. */
+    private fun Meal.its(brand: String) = copy(ingredients = ingredients.map { it.copy(brand = brand) })
+
+    @Test
+    fun theSameWordsOfARestaurantAreAnotherEstimate() {
+        said({ Said.Food("Burger Barn fries", "fries", "Burger Barn") })
+        val claude = claude!!.apply { failure = MealFailure.TooSlow }
+        val meals = lunches().apply { estimates["Burger Barn fries"] = FakeMeals.COOKIE }
+        meal(meals)
+        add("Burger Barn fries")
+        pick("Burger Barn fries")
+        tap("Estimate")
+        claude.failure = null
+        add("Burger Barn fries")
+        assertEquals("the first had no restaurant to go by", listOf(null, "Burger Barn"), meals.brands)
+    }
+
+    @Test
     fun aGuessedAmountIsUnsureUntilHeGivesOne() {
         val meals = barn(guessed = true)
         assertTrue(shows("230 g, unsure"))

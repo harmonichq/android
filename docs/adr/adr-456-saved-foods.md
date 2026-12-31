@@ -19,5 +19,6 @@ SparkyFitness has the foods he has saved, with figures he has checked. Typing "a
 ## Consequences
 
 - Each sentence sends his saved foods along, so it costs more tokens. How many has not been measured.
-- A soda water imported with a true 0 g is estimated, or found under Matches.
+- A soda water imported with a true 0 g is estimated, or found under Matches. SparkyFitness can still match an estimate to an imported food with 0 g by its name, as it could before. That is not changed here.
+- One call reads up to 1000 foods. Past that, the last ones by name would be missing.
 - The figures of a saved food are only as good as they were when it was saved.
