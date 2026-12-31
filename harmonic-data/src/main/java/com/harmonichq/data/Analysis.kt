@@ -83,8 +83,8 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
 
     companion object {
         /** Changes when the answer to the same history does, so that one kept from an earlier version of the app is worked out again. */
-        private const val OVERVIEW = "3"
-        private const val INSIGHTS = "3"
+        private const val OVERVIEW = "4"
+        private const val INSIGHTS = "4"
     }
 }
 
