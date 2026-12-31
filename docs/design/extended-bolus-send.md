@@ -1,5 +1,5 @@
 # Sending and stopping an extended bolus (#324)
-Status: draft, for the coordinator to lock in Connor's place. The structure was approved by the coordinator on 2026-12-31.
+Status: locked 2026-12-31 by the coordinator, on Connor's instruction: "I don't want to lock anything just do it following the design process".
 Embodiment: shipped (revise). [harmonic-app.md](harmonic-app.md), [bolus-correction.md](bolus-correction.md) and [extended-boluses.md](extended-boluses.md) hold for everything not named here.
 Pictures: `mockups/now/es1-send.png` and `es2-running.png`, drawn over the app's own by `mockups/extended_send.py`. Every value in them is made up.
 

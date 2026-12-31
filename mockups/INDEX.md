@@ -19,4 +19,4 @@
 - food · shipped, revised for #443, locked · #431 · docs/design/food.md · mockups/now/fd1-bar.png, fd2-meals.png, fd3-next.png (directions), fd4-food.png to fd26-calendar.png
 - watch-meal · locked 2026-12-30, built · #430 · docs/design/watch-meal.md · mockups/now/wm1-home.png to wm22-changed.png (wm7-meal-a and wm8-meal-end-a are the direction not taken)
 - extended-boluses · shipped, locked 2026-12-31 · #324 · docs/design/extended-boluses.md · mockups/now/eb1-day.png, eb2-forecast.png
-- extended-bolus-send · draft · docs/design/extended-bolus-send.md · mockups/now/es1-send.png, es2-running.png (#324)
+- extended-bolus-send · locked 2026-12-31 · docs/design/extended-bolus-send.md · mockups/now/es1-send.png, es2-running.png (#324)
