@@ -118,7 +118,8 @@ data class Cgm(val t: LocalDateTime, val bg: Double, val stretch: Int = 0)
 /**
  * A delivered bolus; [carbs] is null or 0 for a correction. [suggested]: he delivered it from a
  * suggestion. [preBolus]: it was a pre-bolus, [minutes] before its Finish, or null when no meal followed.
- * [controlIq]: Control-IQ gave it by itself.
+ * [controlIq]: Control-IQ gave it by itself. [extended]: some of it was to come later, which took [laterMinutes];
+ * while it runs, [running], [insulin] is what it has given so far. With neither, the later part is not known (#324).
  */
 data class Bolus(
     val t: LocalDateTime,
@@ -131,6 +132,8 @@ data class Bolus(
     val minutes: Int? = null,
     val stretch: Int = 0,
     val controlIq: Boolean = false,
+    val laterMinutes: Int? = null,
+    val running: Boolean = false,
 )
 
 /** One basal row: what Control-IQ delivered ([basalRate], U/h) against the pump profile's rate. */

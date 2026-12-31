@@ -24,6 +24,7 @@ import com.harmonichq.ui.day.RISE_THU
 import com.harmonichq.ui.day.SUNDAY
 import com.harmonichq.ui.day.bunched
 import com.harmonichq.ui.day.counted
+import com.harmonichq.ui.day.extended
 import com.harmonichq.ui.day.dayState
 import com.harmonichq.ui.day.sunday
 import com.harmonichq.ui.day.travelled
@@ -65,6 +66,8 @@ class DayPictureTests {
     }))
     /** A pre-bolus 18 minutes before the 1:12 PM meal, its own row with the minutes, as in pb7-final. */
     @Test fun day_preBolus() = day(dayState(day = sunday(preBolus = 18))) { rule.onNodeWithText("Pre-bolus").performScrollTo() }
+    /** #324: finished, stopped early and counted by Insights, with a part the phone does not have, and still running. */
+    @Test fun day_extended() = day(dayState(day = extended())) { rule.onNodeWithText("Extended, 2 h").performScrollTo(); rule.onNodeWithText("Extended, so far").performScrollTo() }
     @Test fun day_today() = day(dayState(day = sunday(until = LocalTime.of(14, 27))))
     /** w1-working.png, right: the day shown is older than the store, "Updating" beside the gear. */
     @Test fun day_updating() = day(dayState(day = sunday(until = LocalTime.of(14, 27)))) { it.updating = true }

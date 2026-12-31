@@ -255,6 +255,7 @@ sealed interface ForecastNow {
      * numbers is stairs (#421).
      * [checked] is that the reading could be used and carbs were worked out from it: without it, no bolus and no carbs
      * do not mean that none are needed. [missedBasal] is the part of [stillNeeded] that is basal missed while the pump was stopped, hundredths; null with none (#378).
+     * [extendedToCome] is what an extended bolus that runs is still to give, hundredths, taken off [stillNeeded] too and not in [bolusInsulinActing]; null with none (#324).
      * [exercise] is that Control-IQ's Exercise held a bolus back (#376).
      */
     data class Answer(
@@ -278,6 +279,7 @@ sealed interface ForecastNow {
         val checked: Boolean = false,
         val missedBasal: Int? = null,
         val exercise: Boolean = false,
+        val extendedToCome: Int? = null,
     ) : Said {
         /** The first of the lock's short reasons that fits, or none. */
         val reason: Reason? get() = when {

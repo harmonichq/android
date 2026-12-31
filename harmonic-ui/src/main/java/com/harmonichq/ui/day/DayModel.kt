@@ -20,8 +20,8 @@ import kotlin.math.floor
  * unless a bolus sits in the same minute, which then carries the habits' titles itself.
  */
 internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
-    class Meal(t: LocalDateTime, val insulin: Double, val carbs: Double, val habits: List<String>, stretch: Int = 0) : DayEvent(t, stretch)
-    class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false, stretch: Int = 0, val controlIq: Boolean = false) : DayEvent(t, stretch)
+    class Meal(t: LocalDateTime, val insulin: Double, val carbs: Double, val habits: List<String>, stretch: Int = 0, val extended: String? = null) : DayEvent(t, stretch)
+    class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false, stretch: Int = 0, val controlIq: Boolean = false, val extended: String? = null) : DayEvent(t, stretch)
     /** [minutes] to its meal, or null when it ended without one. */
     class PreBolus(t: LocalDateTime, val insulin: Double, val minutes: Int?, stretch: Int = 0) : DayEvent(t, stretch)
     class Carbs(val entry: CarbEntry) : DayEvent(entry.t, entry.stretch) {
@@ -43,6 +43,9 @@ internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
             is Pattern -> habits.first()
         }
 
+    /** The small lines under its name: how its later part went, and each habit it counted toward. */
+    val under: List<String> get() = listOfNotNull(when (this) { is Meal -> extended; is Correction -> extended; else -> null }) + causes
+
     /** Each habit it counted toward. */
     val causes: List<String> get() = when (this) { is Meal -> habits; is Correction -> habits; is Pattern -> habits; else -> emptyList() }
 }
@@ -54,6 +57,15 @@ data class EventMark(val t: LocalDateTime, val told: LocalDateTime, val causes: 
     internal fun row(events: List<DayEvent>): DayEvent? =
         events.firstOrNull { e -> e.t.truncatedTo(ChronoUnit.MINUTES) == told.truncatedTo(ChronoUnit.MINUTES) && e.causes.any { it in causes } }
 }
+
+/** How an extended bolus's later part went, in the row's words; null for any other bolus. */
+private val Bolus.laterPart: String?
+    get() = when {
+        !extended -> null
+        running -> "Extended, so far"
+        laterMinutes == null -> "Extended, part missing"
+        else -> "Extended, ${listOfNotNull((laterMinutes / 60).takeIf { it > 0 }?.let { "$it h" }, (laterMinutes % 60).takeIf { it > 0 || laterMinutes == 0 }?.let { "$it min" }).joinToString(" ")}"
+    }
 
 /** The day's events in the order they were lived. */
 internal fun DayAnswer.events(): List<DayEvent> {
@@ -68,7 +80,7 @@ internal fun DayAnswer.events(): List<DayEvent> {
         val counted = habits.remove(minute(b.t, b.stretch))?.second.orEmpty()
         val carbs = b.carbs
         if (b.preBolus) DayEvent.PreBolus(b.t, b.insulin, b.minutes, b.stretch)
-        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted, b.stretch) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested, b.stretch, b.controlIq)
+        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted, b.stretch, b.laterPart) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested, b.stretch, b.controlIq, b.laterPart)
     }
     val patterns = habits.values.map { (f, titles) -> DayEvent.Pattern(f.t, titles, f.stretch) }
     val logged = carbEntries.map { DayEvent.Carbs(it) }
