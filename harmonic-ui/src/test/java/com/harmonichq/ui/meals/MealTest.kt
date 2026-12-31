@@ -1761,6 +1761,60 @@ class MealTest {
         assertTrue("nothing is estimated", meals.asked.isEmpty())
     }
 
+    /** He corrects a saved food in its panel. 230 g of it has 55 g. */
+    private fun fixed(much: Much? = Much(230.0, Counts.Measure, "g"), change: () -> Unit): Meal {
+        val meals = kitchen { Said.Saved("a spicy deluxe", FakeMeals.DELUXE, much) }
+        add("a spicy deluxe")
+        pick("230 g, saved food")
+        change()
+        tap("Done")
+        return approved(meals, 60)
+    }
+
+    @Test
+    fun aFigureHeCorrectsOfASavedFoodIsSavedAsThatFood() {
+        val food = fixed { field("Carbs").performTextReplacement("60") }.ingredients.single()
+        assertEquals(FakeMeals.DELUXE.known!!.copy(corrected = true) to "Burger Barn", food.known to food.brand)
+        assertEquals("the figures he left are as exact as they were", 552.0, food.exact.calories, 1e-9)
+    }
+
+    /** The diary has [food] as a meal of two days ago, and the saved food has 55 g in 230 g. */
+    private fun again(meals: FakeMeals, food: Ingredient): Ingredient {
+        val entry = food.copy(known = food.known!!.copy(earlier = true, corrected = false))
+        meals.past = listOf(PastMeal("p deluxe", Meal("Deluxe lunch", listOf(entry)), today.minusDays(2), "lunch", LocalTime.of(12, 40)))
+        meals.library = listOf(FakeMeals.DELUXE)
+        meals.saved.clear()
+        reopen()
+        had("Deluxe lunch")
+        return approved(meals, food.macros.carbs).ingredients.single().also { assertEquals("it corrects nothing", entry.known, it.known) }
+    }
+
+    @Test
+    fun aMealAddedAgainFromTheDiaryHasTheCorrectedCarbs() {
+        val meals = kitchen { Said.Saved("a spicy deluxe", FakeMeals.DELUXE, Much(230.0, Counts.Measure, "g")) }
+        add("a spicy deluxe")
+        pick("230 g, saved food")
+        field("Carbs").performTextReplacement("60")
+        tap("Done")
+        assertEquals(60, again(meals, approved(meals, 60).ingredients.single()).macros.carbs)
+    }
+
+    @Test
+    fun aDiaryEntryHeCorrectedOnFoodKeepsItsOwnFigures() {
+        val meals = FakeMeals()
+        meal(meals)
+        val entry = FakeMeals.DELUXE.scaled(230.0).let { it.copy(macros = it.macros.copy(carbs = 48), exact = it.exact.copy(carbs = 48.0)) }
+        assertEquals(48, again(meals, entry).macros.carbs)
+    }
+
+    @Test
+    fun anotherAmountOfASavedFoodCorrectsNothing() =
+        assertEquals(FakeMeals.DELUXE.known, fixed { field("Amount").performTextReplacement("250") }.ingredients.single().known)
+
+    @Test
+    fun aSavedFoodUnderAnotherNameIsANewOne() =
+        assertNull(fixed { field("Carbs").performTextReplacement("60"); rule.onNodeWithContentDescription("Name").performTextReplacement("Mild deluxe") }.ingredients.single().known)
+
     @Test
     fun aRestaurantHeNamesOnceIsEachFoodsAndIsSavedWithIt() {
         said({ Said.Food("Burger Barn spicy deluxe", "spicy deluxe", "Burger Barn") }, { Said.Food("half a medium fry", "medium fry", "Burger Barn") })
@@ -1797,6 +1851,14 @@ class MealTest {
         tap("Done")
         assertTrue(shows("200 g, saved food") && !has("unsure"))
         approved(meals, 53)
+    }
+
+    @Test
+    fun aGuessedAmountHeLeavesAsItIsIsHis() {
+        barn(guessed = true)
+        pick("230 g, unsure")
+        tap("Done")
+        assertTrue(shows("230 g, saved food") && !has("unsure"))
     }
 
     @Test

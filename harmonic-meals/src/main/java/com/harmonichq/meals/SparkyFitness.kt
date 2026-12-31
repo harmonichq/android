@@ -2,6 +2,7 @@ package com.harmonichq.meals
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
@@ -275,7 +276,22 @@ class SparkyFitness(private val address: String, private val key: String, privat
     fun add(meal: Meal, at: LocalDateTime, mealtime: Mealtime): String? {
         val time = at.truncatedTo(ChronoUnit.SECONDS)
         val lows = if (mealtime == Mealtime.BloodSugar) lows() ?: throw MealException(MealFailure.NoLows) else null
-        val (foods, failure) = sideBySide(meal.ingredients) { if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it }
+        // Before the save, which logs a food with the figures it has by then.
+        val correct = meal.ingredients.filter { it.known?.corrected == true }.distinctBy { it.known!!.variantId }
+        val (kept, refused) = sideBySide(correct, ::correct)
+        refused?.let { throw it }
+        val now = correct.map { it.known!!.variantId }.zip(kept).toMap()
+        val (foods, failure) = sideBySide(meal.ingredients) {
+            val variant = it.known?.variantId
+            val stands = when {
+                variant == null -> true
+                now[variant] == false -> false
+                correct.any { one -> one === it } -> true
+                it.known.earlier || variant in now -> unchanged(it)
+                else -> true
+            }
+            if (stands) it else it.copy(known = null)
+        }
         failure?.let { throw it }
         val body = JsonObject().apply {
             addProperty("mode", "grouped")
@@ -297,6 +313,31 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /** [meal] as eaten at [at] in the diary, or null when it does not have it. */
     fun find(meal: Meal, at: LocalDateTime): Kept? =
         meals(at.toLocalDate()).find { it.text("name")?.trim() == kept(meal.name) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }?.let { Kept(it.text("id")) }
+
+    /** Gives the food [i] is of the figures he approved, for the food's own serving. False when it cannot have them: it is gone, not his, or in another unit now. */
+    private fun correct(i: Ingredient): Boolean {
+        val known = i.known!!
+        try {
+            val food = parsed { call("GET", "/api/foods/food-variants/${known.variantId}", null, timeoutMs).asJsonObject }
+            if (food.text("serving_unit") != i.unit) return false
+            val his = parsed { i.exact * (food.servingSize() / i.amount) }
+            call("PUT", "/api/foods/food-variants/${known.variantId}", JsonObject().apply {
+                addProperty("food_id", known.foodId)
+                addProperty("calories", his.calories)
+                addProperty("carbs", his.carbs)
+                addProperty("protein", his.protein)
+                addProperty("fat", his.fat)
+                addProperty("source", "manual")
+                // No longer an estimate.
+                add("ai_confidence", JsonNull.INSTANCE)
+            }, timeoutMs)
+        } catch (e: Gone) {
+            return false
+        } catch (e: NotHis) {
+            return false
+        }
+        return true
+    }
 
     /** Whether the food [i] is of still has its figures: SparkyFitness would log it with the food's own, not with those he approved. */
     private fun unchanged(i: Ingredient): Boolean {
@@ -338,6 +379,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /** SparkyFitness no longer has the food or the entry. */
     private class Gone : MealException(MealFailure.Failed)
 
+    /** The food is someone else's, such as one his family shares with him. */
+    private class NotHis : MealException(MealFailure.Failed)
+
     private fun failure(status: Int, text: String): MealException {
         val said = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
         return MealException(when (said?.text("code")) {
@@ -346,7 +390,10 @@ class SparkyFitness(private val address: String, private val key: String, privat
             "TIMEOUT" -> MealFailure.TooSlow
             null -> when (status) {
                 401 -> MealFailure.KeyRefused
-                403 -> if (said?.text("error")?.contains("read-only") == true) MealFailure.ReadOnlyKey else MealFailure.KeyRefused
+                403 -> said?.text("error").orEmpty().let {
+                    if (it.startsWith("Forbidden: You do not have permission to update this food")) return NotHis()
+                    if ("read-only" in it) MealFailure.ReadOnlyKey else MealFailure.KeyRefused
+                }
                 404 -> if ((said?.text("error") ?: said?.text("message"))?.contains("not found") == true) return Gone() else MealFailure.CantReach
                 // Something in front of the server, a sign-in page or a proxy with nothing behind it.
                 in 300..399, 502, 503 -> MealFailure.CantReach

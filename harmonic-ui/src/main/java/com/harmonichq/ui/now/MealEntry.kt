@@ -1104,8 +1104,8 @@ internal class MealEntry(
                 val his = had == null || (if (had.amount > 0) had.scaled(food.amount) else had).macros != food.macros
                 // Another amount of what a label counts is said as the first was.
                 val worded = (r.product?.takeIf { it.lacks == null && food.amount != r.food?.amount }?.worded(food) ?: food)
-                    // A saved food was unsure only of its amount, which is his now.
-                    .let { if (r.from == From.SavedFood && it.amount != r.food?.amount) it.copy(unsure = false) else it }
+                    // A saved food was unsure only of its amount, which is his now, also when he leaves it as it was.
+                    .let { if (r.from == From.SavedFood) it.copy(unsure = false) else it }
                     .let { it.copy(brand = it.brand ?: r.brand) }
                 // Words that point at another meal, or may, are not this one's: they would find it for that meal tomorrow.
                 r.copy(words = if (r.unnamed) "" else r.words, food = worded, failure = null, asked = null, from = if (his) null else r.from, part = r.part?.takeIf { food.name == r.name })

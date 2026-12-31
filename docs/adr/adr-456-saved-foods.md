@@ -15,9 +15,16 @@ SparkyFitness has the foods he has saved, with figures he has checked. Typing "a
 5. **A food of the same name from somewhere else is not the one he named.** SparkyFitness matches an estimate to a saved food by name alone, so that match counts only when its brand is the restaurant he named. Otherwise the estimate's own figures stand.
 6. **A saved food counts only with every figure listed.** SparkyFitness keeps 0 for a carb figure a product database does not have, so an imported food with 0 g is left out, as with a barcode (ADR 419, 8). One he made by hand, or one the app saved, may have 0 g.
 7. **When the saved foods cannot be read, Claude is not asked,** as with the diary and the recipes. An estimate in place of a food he has saved would look like that food.
+8. **A figure he corrects in Meal corrects the food.** When the meal is saved, SparkyFitness's food gets the four figures he approved, worked back to its own serving, and the next meal has them. Before, a corrected food was saved as a second one beside the wrong one. The correction goes before the meal, since SparkyFitness logs a food with the figures it has by then. If it fails, nothing is saved. The food no longer counts as an estimate.
+9. **Some foods cannot be corrected, and those are saved as new ones, as before:** one that is gone, one kept in another unit by now, and one that is someone else's. A food under another name is a new one too. A new amount corrects nothing.
+10. **What is logged is still what he approved** (ADR 410, 8). When the same food is in a meal twice and one is corrected, the other keeps the figures it was shown with, as a new food if they differ.
 
 ## Consequences
 
+- No copy of the old figures is kept. Meals already in the diary keep theirs.
+- A correction stays when the meal's own save then fails. Try again sends it again.
+- Eating a meal again from before a correction shows and saves its old figures, as a second food.
+- A figure corrected in a small amount is coarse for the whole serving: 4 g in 5 g of syrup is 80 g in 100 g.
 - Each sentence sends his saved foods along, so it costs more tokens. How many has not been measured.
 - A soda water imported with a true 0 g is estimated, or found under Matches. SparkyFitness can still match an estimate to an imported food with 0 g by its name, as it could before. That is not changed here.
 - One call reads up to 1000 foods. Past that, the last ones by name would be missing.

@@ -31,8 +31,11 @@ data class Exact(val calories: Double, val carbs: Double, val protein: Double, v
     internal fun near(o: Exact) = listOf(calories - o.calories, carbs - o.carbs, protein - o.protein, fat - o.fat).all { abs(it) < 0.01 }
 }
 
-/** A food SparkyFitness already has, by its ids there. [earlier]: the figures were read from the diary or a search, and the food may have changed since. */
-data class KnownFood(val foodId: String, val variantId: String, val earlier: Boolean = false)
+/**
+ * A food SparkyFitness already has, by its ids there. [earlier]: the figures were read from the diary or a search, and the food may have changed since.
+ * [corrected]: he changed a figure of it, which the food gets when the meal is saved.
+ */
+data class KnownFood(val foodId: String, val variantId: String, val earlier: Boolean = false, val corrected: Boolean = false)
 
 /** So much of a unit. */
 data class Measure(val amount: Double, val unit: String)
@@ -40,7 +43,7 @@ data class Measure(val amount: Double, val unit: String)
 /**
  * One ingredient as eaten: [portion] in words, [amount] in [unit], its [macros]. [unsure] is the model's own low
  * confidence. [others] are its other nutrients by SparkyFitness's names, for the diary only. [known] is the food
- * in SparkyFitness that [macros] come from; none once he has changed a figure. [exact] is [macros] before rounding.
+ * in SparkyFitness that [macros] come from, or that he corrects with them. [exact] is [macros] before rounding.
  * [weighs] is what [amount] comes to, when it is counted and the label gives both: 1 bar, 40 g. [brand] is the restaurant or maker, when he or the food names one.
  */
 data class Ingredient(
@@ -56,7 +59,7 @@ data class Ingredient(
     val weighs: Measure? = null,
     val brand: String? = null,
 ) {
-    /** With the figures he typed. The food they came from no longer has them. One he left alone stays as exact as it was. */
+    /** With the figures he typed, which correct the food they came from. One he left alone stays as exact as it was. */
     fun with(typed: Macros): Ingredient {
         if (typed == macros) return this
         fun figure(typed: Int, shown: Int, exact: Double) = if (typed == shown) exact else typed.toDouble()
@@ -64,7 +67,7 @@ data class Ingredient(
             figure(typed.calories, macros.calories, exact.calories), figure(typed.carbs, macros.carbs, exact.carbs),
             figure(typed.protein, macros.protein, exact.protein), figure(typed.fat, macros.fat, exact.fat),
         )
-        return Ingredient(name, portion, amount, typed, others = others, unit = unit, exact = kept, weighs = weighs, brand = brand)
+        return copy(macros = typed, unsure = false, known = known?.copy(corrected = true), exact = kept)
     }
 
     /** Under the [name] he gave it. SparkyFitness logs a food of its own by that food's name, so this is no longer one. */

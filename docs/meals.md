@@ -40,6 +40,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `GET /api/foods/foods-paginated?foodFilter=mine&currentPage=1&itemsPerPage=1000&sortBy=name:asc` | all of his own saved foods (#456), in one call, each time Meal opens with a Claude key. One with a figure missing is left out, and so is one from a product database with 0 g of carbs, which may be a figure it does not have. Not yet tried on his server | nothing |
 | `GET /api/foods?broadMatch=true&name=` | his foods with the words he types, 0.4 s after he stops | nothing |
 | `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
+| `PUT /api/foods/food-variants/{id}` | gives a saved food the figures he corrected in Meal (#456), after the call above and before the meal is saved | nothing |
 | `GET /api/foods/barcode/{digits}` | the product with a barcode, from the foods saved there (his own and his family's), the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
 | `GET /api/daily-summary?date=` | a day's food for Food and for what Meal says is left (#431), below | nothing |
 | `GET /api/daily-summary/range?startDate=&endDate=` | the calories of up to 366 days, for the dots of Food's calendar (#443), below | nothing |
@@ -63,6 +64,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 - A meal has 25 foods at most, SparkyFitness's own limit.
 - A saved food is found by its name or its brand.
 - A past meal is found by its name, its ingredients, those words, or when he ate it ("lunch yesterday"). Every word he types must start one of them. This is not a reading of the sentence: "same as lunch yesterday" finds nothing in Matches. Add gives it to Claude, below.
+- **A figure he corrects of a saved food** goes to that food, for its own serving, just before the meal is saved. It is then no estimate there any more. If that fails, the meal is not saved. A food that is gone, in another unit now or not his is saved as a new food with his figures, and so is one he gives another name. Changing only the amount corrects nothing (#456).
 - SparkyFitness logs a food with the figures it has now. When a food from the diary has changed or is gone, the figures he approved are saved as a new food.
 - A past entry with a figure missing is not offered. Nor is one whose amount is in another unit than its serving, such as 2 cups by a serving of 100 g, which SparkyFitness can keep: its source has no way to compare them, and the figures would be wrong.
 - The names of days, and the foods checked before a save, are asked for 6 at a time (#443). When one fails no more are begun. The meals read by then are offered, with why the others are not.
@@ -74,7 +76,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 
 Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahead, these calls were made once on the real server with a made-up meal: the key check, one estimate (7 s), one save, and the look before a second save, which found the first. That save had no description, and each of its foods was new, in grams and per 100 g.
 
-**Not tried on the real server**, only read from the source and tested against a fake one: the call for his recipes, and a save of a share of one; the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+**Not tried on the real server**, only read from the source and tested against a fake one: the call for his recipes, and a save of a share of one; the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. Nor were the call for all of his saved foods and the correction of one (#456). The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
 
 ## A day's food (#431)
 
