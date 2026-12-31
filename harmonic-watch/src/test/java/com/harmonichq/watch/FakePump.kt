@@ -23,10 +23,11 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetRes
 /**
  * A pump with made-up numbers, answering at once, as the bolus layer and the
  * watch link both reach it. A cancelled bolus stops at [deliveredBeforeCancel]
- * thousandths of a unit.
+ * thousandths of a unit. An extended bolus's later part runs once [finish] has its
+ * part at once in, and a stop has given [laterBeforeStop] of it (#324).
  */
 class FakePump : PumpLink, WatchPump {
-    class Bolus(val id: Int, val requested: Long, var delivered: Long)
+    class Bolus(val id: Int, val requested: Long, var delivered: Long, val later: Long = 0, val type: Int = 0, val status: Int = 3)
 
     lateinit var phone: BolusRequests
 
@@ -40,6 +41,8 @@ class FakePump : PumpLink, WatchPump {
     override var lastBolus: PastBolus? = null
     var history = listOf(PastBolus(1_800_000_000L, 3215))
     var asked = 0
+    /** What the pump's history has running of an extended bolus. */
+    override var extended: WatchExtended? = null
 
     /** The history cannot be read, as a broken database might fail. */
     var historyFails = false
@@ -53,6 +56,9 @@ class FakePump : PumpLink, WatchPump {
     val boluses = mutableListOf<InitiateBolusRequest>()
     val carbs = mutableListOf<RemoteCarbEntryRequest>()
     var running: Bolus? = null
+    var laterPart: Bolus? = null
+    var laterBeforeStop = 500L
+    val stops = mutableListOf<Int>()
     var last = Bolus(id = 199, requested = 1000, delivered = 1000)
     var deliveredBeforeCancel = 1215L
     /** True: a cancel stops the bolus but its reply waits until [replyToCancel]. */
@@ -74,6 +80,7 @@ class FakePump : PumpLink, WatchPump {
     /** The running bolus finishes, all of it delivered. */
     fun finish() {
         last = running!!.also { it.delivered = it.requested }
+        if (last.later > 0) laterPart = Bolus(last.id, last.later, 0, type = 4, status = 0)
         running = null
     }
 
@@ -88,14 +95,20 @@ class FakePump : PumpLink, WatchPump {
             is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0).also { carbs += message }
             is InitiateBolusRequest -> {
                 boluses += message
-                running = Bolus(message.bolusID, message.totalVolume, 0)
+                running = Bolus(message.bolusID, message.totalVolume, 0, message.extendedVolume, type = if (message.extendedVolume > 0) 8 else 0)
                 InitiateBolusResponse(0, message.bolusID, 0).takeIf { answersBolus }
             }
             is CancelBolusRequest -> {
+                stops += message.bolusId
                 val r = running
+                val later = laterPart
                 if (r != null && r.id == message.bolusId) {
                     last = r.also { it.delivered = deliveredBeforeCancel }
                     running = null
+                    CancelBolusResponse(0, message.bolusId, 0)
+                } else if (later != null && later.id == message.bolusId) {
+                    last = later.also { it.delivered = laterBeforeStop }
+                    laterPart = null
                     CancelBolusResponse(0, message.bolusId, 0)
                 } else {
                     CancelBolusResponse(1, message.bolusId, 2)
@@ -105,7 +118,7 @@ class FakePump : PumpLink, WatchPump {
                 ?.let { CurrentBolusStatusResponse(1, it.id, 0, it.requested, 0, 0) }
                 ?: CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
             is LastBolusStatusV2Request ->
-                LastBolusStatusV2Response(0, last.id, 0, last.delivered, 3, 0, 0, 0, last.requested)
+                LastBolusStatusV2Response(0, last.id, 0, last.delivered, last.status, 0, last.type, 0, last.requested)
             else -> null
         }
         if (holdCancelReply && answer is CancelBolusResponse) heldReply = answer

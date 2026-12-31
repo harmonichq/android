@@ -1179,6 +1179,8 @@ class BolusRequestsTest {
         assertEquals("nor does a second one", CANCELED, r.phone.stopExtended("x2", r.sentAt(), 200, 2_250).outcome)
         assertEquals(1, r.stops)
         assertEquals(1, r.pump.boluses.size)
+        r.restart()
+        assertEquals("known by the pump's number, and no other", true to false, r.phone.stopped(200) to r.phone.stopped(201))
     }
 
     /** The part now was reported complete before the stop: that says nothing of the later part. */
@@ -1261,6 +1263,7 @@ class BolusRequestsTest {
         r.restart()
         assertEquals(answer, r.phone.stopExtended("x1", r.sentAt(), x, 1_000))
         assertEquals(1, r.stops)
+        assertTrue(r.phone.stopped(x))
         assertEquals(0, r.pump.boluses.size)
         assertNull(r.phone.current())
     }
@@ -1278,6 +1281,7 @@ class BolusRequestsTest {
         r.restart()
         assertEquals(CANCEL_NO_ANSWER, r.phone.stopExtended("x2", r.sentAt(), x, 1_000).outcome)
         assertEquals("one message for one id", 1, r.stops)
+        assertFalse("with no word from the pump it may still run", r.phone.stopped(x))
     }
 
     @Test

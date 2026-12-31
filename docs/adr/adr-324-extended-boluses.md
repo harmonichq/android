@@ -26,7 +26,7 @@ An extended bolus gives part of its insulin at once and the rest evenly over a t
 
 ## Sending and stopping one
 
-Harmonic sends one from the Bolus panel, by his Deliver alone, and stops one from Now ([extended-bolus-send.md](../design/extended-bolus-send.md)). It never suggests one. [ADR 7](adr-7-bolus-requests.md) holds: one id, one bolus.
+Harmonic sends one from the Bolus panel or the watch, by his Deliver alone, and stops one from Now or the watch ([extended-bolus-send.md](../design/extended-bolus-send.md), and the watch's own `docs/design/extended-bolus.md` in harmonichq/garmin). It never suggests one. [ADR 7](adr-7-bolus-requests.md) holds: one id, one bolus.
 
 1. **The message** has the part at once as its total, type 12 (8 standard and 4 extended), the later part in thousandths and its seconds. That is as Tandem's own app sends it, by two captures in PumpX2. Both have no carbs.
 2. **With carbs** the type is 13 and the food is the whole dose. No capture shows one, so this follows how an ordinary bolus has them. A pump that does not take it refuses it, and the panel says Not sent.
@@ -37,5 +37,7 @@ Harmonic sends one from the Bolus panel, by his Deliver alone, and stops one fro
 6. **Up to 8 hours, unchecked.** Tandem gives 8 hours for Control-IQ+, and 2 hours on a Mobi before software 7.9. The app does not read the software. A pump that refuses the time gives nothing.
 7. **The pump's separate extended-status question is not used.** PumpX2 has only empty samples of its answer.
 8. **A progress record's "asked for now" is taken to be all of the part at once,** a correction included. PumpX2 does not say so. If it leaves the correction out, what is still to come reads that much too small.
+9. **The watch sends the later part in hundredths, as it showed it,** and the bolus layer refuses a split the pump does not take. It offers one only to a phone whose state says `features` 2, as an older one would give all of it at once. A message with only half of the split is ignored whole.
+10. **What runs is worked out once** (`runningExtended`), for Now and the watch, from the pump's history. One stopped from either is gone from both at once: the bolus layer's log says so before the history does.
 
 No test shows what a real pump does with carbs in one, or answers during the later part. The first real one should be small and watched on the pump's own screen.

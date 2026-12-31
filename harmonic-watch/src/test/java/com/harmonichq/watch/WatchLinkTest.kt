@@ -107,6 +107,65 @@ class WatchLinkTest {
         assertNull(bolusInState())
     }
 
+    /** #324: the same message to the pump as the phone's own panel sends. */
+    @Test fun `an extended bolus is sent whole, with the part the watch showed for later`() {
+        repeat(2) { handle(request("bolus", "b1", "units" to 450, "carbs" to 45, "later" to 225, "minutes" to 120)) }
+        assertEquals("sent", last("result")["outcome"])
+        pump.boluses.single().run {
+            assertEquals(listOf(2_250L, 13L, 4_500L, 2_250L, 7_200L), listOf(totalVolume, bolusTypeBitmask.toLong(), foodVolume, extendedVolume, extendedSeconds))
+        }
+        assertEquals(450, bolusInState()!!["units"])
+    }
+
+    @Test fun `an extended bolus is never given all at once for want of a part of the message`() {
+        val whole = arrayOf<Pair<String, Any>>("units" to 450, "carbs" to 45)
+        val broken = listOf<List<Pair<String, Any>>>(
+            listOf("later" to 225), listOf("minutes" to 120), listOf("later" to "225", "minutes" to 120), listOf("later" to 225, "minutes" to "2 h"),
+            listOf("later" to 225, "minutes" to 120, "kind" to "preBolus", "target" to 80, "belowTarget" to 60),
+            listOf("later" to 225, "minutes" to 120, "kind" to "finish", "preBolusId" to "p1", "preBolus" to 60),
+        )
+        for ((i, more) in broken.withIndex()) handle(request("bolus", "b$i", *whole, *more.toTypedArray()))
+        assertTrue(sent.none { it["type"] == "result" })
+        assertTrue(pump.boluses.isEmpty())
+        // The pump takes 30 min to 8 h, and no part now of 0.01 to 0.04 U.
+        for ((i, no) in listOf(225 to 20, 225 to 510, 447 to 120, 500 to 120, 0 to 120).withIndex()) {
+            handle(request("bolus", "n$i", *whole, "later" to no.first, "minutes" to no.second))
+            assertEquals("notSent", last("result")["outcome"])
+        }
+        assertTrue(pump.boluses.isEmpty())
+    }
+
+    @Test fun `the state has the extended bolus that runs, whoever sent it, and a stop ends it once`() {
+        handle(request("refresh", "r1"))
+        assertFalse(last("state").containsKey("extended"))
+        handle(request("bolus", "b1", "units" to 450, "carbs" to 0, "later" to 225, "minutes" to 120))
+        pump.finish()
+        pump.extended = WatchExtended(200, 450, 2_250, 1_750, nowMs + 7_200_000)
+        handle(request("check", "c1", "bolusId" to "b1"))
+        val running = last("state")["extended"] as Map<*, *>
+        assertEquals(mapOf("bolus" to 200, "units" to 450, "atOnce" to 2_250, "toCome" to 1_750, "until" to (nowMs / 1000 + 7_200).toInt()), running)
+        assertNull("nothing runs of the part now", bolusInState())
+
+        for (id in listOf("x1", "x1", "x2")) {
+            handle(request("stopExtended", id, "bolus" to running["bolus"]!!, "atOnce" to running["atOnce"]!!))
+            assertEquals(listOf(id, "canceled", 2_750), listOf("id", "outcome", "delivered").map(last("result")::get))
+        }
+        assertEquals(listOf(200), pump.stops)
+        assertTrue(requests.stopped(200))
+    }
+
+    @Test fun `a stop that is malformed, late or not answered never says it stopped`() {
+        handle(request("stopExtended", "x1", "bolus" to 200))
+        handle(request("stopExtended", "x2", "atOnce" to 2_250))
+        assertTrue(sent.none { it["type"] == "result" })
+        handle(request("stopExtended", "x3", "bolus" to 200, "atOnce" to 2_250, sentAt = nowS() - 61))
+        assertEquals("cancelNoAnswer", last("result")["outcome"])
+        pump.connected = false
+        handle(request("stopExtended", "x4", "bolus" to 200, "atOnce" to 2_250))
+        assertEquals("cancelNoAnswer", last("result")["outcome"])
+        assertTrue(pump.stops.isEmpty())
+    }
+
     @Test fun `a cancel reports what the pump delivered, in thousandths`() {
         handle(request("bolus", "b1", "units" to 250, "carbs" to 0))
         handle(request("cancel", "x1", "bolusId" to "b1"))

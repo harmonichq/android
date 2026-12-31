@@ -3,6 +3,7 @@ package com.harmonichq.watch
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.BolusRequests
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
@@ -33,12 +34,18 @@ interface WatchPump {
     /** The pump's boluses from [sinceSec] (Unix seconds), oldest first. */
     suspend fun boluses(sinceSec: Long): List<PastBolus>
 
+    /** The extended bolus whose later part runs (#324), whoever sent it, by the history as [boluses] last read it; null for none. */
+    val extended: WatchExtended?
+
     /** Asks the pump for its insulin on board and boluses again; the answers arrive later. */
     fun ask()
 }
 
 /** A bolus the pump delivered: when (Unix seconds), and how much, in thousandths of a unit. */
 data class PastBolus(val time: Long, val milliunits: Long)
+
+/** An extended bolus, by the pump's number for it: [hundredths] in all, and what it gives at once and what is to come, until [untilMs]. */
+data class WatchExtended(val pumpBolus: Int, val hundredths: Int, val atOnceMilliunits: Long, val toComeMilliunits: Long, val untilMs: Long)
 
 /**
  * The phone side of the system spec's phone and watch messages (garmin
@@ -58,6 +65,9 @@ data class PastBolus(val time: Long, val milliunits: Long)
  * What Harmonic suggests (#316) is [advice]'s: the state shows it, and `deliver`, `logNeeded` and
  * `dismiss` act on it only while it stands. A watch app that predates it ignores those fields, and a
  * phone that predates it sends no `features`, so the watch does not ask.
+ *
+ * An extended bolus (#324) is a `bolus` with `later` and `minutes`, and `stopExtended` ends what is still to come of one. The watch sends the later
+ * part it showed, and the bolus layer refuses one the pump does not take.
  *
  * A meal he speaks into the watch (#430) comes as `sound`, which [sound] turns into words and [meals] into a meal. The watch has it saved
  * before a `bolus` or `carbs` names it, and that is acted on only if the meal's carbs can still be taken. A phone that cannot do it sends no `speak`.
@@ -112,6 +122,10 @@ class WatchLink(
             "cancel" -> {
                 val bolusId = m["bolusId"] as? String ?: return
                 act(id, Outcome.CANCEL_NO_ANSWER) { it.cancel(id, sentAt, bolusId) }
+            }
+            "stopExtended" -> {
+                val (pumpBolus, atOnce) = (int(m["bolus"]) ?: return) to (number(m["atOnce"]) ?: return)
+                act(id, Outcome.CANCEL_NO_ANSWER) { it.stopExtended(id, sentAt, pumpBolus, atOnce) }
             }
             "carbs" -> {
                 val grams = int(m["grams"]) ?: return
@@ -205,10 +219,12 @@ class WatchLink(
         return request().also { if (it == null || it.outcome == refusal) meals.giveBack(meal) else meals.fed(meal, id, bolus = refusal == Outcome.NOT_SENT, grams) }
     }
 
-    /** A bolus from the watch's panel, a pre-bolus or a Finish; null for a malformed one. */
+    /** A bolus from the watch's panel, a pre-bolus or a Finish; null for a malformed one. Without a later part he chose, all of it would be given at once. */
     private suspend fun bolus(m: Map<*, *>, id: String, sentAt: Long): Answer? {
         val units = int(m["units"]) ?: return null
         val carbs = int(m["carbs"]) ?: return null
+        val later = if ("later" !in m && "minutes" !in m) null else Later(int(m["later"]) ?: return null, int(m["minutes"]) ?: return null)
+        if (later != null && "kind" in m) return null
         when (m["kind"]) {
             PRE_BOLUS -> preBoluses?.sending(id, PreBoluses.Sending.Start(units, int(m["target"]) ?: return null, int(m["belowTarget"]) ?: return null))
             FINISH -> preBoluses?.sending(id, PreBoluses.Sending.Finish(units, m["preBolusId"] as? String ?: return null, carbs, int(m["preBolus"]) ?: return null))
@@ -224,7 +240,7 @@ class WatchLink(
         fun outdated() = finishes != null && outdated(finishes, from)
         return act(id, Outcome.NOT_SENT, answers = id, gone = { it.outcome == Outcome.NOT_SENT && outdated() }) { r ->
             val again = r.answered(id) != null
-            r.bolus(id, sentAt, units, carbs, stands = { !outdated() }).also { if (!again && from != null) advice?.sent(from.sentAs(units, it)) }
+            r.bolus(id, sentAt, units, carbs, later, stands = { !outdated() }).also { if (!again && from != null) advice?.sent(from.sentAs(units, it).copy(later = later)) }
         }
     }
 
@@ -273,8 +289,15 @@ class WatchLink(
         return requests.logCarbs(id, sentAt, grams).also { if (it.outcome == Outcome.LOGGED) advice?.logged(LoggedCarbs(id, sentAt, grams), candy, count, inDiary()) }
     }
 
-    /** True while a Harmonic bolus is in progress, so the state is worth sending often. */
-    fun bolusInProgress() = requests()?.current() != null
+    /** True while a Harmonic bolus is in progress, or the pump's history has yet to tell of an extended one's later part, so the state is worth sending often. */
+    fun bolusInProgress(): Boolean {
+        val requests = requests() ?: return false
+        return requests.current() != null ||
+            requests.extended().any { sent -> !sent.unanswered && sent.pumpBolusId?.let { it != toldExtended && !requests.stopped(it) } == true }
+    }
+
+    /** The pump's number of the extended bolus last in the state. */
+    @Volatile private var toldExtended: Int? = null
 
     /**
      * True when anything the watch's state shows, that the phone can learn of
@@ -304,7 +327,7 @@ class WatchLink(
         advice?.look()
     }
 
-    private fun known(): List<Any?> = listOf(pump.connected, pump.onBoardMilliunits, pump.lastBolus, requests()?.current(), preBoluses?.waiting()) +
+    private fun known(): List<Any?> = listOf(pump.connected, pump.onBoardMilliunits, pump.lastBolus, pump.extended, requests()?.current(), preBoluses?.waiting()) +
         listOf(asked(), advice?.forecast, advice?.carbsOnBoard, meals?.speak)
     @Volatile private var sentKnown: List<Any?>? = null
 
@@ -332,11 +355,12 @@ class WatchLink(
 
     /** Sends the watch the phone's state. [open]: what the watch app is to open on. */
     suspend fun sendState(open: String? = null) {
+        val nowMs = clockMs()
+        val boluses = pump.boluses(nowMs / 1000 - DAY_MS / 1000)
         sentKnown = known()
         val suggestion = suggestion()
         val carbsNeeded = advice?.carbsNeeded
         sentAsked = listOf(suggestion, carbsNeeded)
-        val nowMs = clockMs()
         val readings = glucose.since(nowMs - DAY_MS)
         val connected = pump.connected
         val state = linkedMapOf<String, Any>(
@@ -345,7 +369,7 @@ class WatchLink(
             "now" to (nowMs / 1000).toInt(),
             "readings" to readings.map { listOf((it.timeMs / 1000).toInt(), it.mgdl ?: bounds.getValue(it.bound)) },
             "trend" to (readings.lastOrNull()?.trend?.let(trends::getValue) ?: "none"),
-            "boluses" to pump.boluses(nowMs / 1000 - DAY_MS / 1000).map { listOf(it.time.toInt(), it.milliunits.toInt()) },
+            "boluses" to boluses.map { listOf(it.time.toInt(), it.milliunits.toInt()) },
             "pump" to connected,
         )
         pump.onBoardMilliunits?.takeIf { connected }?.let { state["iob"] = it.toInt() }
@@ -354,6 +378,12 @@ class WatchLink(
             state["bolus"] = linkedMapOf<String, Any>(
                 "id" to b.id, "units" to b.hundredths, "carbs" to b.carbs, "outcome" to b.outcome.wire, "running" to b.running,
             ).apply { b.deliveredMilliunits?.let { put("delivered", it.toInt()) } }
+        }
+        pump.extended?.let { e ->
+            toldExtended = e.pumpBolus
+            state["extended"] = linkedMapOf<String, Any>(
+                "bolus" to e.pumpBolus, "units" to e.hundredths, "atOnce" to e.atOnceMilliunits.toInt(), "toCome" to e.toComeMilliunits.toInt(), "until" to sec(e.untilMs),
+            )
         }
         preBoluses?.waiting()?.let { p ->
             state["preBolus"] = linkedMapOf<String, Any>("id" to p.id, "sentAt" to (p.sentMs / 1000).toInt(), "units" to p.hundredths)
@@ -476,8 +506,8 @@ class WatchLink(
     companion object {
         /** The messages' version: 2 since their units became hundredths. A message of any other is ignored. */
         const val VERSION = 2
-        /** In the state's `features`: this phone sends what Harmonic suggests, and takes the requests about it. */
-        const val FEATURES = 1
+        /** In the state's `features`: this phone sends what Harmonic suggests, and takes the requests about it. From 2 it takes an extended bolus too (#324): an older one would give all of it at once. */
+        const val FEATURES = 2
         /** A reading under this, mg/dL, is low. */
         private const val LOW_UNDER = 70
         /** The state's fields for what the phone asks of him, and the values of its `open`. */

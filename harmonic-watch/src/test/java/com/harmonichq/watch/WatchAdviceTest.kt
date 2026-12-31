@@ -3,6 +3,7 @@ package com.harmonichq.watch
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.BolusRequests
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.bolus.PreBolusBook
 import com.harmonichq.bolus.PreBoluses
@@ -86,7 +87,7 @@ class WatchAdviceTest {
         advice.suggestion = suggested()
         handle("refresh", "r1")
         val s = last("state")
-        assertEquals(1, s["features"])
+        assertEquals(2, s["features"])
         assertEquals(mapOf("at" to at, "line" to listOf(158, 150, 142, 145), "lowest" to 142, "lowestAt" to at + 900), s["forecast"])
         assertEquals(mapOf("grams" to 12, "at" to at), s["carbsOnBoard"])
         assertEquals(mapOf("id" to "s1", "run" to "run1", "units" to 30, "needed" to 64, "lowest" to 142, "target" to 110, "at" to at, "quiet" to false), s["suggestion"])
@@ -116,6 +117,12 @@ class WatchAdviceTest {
         handle("deliver", "d1", "suggestionId" to "s1", "units" to 30)
         assertEquals("sent", last("result")["outcome"])
         assertEquals(300L, pump.boluses.single().totalVolume)
+    }
+
+    @Test fun `an extended bolus is written down with its later part`() {
+        handle("quote", "q1", "carbs" to 24)
+        handle("bolus", "b1", "units" to 300, "carbs" to 24, "later" to 150, "minutes" to 90)
+        assertEquals(Later(150, 90), advice.boluses.single().later)
     }
 
     @Test fun `a bolus from the watch's panel is written down once with the quote it came from`() {

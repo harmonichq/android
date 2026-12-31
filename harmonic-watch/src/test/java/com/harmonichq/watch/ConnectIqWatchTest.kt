@@ -366,6 +366,24 @@ class ConnectIqWatchTest {
         }
     }
 
+    /** #324: the pump's history has the later part some seconds after the part now is in. */
+    @Test fun `the state goes out often until it has the later part, and then as before`() = runTest {
+        running {
+            heardFrom()
+            garmin.heard(listOf(request("bolus", "b1", "units" to 450, "carbs" to 0, "later" to 225, "minutes" to 120)))
+            runCurrent()
+            pump.finish()
+            pump.phone.onPumpMessage(CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0))
+            advanceTimeBy(ConnectIqWatch.CHANGES_EVERY_MS + 1)
+            fun sentIn(ms: Long): Int { val before = states().size; advanceTimeBy(ms); return states().size - before }
+            assertEquals(3, sentIn(3 * ConnectIqWatch.BOLUS_EVERY_MS))
+            pump.extended = WatchExtended(200, 450, 2_250, 2_250, System.currentTimeMillis() + 7_200_000)
+            sentIn(ConnectIqWatch.BOLUS_EVERY_MS)
+            assertTrue(states().last().containsKey("extended"))
+            assertEquals(0, sentIn(3 * ConnectIqWatch.BOLUS_EVERY_MS))
+        }
+    }
+
     @Test fun `the pump is asked for insulin on board during a bolus too`() = runTest {
         running {
             heardFrom()

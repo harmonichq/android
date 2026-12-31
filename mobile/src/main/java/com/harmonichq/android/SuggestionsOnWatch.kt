@@ -57,7 +57,7 @@ internal class SuggestionsOnWatch(private val app: Context, private val meals: S
             WatchBolusKind.FINISH -> "finish"
         }
         runCatching {
-            val line = SentLine.of(System.currentTimeMillis(), kind, bolus.answer, bolus.offered, bolus.hundredths.takeIf { it != bolus.offered }, bolus.correction, bolus.quote)
+            val line = SentLine.of(System.currentTimeMillis(), kind, bolus.answer, bolus.offered, bolus.hundredths.takeIf { it != bolus.offered }, bolus.correction, bolus.quote, bolus.later)
             SuggestionRecord.append(app, line.put("from", "watch"))
         }.onFailure { Timber.e(it, "Harmonic: the watch's bolus was not recorded") }
     }
