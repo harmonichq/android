@@ -33,7 +33,7 @@ internal fun dayChart(store: Rows, day: Long): Map<String, Any?> {
             "boluses" to placed("bolus_events", boluses.filter { it.delivered }) { it.t }.map { (bolus, place) ->
                 at(bolus.t, place) + mapOf(
                     "insulin" to bolus.units, "carbs" to bolus.carbs, "bg" to bolus.bg,
-                    "extended" to (bolus.extended != null && bolus.extended != 0), "control_iq" to (bolus.automatic == true),
+                    "extended" to bolus.isExtended, "control_iq" to (bolus.automatic == true),
                 )
             },
             "basal" to placed("basal_events", basal) { it.t }.map { (record, place) ->

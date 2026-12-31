@@ -17,7 +17,7 @@ import kotlin.time.Duration.Companion.microseconds
 private const val FROM_THE_APP = 4
 
 /** How a bolus was given, by the pump's code. One with any other code is in no row. */
-private val METHODS = mapOf("standard" to setOf(0, FROM_THE_APP), "extended" to setOf(1), "quick" to setOf(2), "control_iq" to setOf(3, 6))
+private val METHODS = mapOf("standard" to setOf(0, FROM_THE_APP), "extended" to setOf(1, 5), "quick" to setOf(2), "control_iq" to setOf(3, 6))
 
 private val NOTHING = InsulinTotals(0.0, 0.0, 0.0, 0.0, null)
 

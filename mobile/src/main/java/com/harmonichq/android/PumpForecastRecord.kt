@@ -142,6 +142,7 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         val boluses = mutableListOf<Bolus>()
         val basals = mutableListOf<Basal>()
         val carbsAsked = mutableMapOf<Int, Int>() // by bolus ID
+        val later = LaterParts()
         var early15: Pair<Long, Double>? = null // a 15-minute forecast recorded before its cycle
         var malformed = false // a record since the last cycle could not be read
 
@@ -179,6 +180,8 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
                     val share = if (requested > 0) delivered / requested else 0.0
                     boluses += Bolus(time, delivered, (carbsAsked[row.short(2)] ?: 0) * share)
                 }
+                PROGRESS -> if (row.short(8) > 0) boluses += Bolus(time, later.progress(row.short(0), row.short(14) / 1000.0, row.short(6) / 1000.0), 0.0)
+                LATER_COMPLETED -> boluses += Bolus(time, later.end(row.short(2), row.float(8).toDouble()), 0.0)
             }
         }
 
@@ -239,7 +242,7 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
 
     /** Whether the record is whole, with numbers for a bolus's units: a NaN would stay in the model for good. */
     private fun HistoryLogItem.readable() = cargo.size >= RECORD_BYTES &&
-        (typeId != BOLUS_COMPLETED || (float(8).isFinite() && float(12).isFinite()))
+        (typeId !in listOf(BOLUS_COMPLETED, LATER_COMPLETED) || (float(8).isFinite() && float(12).isFinite()))
 
     // Little-endian fields, by their place after the record's header.
     private fun HistoryLogItem.float(at: Int) = body().getFloat(HEADER_BYTES + at)
@@ -269,7 +272,11 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         private const val BASAL = 279
         private const val BOLUS_COMPLETED = 20
         private const val BOLUS_REQUEST = 64
-        private val READ = setOf(CYCLE, FORECAST_15, ACCEPTED, REJECTED, BASAL, BOLUS_COMPLETED, BOLUS_REQUEST)
+
+        /** Of an extended bolus's later part (#324): how far it is, about every five minutes, and its end. */
+        private const val PROGRESS = 280
+        private const val LATER_COMPLETED = 21
+        private val READ = setOf(CYCLE, FORECAST_15, ACCEPTED, REJECTED, BASAL, BOLUS_COMPLETED, BOLUS_REQUEST, PROGRESS, LATER_COMPLETED)
 
         private const val HEADER_BYTES = 10
         private const val RECORD_BYTES = 26

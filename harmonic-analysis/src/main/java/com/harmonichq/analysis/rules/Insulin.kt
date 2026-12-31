@@ -32,10 +32,7 @@ class InsulinCurve(peakMinutes: Double, val minutes: Double) {
 /** An amount of insulin given at one moment. */
 data class Dose(val t: WallTime, val units: Double)
 
-/**
- * The insulin on board from boluses alone. An extended bolus is spread evenly over the time it took, all of it: the
- * history has only the part given at once (#324), and that part is what is spread.
- */
+/** The insulin on board from boluses alone, each at the times it was given ([doses]). */
 class BolusOnBoard(private val boluses: List<BolusEvent>, private val curve: InsulinCurve) {
     private class Part(val t: WallTime, val units: Double, val bolus: Int)
 
@@ -61,25 +58,29 @@ class BolusOnBoard(private val boluses: List<BolusEvent>, private val curve: Ins
     private fun actingAt(t: WallTime) = parts.between(t - wallMinutes(curve.minutes), t) { it.t }
 
     private fun left(part: Part, t: WallTime) = part.units * curve.left(t.minutesSince(part.t))
+}
 
-    private fun BolusEvent.doses(): List<Dose> {
-        val units = units
-        if (units == null || units <= 0) return emptyList()
-        val minutes = extendedMinutes ?: 0
-        if (immediatePercent == null || immediatePercent >= 100 || minutes <= 0) return listOf(Dose(t, units))
-        // Five minutes of it at a time, each in the middle of its five.
-        val count = ceil(minutes / STEP).toInt()
-        var placed = 0.0
-        return List(count) { i ->
-            val start = i * STEP
-            val end = min((i + 1) * STEP, minutes.toDouble())
-            val share = if (i == count - 1) units - placed else (units * (end - start) / minutes).also { placed += it }
-            Dose(t + wallMinutes((start + end) / 2), share)
-        }
-    }
+/** How much of an extended bolus's later part counts as one dose. */
+private const val STEP = 5.0
 
-    private companion object {
-        const val STEP = 5.0
+/**
+ * What a bolus gave, and when. Of an extended one, the part at once at its time and the rest evenly up to when it ended, five minutes
+ * of it at a time, each in the middle of its five. Where the later part is not known there is only the part at once.
+ */
+internal fun BolusEvent.doses(): List<Dose> {
+    if (units == null || units <= 0) return emptyList()
+    val minutes = if (extended == 1 && ended != null) ended.minutesSince(t) else 0.0
+    val atOnce = if (minutes <= 0) units else min(units, (requested ?: units) * (immediatePercent ?: 100) / 100.0)
+    val later = units - atOnce
+    val first = if (atOnce > 0) listOf(Dose(t, atOnce)) else emptyList()
+    if (later <= 0) return first
+    val count = ceil(minutes / STEP).toInt()
+    var placed = 0.0
+    return first + List(count) { i ->
+        val start = i * STEP
+        val end = min((i + 1) * STEP, minutes)
+        val share = if (i == count - 1) later - placed else (later * (end - start) / minutes).also { placed += it }
+        Dose(t + wallMinutes((start + end) / 2), share)
     }
 }
 

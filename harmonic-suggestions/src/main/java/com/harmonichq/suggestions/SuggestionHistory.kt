@@ -14,6 +14,9 @@ import kotlin.math.abs
  * The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much.
  * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it, null when the pump gave none. For a bolus, [requested] is the units asked
  * for, [carbs] the grams entered with it and [bolusId] the number the pump gave it; null when not known.
+ *
+ * An extended bolus is one record for what it gave at once, 0 if nothing, with what came of the whole in [extended], and one of [Kind.LATER]
+ * for each piece of its later part, some five minutes of it (#324).
  */
 data class PumpRecord(
     val kind: Kind,
@@ -25,8 +28,12 @@ data class PumpRecord(
     val requested: Double? = null,
     val carbs: Double? = null,
     val bolusId: Int? = null,
+    val extended: Extended? = null,
 ) {
-    enum class Kind { BOLUS, BASAL }
+    enum class Kind { BOLUS, LATER, BASAL }
+
+    /** An extended bolus as the pump last had it: the units [given] so far, at once and later, and those still [toCome], 0 once it has ended. */
+    data class Extended(val given: Double, val toCome: Double)
 }
 
 /** The connected pump's own history: its bolus and basal records from [wall] on its own clock on, by sequence number. It throws when it cannot be read. */
@@ -108,7 +115,9 @@ class SuggestionHistory private constructor(
             val records = records(log, now).values.toList()
             // Another of the same amount can be as close: their numbers tell them apart (#326).
             fun another(it: PumpRecord) = pumpId != null && it.bolusId != null && it.bolusId != pumpId
-            val i = records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT && !another(it) }
+            // An extended one is known by its number alone: the pump may give its start or its end, and any part of its units (#324).
+            val whole = records.indexOfLast { it.extended != null && pumpId != null && it.bolusId == pumpId }
+            val i = if (whole >= 0) whole else records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT && !another(it) }
             val times = records.map { it.pumpTimeSec } + if (i < 0) listOf(pumpTimeSec) else emptyList()
             val dated = clock.inSequence(times, now)[if (i < 0) times.lastIndex else i]
             return when {
@@ -137,8 +146,9 @@ class SuggestionHistory private constructor(
             val records = records(log, now)
             val given = store.rows(BOLUSES, near).associateBy { (it[0] as Number).toLong() }
             val basalRows = store.rows(BASAL_RATES, near).associateBy { (it[0] as Number).toLong() }
+            // The store has an extended bolus as it was at the last sync: from what it gave at once up to what the pump has it at now.
             fun recorded(seq: Long, kind: PumpRecord.Kind, amount: Double) =
-                records[seq]?.let { it.kind == kind && abs(it.amount - amount) < SAME_AMOUNT } == true
+                records[seq]?.let { it.kind == kind && amount > it.amount - SAME_AMOUNT && amount < (it.extended?.given ?: it.amount) + SAME_AMOUNT } == true
             if (!given.all { (seq, row) -> recorded(seq, PumpRecord.Kind.BOLUS, num(row[2])) }) return cannot(NOT_READ)
             if (!basalRows.all { (seq, row) -> recorded(seq, PumpRecord.Kind.BASAL, num(row[1])) }) return cannot(NOT_READ)
 
@@ -152,7 +162,9 @@ class SuggestionHistory private constructor(
             placed.sortBy { it.at }
 
             // A bolus counts as soon as the pump's log has it. So do its carbs: from the pump's record until the store has them. Its row can be there first without them.
-            val boluses = placed.filter { it.record.kind == PumpRecord.Kind.BOLUS && it.record.amount > 0 && it.at.inWindow() }
+            val boluses = placed.filter { it.record.kind != PumpRecord.Kind.BASAL && it.record.amount > 0 && it.at.inWindow() }
+            val withCarbs = placed.filter { it.record.kind == PumpRecord.Kind.BOLUS && (it.record.extended?.given ?: it.record.amount) > 0 && it.at.inWindow() }
+            val toCome = placed.filter { it.at.inWindow() }.sumOf { it.record.extended?.toCome ?: 0.0 }
             val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
             val basal = inWindow.mapIndexed { i, b ->
                 val untilNext = inWindow.getOrNull(i + 1)?.let { Duration.between(b.at, it.at).seconds / 60.0 } ?: BASAL_EVERY
@@ -167,8 +179,11 @@ class SuggestionHistory private constructor(
                 if (read.size != 1 && (read + wall.atZone(clock.zone).toInstant()).any { at -> at.inWindow() }) return cannot(CARBS_NOT_DATED)
                 read.singleOrNull()?.takeIf { at -> at.inWindow() }?.let { at -> Carbs(at, num(it[1])) }
             }
-            val carbs = boluses.mapNotNull { b ->
-                given[b.seq]?.takeIf { it[3] != null }?.let { carbsWithBolus(b.at, it) } ?: carbsWithBolus(b.at, b.record.carbs, b.record.amount, b.record.requested)
+            val carbs = withCarbs.mapNotNull { b ->
+                val row = given[b.seq]?.takeIf { it[3] != null }
+                // Those of an extended bolus that runs count whole: the rest of its insulin counts too, as still to come.
+                b.record.extended?.let { carbsWithBolus(b.at, row?.get(3)?.let(::num) ?: b.record.carbs, it.given + it.toCome, b.record.requested) }
+                    ?: row?.let { carbsWithBolus(b.at, it) } ?: carbsWithBolus(b.at, b.record.carbs, b.record.amount, b.record.requested)
             } + logged
 
             val pumps = latestProfile(store)?.profile ?: return cannot(NOT_READ)
@@ -185,11 +200,12 @@ class SuggestionHistory private constructor(
                 SuggestionInputs(
                     now = now,
                     glucose = sameReadingOnce(glucose.filter { it.time.inWindow() }),
-                    boluses = boluses.map { Bolus(it.at, it.record.amount, it.record.bolusId) },
+                    boluses = boluses.map { Bolus(it.at, it.record.amount, it.record.bolusId, later = it.record.kind == PumpRecord.Kind.LATER) },
                     basal = basal,
                     carbs = carbs.sortedBy { it.time },
                     profile = profile,
                     settings = settings,
+                    toCome = toCome,
                 ),
             )
         }

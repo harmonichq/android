@@ -32,7 +32,7 @@ class ReconciledTest {
             "profile_settings" -> targets.map { (at, target) -> listOf("${start + at}", 0L, "", 0L, "[[0, 0.8, 50, 10.0, $target]]", null, null, null, null) }
             "bolus_events" -> List(days) { day ->
                 val bolus = mapOf(0 to "${start + day.days + 12.hours}", 1 to "Completed", 2 to 4.0, 4 to 40.0, 14 to factor(day), 15 to ratio(day), 17 to day.toLong())
-                List(18) { bolus[it] }
+                List(19) { bolus[it] }
             }
             "basal_events" -> List(days * 48) { i -> listOf("${start + (i * 30 + 5).minutes}", "algorithmDelivery", 30.0, 0.8, basal(i / 48, i % 48 * 30)) }
             else -> emptyList()

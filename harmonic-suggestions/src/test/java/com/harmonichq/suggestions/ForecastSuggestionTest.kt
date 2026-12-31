@@ -72,6 +72,36 @@ class ForecastSuggestionTest {
         assertEquals(listOf(170.0, 80.0, factor), listOf(a.figures.bloodSugar, a.figures.target, a.figures.correctionFactor))
     }
 
+    /** Six units, 40% of them at once an hour ago and the rest over two hours (#324). */
+    private fun running() = inputs(
+        boluses = listOf(Bolus(ago(60), 2.4, 77)) + (0L..11L).map { Bolus(ago(5 * it), 0.15, 77, later = true) },
+        correctionFactor = 5.0,
+    ).copy(toCome = 1.8)
+
+    @Test
+    fun whatAnExtendedBolusIsStillToGiveComesOffWhatIsNeeded() {
+        val running = running()
+        val figures = amount(running).figures
+        val before = amount(running.copy(toCome = 0.0))
+        assertEquals(before.figures.needed - 1.8, figures.needed, 1e-9)
+        assertEquals(before.figures.bolusInsulinActing + 1.8, figures.bolusInsulinActing, 1e-9)
+        assertEquals("a piece of five minutes is not a bolus he just had", false, figures.bolusWait)
+        assertTrue(amount(running).hundredths <= before.hundredths)
+        // No more than with the whole of it given at the start, by the same line.
+        val whole = (figures.lowest - 80) / 5 - 6.0 * ForecastSuggestion.shareStillToAct(60.0 + 10 / 60.0)
+        assertTrue("${figures.needed} of $whole", figures.needed <= whole)
+        assertEquals(Stop.JUST_BOLUSED, stop(running.copy(boluses = running.boluses + Bolus(ago(1), 0.1, 78))))
+    }
+
+    @Test
+    fun whatAnExtendedBolusIsStillToGiveTakesRoomUnderMaxOnBoard() {
+        val running = running().let { it.copy(settings = it.settings.copy(maxOnBoard = 4.0)) }
+        assertEquals("half of 4 - 1 - 1.8", 60, amount(running, onBoard = 1.0).hundredths)
+        assertEquals(Stop.OVER_MAX_ON_BOARD, stop(running, onBoard = 2.3))
+        assertEquals(true, none(running, onBoard = 2.3).figures!!.atMaxOnBoard)
+        assertEquals("half of 4 - 2.3", 85, amount(running.copy(toCome = 0.0), onBoard = 2.3).hundredths)
+    }
+
     /** #399: down to the pre-bolus's own target, by the same rule. */
     @Test
     fun whileAPreBolusIsPendingItAimsAtThatOnesTarget() {

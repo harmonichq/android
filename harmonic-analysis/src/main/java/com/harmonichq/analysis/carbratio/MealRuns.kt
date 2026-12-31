@@ -18,6 +18,7 @@ import com.harmonichq.analysis.rules.InsulinActivity
 import com.harmonichq.analysis.rules.InsulinCurve
 import com.harmonichq.analysis.rules.TreatedLow
 import com.harmonichq.analysis.rules.between
+import com.harmonichq.analysis.rules.doses
 import com.harmonichq.analysis.rules.treatedLows
 import com.harmonichq.analysis.rules.wallMinutes
 import kotlin.math.floor
@@ -121,7 +122,7 @@ class MealRuns(
         if (entries.any { it.t > first.t && it.t <= meals.last().t + MEAL_LASTS && it !in eaten }) return null
         if (eaten.isNotEmpty() && (change == null || eaten.any { it.grams == null })) return null
 
-        val doses = meals.map { Dose(it.t, it.units!!) }
+        val doses = meals.flatMap { it.doses() }
         val corrected = meals.flatMapIndexed { i, meal -> correctionsAfter(meal, until(meals, i)) }
         var overshot = false
         val insulin = if (change == null) sum(doses.map { it.units }) + sum(corrected.map { it.units }) else {
@@ -138,8 +139,8 @@ class MealRuns(
         return MealRun(meals, rescues, round(carbs, 3), round(insulin, 4), round(carbs / insulin, 3), start, end?.bg, change, overshot, apart(first))
     }
 
-    /** Whether the pump did not finish [meal], or it is one that was stopped and given again. */
-    private fun inDoubt(meal: BolusEvent) = meal.stopped || stopped.any { it.t < meal.t && meal.t <= it.t + GIVEN_AGAIN }
+    /** Whether the pump did not finish [meal], or it is one that was stopped and given again, or an extended one whose later part is not known. */
+    private fun inDoubt(meal: BolusEvent) = meal.stopped || meal.incomplete || stopped.any { it.t < meal.t && meal.t <= it.t + GIVEN_AGAIN }
 
     private val BolusEvent.stopped get() = completion != null && completion != COMPLETED
 
@@ -160,7 +161,7 @@ class MealRuns(
 
     private fun correctionsAfter(meal: BolusEvent, until: WallTime): List<Dose> =
         if (meal.onBoard != null && meal.onBoard > MUCH_ON_BOARD) emptyList()
-        else corrections.between(meal.t, until) { it.t }.filter { it.t > meal.t }.map { Dose(it.t, it.units!!) }
+        else corrections.between(meal.t, until) { it.t }.filter { it.t > meal.t }.flatMap { it.doses() }
 
     /** What Control-IQ gave more or less than the profile between two times, less being below zero, each at the start of its record. */
     private fun basalMoves(from: WallTime, to: WallTime): List<Dose> = basal.between(from - longest, to) { it.t }.mapNotNull {

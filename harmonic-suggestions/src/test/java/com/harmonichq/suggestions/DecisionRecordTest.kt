@@ -230,12 +230,12 @@ class DecisionRecordTest {
 
     /** One added to these later has to be set here, too, so that this shows that it is kept. */
     @Test fun everyPartOfWhatWasKnownComesBack() {
-        val bolus = Bolus(ago(20), 1.0 / 3, 77)
+        val bolus = Bolus(ago(20), 1.0 / 3, 77, later = true)
         val basal = BasalDelivery(ago(30), 5.1, 0.7, 0.8)
         val carbs = Carbs(ago(40), 45.5, CarbSource.WITH_BOLUS, 0.9)
         val glucose = Glucose(ago(0), 142.5, accepted = false)
         val limits = SuggestionLimits(3.5, 45)
-        val inputs = SuggestionInputs(now, listOf(glucose), listOf(bolus), listOf(basal), listOf(carbs), PumpProfile(listOf(ProfileSegment(30, 0.1, 40.0, 9.5, Double.POSITIVE_INFINITY))), limits, true, BasalStop(ago(50), ago(10)), PreBolusAim(80, ago(-15)))
+        val inputs = SuggestionInputs(now, listOf(glucose), listOf(bolus), listOf(basal), listOf(carbs), PumpProfile(listOf(ProfileSegment(30, 0.1, 40.0, 9.5, Double.POSITIVE_INFINITY))), limits, true, BasalStop(ago(50), ago(10)), PreBolusAim(80, ago(-15)), toCome = 1.2)
         val full = Moment(now, true, true, true, true, true, LastBolus.Delivered(bolus), inputs, true, "made up", 4, 2.345, null, null, true)
 
         val bareInputs = SuggestionInputs(newest, emptyList(), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList()), SuggestionLimits(0.0))

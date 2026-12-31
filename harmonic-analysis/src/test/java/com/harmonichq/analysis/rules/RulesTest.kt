@@ -35,20 +35,28 @@ class RulesTest {
         assertEquals(0.0, BolusOnBoard(emptyList(), curve).at(noon), 0.0)
     }
 
-    /** The history has only the part given at once, and all of that is spread over the time of the rest (#324). */
+    /** Forty percent at once and the rest over twelve minutes: five, five and two of them, each in the middle of its own (#324). */
     @Test
-    fun anExtendedBolusIsSpreadOverItsTime() {
-        val bolus = bolus(0, 3.0).copy(immediatePercent = 60, extendedMinutes = 12)
+    fun anExtendedBolusCountsWhenItWasGiven() {
         val curve = InsulinCurve.ACCOUNTING
-        // Five, five and two minutes of it, each in the middle of its own.
-        val parts = listOf(2.5 to 1.25, 7.5 to 1.25, 11.0 to 0.5)
-        val expected = parts.sumOf { (minutes, units) -> units * curve.left(60 - minutes) }
-        assertEquals(expected, BolusOnBoard(listOf(bolus), curve).at(at(60)), 1e-12)
-        assertEquals(listOf(bolus to expected), BolusOnBoard(listOf(bolus), curve).byBolusAt(at(60)).map { (of, units) -> of to units })
-        assertEquals(0.0, BolusOnBoard(listOf(bolus), curve).at(at(2)), 0.0)
-        for (whole in listOf(bolus.copy(immediatePercent = 100), bolus.copy(immediatePercent = null), bolus.copy(extendedMinutes = 0), bolus.copy(extendedMinutes = null))) {
-            assertEquals(3.0, BolusOnBoard(listOf(whole), curve).at(noon), 0.0)
+        val finished = bolus(0, 5.0).copy(requested = 5.0, options = 1, extended = 1, immediatePercent = 40, extendedMinutes = 12, ended = at(12))
+        fun check(expected: List<Pair<Double, Double>>, bolus: BolusEvent, minute: Int = 60) {
+            val units = expected.sumOf { (minutes, units) -> units * curve.left(minute - minutes) }
+            assertEquals(units, BolusOnBoard(listOf(bolus), curve).at(at(minute)), 1e-12)
+            assertEquals(listOf(bolus to units), BolusOnBoard(listOf(bolus), curve).byBolusAt(at(minute)).map { (of, left) -> of to left })
         }
+        check(listOf(0.0 to 2.0, 2.5 to 1.25, 7.5 to 1.25, 11.0 to 0.5), finished)
+        check(listOf(0.0 to 2.0), finished, minute = 2)
+        // Stopped after half of its time, with half of the later part given; one that runs, up to where it is known, counts the same.
+        check(listOf(0.0 to 2.0, 2.5 to 1.25, 5.5 to 0.25), finished.copy(completion = "User Aborted", units = 3.5, ended = at(6)))
+        check(listOf(0.0 to 2.0, 2.5 to 1.25, 5.5 to 0.25), finished.copy(completion = null, units = 3.5, ended = at(6)))
+        check(listOf(2.5 to 2.5, 7.5 to 2.5), finished.copy(immediatePercent = 0, ended = at(10)))
+        // Stopped before the part at once was over.
+        check(listOf(0.0 to 1.5), finished.copy(units = 1.5, ended = at(1)))
+        // The later part is not known: what was given at once is.
+        val incomplete = finished.copy(units = 2.0, extended = 0, ended = at(0))
+        check(listOf(0.0 to 2.0), incomplete)
+        assertEquals(listOf(false, true, false), listOf(finished, incomplete, bolus(0, 2.0)).map { it.incomplete })
     }
 
     @Test

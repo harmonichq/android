@@ -58,6 +58,12 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         put("bolus_events", PumpRows.of(events).bolus.filter { it["seq_num"] in whole && it["seq_num"] in lost })
     }
 
+    /** Writes the extended boluses among [events] again, whole (#324). The others stay as they are. */
+    fun extendedBoluses(events: List<Map<String, Any?>>, zones: List<Pair<Instant, ZoneOffset>>, sent: List<SentBoluses.Sent>): Written {
+        val extended = events.filter { it["name"] == "LidBolexCompleted" || it["name"] == "LidBolusDelivery" && it.whole("requestedLater")!! > 0 }.mapTo(HashSet()) { it.whole("bolusId") }
+        return pumpHistory(events.filter { it.whole("bolusId") in extended }, zones, sent)
+    }
+
     /**
      * Fills in the settings and parts of boluses stored without them, from their [events]. [others]: also of those the phone has no
      * events of, which came from the website.

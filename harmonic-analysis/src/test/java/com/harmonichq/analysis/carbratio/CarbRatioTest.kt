@@ -103,6 +103,16 @@ class CarbRatioTest {
         assertEquals(1, runs(stopped.copy(units = 0.09), meal(5)).size)
     }
 
+    /** #324: the later part acts when it was given, and a meal whose later part is not known says nothing of the ratio. */
+    @Test
+    fun anExtendedMealTookAllItsInsulin() {
+        val extended = meal().copy(requested = 4.0, options = 1, extended = 1, immediatePercent = 50, extendedMinutes = 120, ended = at(120))
+        val run = runs(extended).single()
+        assertEquals("it has all acted by the end but for a little of the last", 4.0, run.insulin, 0.1)
+        assertTrue("${run.insulin}", run.insulin < runs(meal()).single().insulin)
+        assertEquals(emptyList<MealRun>(), runs(extended.copy(units = 2.0, extended = 0, ended = at(0))))
+    }
+
     private fun low(minute: Int, of: BolusEvent, cause: Cause = Cause.CARB_RATIO) = CausedLow(at(minute), 60.0, 2.0, cause, of, 2.0)
 
     /** Readings with a low at two hours, so that no carbs near it headed it off. */

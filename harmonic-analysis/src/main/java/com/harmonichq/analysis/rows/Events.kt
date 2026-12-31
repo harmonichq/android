@@ -21,6 +21,7 @@ data class BolusEvent(
     val bg: Double? = null,
     /** The pump's own mark that the size it worked out was changed. It does not say which way: [overrideGap] does. */
     val overridden: Int? = null,
+    /** 1 for an extended bolus with its later part in it. */
     val extended: Int? = null,
     /** The pump's code for how the bolus was started. */
     val options: Int? = null,
@@ -29,7 +30,7 @@ data class BolusEvent(
     val foodUnits: Double? = null,
     /** All insulin on board before this bolus, as the pump had it. */
     val onBoard: Double? = null,
-    /** How much of an extended bolus was given at once, in percent, and the minutes that the rest took. */
+    /** How much of an extended bolus was to be given at once, in percent, and the minutes that the rest was to take. */
     val immediatePercent: Int? = null,
     val extendedMinutes: Int? = null,
     /** The settings that the pump worked this bolus out with. */
@@ -37,10 +38,18 @@ data class BolusEvent(
     val carbRatio: Double? = null,
     val target: Double? = null,
     val number: Long? = null,
+    /** When it ended, or for an extended one that runs, up to when [units] is known. */
+    val ended: WallTime? = null,
 ) {
+    /** Whether some of it was to be given later. */
+    val isExtended: Boolean get() = options == 1 || options == 5 || extended == 1
+
+    /** Whether it is an extended bolus whose later part is not known: [units] is then what was given at once (#324). */
+    val incomplete: Boolean get() = isExtended && extended != 1
+
     /** The size asked for less the size that the pump worked out. Not known for an extended bolus, whose parts do not add up. */
     val overrideGap: Double?
-        get() = if (options == 1 || extended == 1 || requested == null || foodUnits == null || correctionUnits == null) null
+        get() = if (isExtended || requested == null || foodUnits == null || correctionUnits == null) null
         else requested - (foodUnits + correctionUnits)
 
     /** Whether Control-IQ gave it by itself. Null where the pump did not say, or said something else. */

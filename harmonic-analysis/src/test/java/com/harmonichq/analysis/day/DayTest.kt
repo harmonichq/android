@@ -49,10 +49,10 @@ class DayTest {
     @Test
     fun aBolusSaysWhoGaveItAndWhetherItWasExtended() {
         val store = Database()
-        for ((n, row) in listOf(Triple(1.0, 3, 0), Triple(1.0, 0, 1), Triple(1.0, null, null), Triple(0.0, 0, 0), Triple(null, 0, 0)).withIndex()) {
+        for ((n, row) in listOf(Triple(1.0, 3, 0), Triple(1.0, 0, 1), Triple(1.0, null, null), Triple(0.0, 0, 0), Triple(null, 0, 0), Triple(1.0, 5, 0)).withIndex()) {
             store.add("bolus_events", "t" to t("0$n:00:00"), "insulin" to row.first, "bolus_options" to row.second, "extended" to row.third)
         }
-        assertEquals(listOf(true to false, false to true, false to false), store.chart().rows("boluses").map { it["control_iq"] to it["extended"] })
+        assertEquals(listOf(true to false, false to true, false to false, false to true), store.chart().rows("boluses").map { it["control_iq"] to it["extended"] })
     }
 
     @Test

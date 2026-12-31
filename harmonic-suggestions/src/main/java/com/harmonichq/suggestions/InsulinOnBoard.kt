@@ -21,7 +21,7 @@ internal object InsulinOnBoard {
             val to = inputs.now - SLICE.multipliedBy(n.toLong())
             basalAgainstProfile(inputs, to - SLICE, to) * shareAt(CURVE, (n + 0.5) * SLICE.toMinutes())
         }
-        return InsulinLeft(given.sumOf { it.units * shareAt(CURVE, minutes(it.time, inputs.now)) }, basal, inputs.now, given.maxByOrNull { it.time })
+        return InsulinLeft(given.sumOf { it.units * shareAt(CURVE, minutes(it.time, inputs.now)) }, basal, inputs.now, given.filter { !it.later }.maxByOrNull { it.time })
     }
 
     /** Minutes since delivery, and the share still on board. */

@@ -43,14 +43,14 @@ class HistoryTest {
         val bolus = mapOf(
             "t" to t, "completion" to "Completed", "insulin" to 4.0, "requested_insulin" to 4.5, "carbs" to 31.0, "bg" to 151.0, "user_override" to 1L, "extended" to 0L,
             "bolus_options" to 2L, "correction_insulin" to 1.1, "food_insulin" to 3.2, "pump_iob" to 0.8, "standard_percent" to 60L, "extended_duration" to 90L,
-            "isf" to 35.0, "carb_ratio" to 9.0, "target_bg" to 110.0, "seq_num" to 501L,
+            "isf" to 35.0, "carb_ratio" to 9.0, "target_bg" to 110.0, "seq_num" to 501L, "completion_t" to "2026-12-01 08:02:00",
         )
         assertEquals(
             listOf(
                 BolusEvent(
                     at("08:00:00"), completion = "Completed", units = 4.0, requested = 4.5, carbs = 31.0, bg = 151.0, overridden = 1, extended = 0, options = 2,
                     correctionUnits = 1.1, foodUnits = 3.2, onBoard = 0.8, immediatePercent = 60, extendedMinutes = 90, correctionFactor = 35.0,
-                    carbRatio = 9.0, target = 110.0, number = 501,
+                    carbRatio = 9.0, target = 110.0, number = 501, ended = at("08:02:00"),
                 )
             ),
             one(bolus).boluses(),
