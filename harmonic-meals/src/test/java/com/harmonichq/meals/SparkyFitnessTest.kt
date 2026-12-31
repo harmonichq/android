@@ -94,13 +94,81 @@ class SparkyFitnessTest {
         }
     }
 
-    @Test fun `a figure he changed is logged as he left it, as a new food`() {
-        val his = Ingredient("His Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3), known = KnownFood("f1", "v1")).with(Macros(150, 32, 5, 3))
-        answer = { 201 to "{}" }
-        sparky().add(Meal("Oats", listOf(his)), noon, Mealtime.Lunch)
-        val logged = sent().getAsJsonArray("items")[0].asJsonObject
-        assertEquals("new", logged["source"].asString)
-        assertEquals(80.0, logged.getAsJsonObject("food")["carbs"].asDouble, 1e-9) // 32 g in 40 g
+    // Corrections
+
+    /** What the server does with the food "v1" of [served], and with everything else as a save that goes through. */
+    private fun foodIs(served: Pair<Int, String>, put: Pair<Int, String> = 200 to "{}") {
+        asked.clear()
+        answer = { if ("/food-variants/" !in it) 201 to "{}" else if (it.startsWith("PUT")) put else served }
+    }
+
+    private val oats = Ingredient("His Oats", "50 g", 50.0, Macros(150, 27, 5, 3), known = KnownFood("f1", "v1", earlier = true))
+    private val corrected = oats.with(Macros(150, 32, 5, 3))
+    private fun items() = sent().getAsJsonArray("items").map { it.asJsonObject }
+    private fun JsonObject.carbs() = getAsJsonObject("food")["carbs"].asDouble
+    private fun puts() = asked.filter { it.first.startsWith("PUT") }.map { JsonParser.parseString(it.third).asJsonObject }
+
+    @Test fun `a figure he changed corrects the food before the meal is saved, for the food's own serving`() {
+        foodIs(200 to serving(54.0))
+        sparky().add(Meal("Oats", listOf(corrected)), noon, Mealtime.Lunch)
+        assertEquals(listOf("GET /api/foods/food-variants/v1", "PUT /api/foods/food-variants/v1", "POST /api/food-entry-meals/from-photo-estimate"), asked.map { it.first })
+        // 32 g in 50 g is 64 g in 100 g. The other nutrients are not sent, so they stay.
+        assertEquals(JsonParser.parseString("""{"food_id":"f1","calories":300.0,"carbs":64.0,"protein":10.0,"fat":6.0,"source":"manual","ai_confidence":null}"""), puts().single())
+        items().single().run {
+            assertEquals(listOf("existing", "f1", "v1"), listOf("source", "food_id", "variant_id").map { get(it).asString })
+            assertEquals(50.0, get("quantity").asDouble, 0.0)
+        }
+    }
+
+    @Test fun `a corrected food in another amount has the same figures in the end`() {
+        foodIs(200 to serving(54.0))
+        sparky().add(Meal("Oats", listOf(corrected.scaled(200.0))), noon, Mealtime.Lunch)
+        assertEquals(64.0, puts().single()["carbs"].asDouble, 1e-9)
+    }
+
+    @Test fun `only a changed figure corrects a food`() {
+        foodIs(200 to """{"id":"v1","serving_size":50,"serving_unit":"g","calories":150,"carbs":27,"protein":5,"fat":3}""")
+        for (food in listOf(oats.scaled(80.0), oats * 0.5, oats.with(oats.macros), corrected.named("Overnight oats"))) sparky().add(Meal("Oats", listOf(food)), noon, Mealtime.Lunch)
+        assertTrue(puts().isEmpty())
+        assertEquals("a renamed one is a new food", "new" to "Overnight oats", items().single().let { it["source"].asString to it.getAsJsonObject("food")["name"].asString })
+    }
+
+    @Test fun `a food that cannot be corrected is saved as a new one`() {
+        val gone = 404 to """{"error":"Food variant not found."}"""
+        val his = 200 to serving(54.0)
+        val refused = 403 to """{"error":"Forbidden: You do not have permission to update this food variant."}"""
+        for ((served, put) in listOf(gone to his, (200 to serving(54.0).replace(""""g"""", """"cup"""")) to his, his to refused, his to gone)) {
+            foodIs(served, put)
+            sparky().add(Meal("Oats", listOf(corrected)), noon, Mealtime.Lunch)
+            assertEquals("new", items().single()["source"].asString)
+            assertEquals(64.0, items().single().carbs(), 1e-9)
+        }
+    }
+
+    @Test fun `when the correction fails the meal is not saved, and a second try sends it again`() {
+        for ((put, why) in listOf((500 to "") to MealFailure.Failed, (403 to """{"error":"This API key is read-only."}""") to MealFailure.ReadOnlyKey)) {
+            foodIs(200 to serving(54.0), put)
+            assertEquals(why, failure { sparky().add(Meal("Oats", listOf(corrected)), noon, Mealtime.Lunch) })
+            assertTrue(asked.none { it.first.startsWith("POST") })
+        }
+        foodIs(200 to serving(64.0))
+        sparky().add(Meal("Oats", listOf(corrected)), noon, Mealtime.Lunch)
+        assertEquals(64.0 to "existing", puts().single()["carbs"].asDouble to items().single()["source"].asString)
+    }
+
+    @Test fun `the same food twice in a meal is logged each time with the figures he approved`() {
+        // As the food is once it has the first correction.
+        val now = 200 to """{"id":"v1","serving_size":50,"serving_unit":"g","calories":150,"carbs":32,"protein":5,"fat":3}"""
+        for (other in listOf(oats, oats.copy(known = KnownFood("f1", "v1")), oats.with(Macros(150, 40, 5, 3)))) {
+            foodIs(now)
+            sparky().add(Meal("Oats", listOf(corrected, other)), noon, Mealtime.Lunch)
+            assertEquals(1, puts().size)
+            assertEquals(listOf("existing", "new"), items().map { it["source"].asString })
+            assertEquals(other.macros.carbs * 2.0, items().last().carbs(), 1e-9)
+        }
+        foodIs(now)
+        sparky().add(Meal("Oats", listOf(corrected, corrected.scaled(100.0))), noon, Mealtime.Lunch)
+        assertEquals(listOf("existing", "existing"), items().map { it["source"].asString })
     }
 
     @Test fun `an estimate of several ingredients is kept as the one food he named`() {

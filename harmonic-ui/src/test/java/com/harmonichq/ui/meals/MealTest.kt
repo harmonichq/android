@@ -1761,6 +1761,31 @@ class MealTest {
         assertTrue("nothing is estimated", meals.asked.isEmpty())
     }
 
+    /** He corrects a saved food in its panel. 230 g of it has 55 g. */
+    private fun fixed(much: Much? = Much(230.0, Counts.Measure, "g"), change: () -> Unit): Meal {
+        val meals = kitchen { Said.Saved("a spicy deluxe", FakeMeals.DELUXE, much) }
+        add("a spicy deluxe")
+        pick("230 g, saved food")
+        change()
+        tap("Done")
+        return approved(meals, 60)
+    }
+
+    @Test
+    fun aFigureHeCorrectsOfASavedFoodIsSavedAsThatFood() {
+        val food = fixed { field("Carbs").performTextReplacement("60") }.ingredients.single()
+        assertEquals(FakeMeals.DELUXE.known!!.copy(corrected = true) to "Burger Barn", food.known to food.brand)
+        assertEquals("the figures he left are as exact as they were", 552.0, food.exact.calories, 1e-9)
+    }
+
+    @Test
+    fun anotherAmountOfASavedFoodCorrectsNothing() =
+        assertEquals(FakeMeals.DELUXE.known, fixed { field("Amount").performTextReplacement("250") }.ingredients.single().known)
+
+    @Test
+    fun aSavedFoodUnderAnotherNameIsANewOne() =
+        assertNull(fixed { field("Carbs").performTextReplacement("60"); rule.onNodeWithContentDescription("Name").performTextReplacement("Mild deluxe") }.ingredients.single().known)
+
     @Test
     fun aRestaurantHeNamesOnceIsEachFoodsAndIsSavedWithIt() {
         said({ Said.Food("Burger Barn spicy deluxe", "spicy deluxe", "Burger Barn") }, { Said.Food("half a medium fry", "medium fry", "Burger Barn") })

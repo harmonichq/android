@@ -69,7 +69,7 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of f
 - The carbs of a meal eaten earlier are never put in Bolus without a look at what was recorded since he ate. Those of a meal opened for an earlier day are never offered. One eaten at 23:00 and saved at 0:20 is not such a meal.
 - A meal's carbs are never offered twice: not after a bolus or a log since, and not when that is not known.
 - A button that saves or adds takes no tap until what it stands under has stood half a second.
-- Each figure is a whole number, and the total is their sum. A changed food is saved as a new one.
+- Each figure is a whole number, and the total is their sum. A figure he changes of a saved food corrects that food, and one under another name is saved as a new one (2026-12-30, #456).
 - The same words, added again before the meal is saved, bring back the answer already paid for.
 - Past meals are searched by name, foods, the words he used, and when he ate them. A match by his words shows them.
 - Opened from Log carbs, the buttons have its color.
