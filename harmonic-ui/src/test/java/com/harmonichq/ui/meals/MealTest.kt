@@ -437,7 +437,7 @@ class MealTest {
 
     private fun swipeOff(name: String, left: Boolean = true) {
         // The meal can be named as its only food is.
-        rule.onNode(hasText(name) and hasClickAction() and hasContentDescription("carbs", substring = true)).performTouchInput { if (left) swipeLeft() else swipeRight() }
+        rule.onNode(hasText(name) and hasClickAction() and hasContentDescription("carbs", substring = true, ignoreCase = true)).performTouchInput { if (left) swipeLeft() else swipeRight() }
         stand()
     }
 
@@ -1770,7 +1770,7 @@ class MealTest {
     private fun answered(typed: String, grams: Int, part: (JSONObject) -> String): Pair<FakeMeals, Meal> {
         val meals = kitchen { Said.Food("") }
         meals.estimates["zucchini"] = FakeMeals.ZUCCHINI
-        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"$typed","name":"","brand":"",${part(it)}}]}""" }
+        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"$typed","name":"","brand":"","item":"",${part(it)}}]}""" }
         add(typed)
         return meals to approved(meals, grams)
     }
@@ -1802,7 +1802,7 @@ class MealTest {
     fun aDropAndASwapInAShareGoFromClaudesAnswerToCarbs() {
         val (meals, saved) = answered("half of yesterday's lunch, no tomatoes, zucchini and not sweet potatoes", 18) {
             """"kind":"past_meal","numbers":[1],"amount":{"number":0.5,"kind":"share","unit":""},"guessed":false,"left_out":[${it.food("Cherry tomatoes")}],
-            "swaps":[{"food":${it.food("Sweet potatoes")},"words":"zucchini","name":"zucchini","brand":"","kind":"food","numbers":[],"amount":null,"guessed":false}],"amounts":[]"""
+            "swaps":[{"food":${it.food("Sweet potatoes")},"words":"zucchini","name":"zucchini","brand":"","item":"","kind":"food","numbers":[],"amount":null,"guessed":false}],"amounts":[]"""
         }
         assertEquals("only the zucchini", listOf("zucchini"), meals.asked)
         // All of the zucchini, and half of the rice's 23 g and of the turkey's 2 g.
@@ -1851,7 +1851,7 @@ class MealTest {
         val meals = kitchen { Said.Food("") }
         meals.library = listOf(FakeMeals.DELUXE)
         reopen()
-        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"a spicy deluxe","name":"","brand":"","kind":"saved_food","numbers":[${it.getJSONArray("saved_foods").number("Spicy deluxe")}],"amount":{"number":230,"kind":"measure","unit":"g"},"guessed":false,"left_out":[],"swaps":[],"amounts":[]}]}""" }
+        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"a spicy deluxe","name":"","brand":"","item":"","kind":"saved_food","numbers":[${it.getJSONArray("saved_foods").number("Spicy deluxe")}],"amount":{"number":230,"kind":"measure","unit":"g"},"guessed":false,"left_out":[],"swaps":[],"amounts":[]}]}""" }
         add("a spicy deluxe")
         assertEquals(FakeMeals.DELUXE.known, approved(meals, 55).ingredients.single().known)
         assertTrue("nothing is estimated", meals.asked.isEmpty())
@@ -2002,6 +2002,22 @@ class MealTest {
         pick("from FatSecret")
         assertTrue(shows("Casa Luna, from FatSecret.") && !shows("Sources"))
         tap("Done")
+        assertFalse(approved(meals, 58).ingredients.single().estimated)
+    }
+
+    @Test
+    fun aDishWithSomethingAddedIsFoundByItsNameOnTheMenu() {
+        val typed = "Casa Luna fish tacos with grilled peppers"
+        val listed = listOf(Listed(FakeMeals.FISH_TACOS.food.copy(name = "Fish Tacos", portion = "1 plate", amount = 1.0, unit = "plate", estimated = false, whole = 1.0), "FatSecret"))
+        val meals = FakeMeals().apply { databases["Casa Luna fish tacos"] = listed }
+        claude = FakeClaude().apply {
+            parts = { listOf(Said.Food(typed, "fish tacos with grilled peppers", "Casa Luna", "fish tacos")) }
+            finds["fish tacos with grilled peppers"] = Looked.There(listed.single().food.copy(name = "Fish tacos with grilled peppers"), "FatSecret")
+        }
+        meal(meals)
+        add(typed)
+        assertEquals(listed to listOf(Triple(typed, "fish tacos with grilled peppers", "Casa Luna")), claude!!.listed to claude!!.looks)
+        assertTrue(shows("Fish tacos with grilled peppers") && shows("1 plate, from FatSecret"))
         assertFalse(approved(meals, 58).ingredients.single().estimated)
     }
 

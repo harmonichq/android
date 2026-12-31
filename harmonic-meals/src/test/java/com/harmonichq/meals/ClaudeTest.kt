@@ -45,17 +45,20 @@ class ClaudeTest {
     private fun failure(call: () -> Unit) = assertThrows(MealException::class.java) { call() }.failure
     private fun sort(words: String = WORDS) = claude().sort(words, PAST, Recipes(), emptyList(), NOW)
 
-    /** Claude's answer: its thinking, then [text]. */
-    private fun says(text: String, stop: String = "end_turn") {
+    /** What web fetch returns of the page at [address]. */
+    private fun page(address: String) = """{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_2","content":{"type":"web_fetch_result","url":"$address","content":{"type":"document","source":{"type":"text","media_type":"text/plain","data":"Made up"}},"retrieved_at":"2026-03-14T18:00:00Z"}}"""
+
+    /** Claude's answer: its thinking, the pages it [fetched], then [text]. */
+    private fun says(text: String, stop: String = "end_turn", fetched: List<String> = emptyList()) {
         val said = JsonObject().apply { addProperty("type", "text"); addProperty("text", text) }
-        answer = 200 to """{"type":"message","role":"assistant","model":"claude-opus-5-6","content":[{"type":"thinking","thinking":"","signature":"s"},$said],"stop_reason":"$stop"}"""
+        answer = 200 to """{"type":"message","role":"assistant","model":"claude-opus-5-6","content":[{"type":"thinking","thinking":"","signature":"s"},${fetched.joinToString("") { page(it) + "," }}$said],"stop_reason":"$stop"}"""
     }
 
-    private fun part(words: String, kind: String, vararg numbers: Int, amount: String = "null", leftOut: List<Int> = emptyList(), swaps: List<String> = emptyList(), amounts: List<String> = emptyList(), name: String = "", brand: String = "", guessed: Boolean = false) =
-        """{"words":"$words","name":"$name","brand":"$brand","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"guessed":$guessed,"left_out":$leftOut,"swaps":$swaps,"amounts":$amounts}"""
+    private fun part(words: String, kind: String, vararg numbers: Int, amount: String = "null", leftOut: List<Int> = emptyList(), swaps: List<String> = emptyList(), amounts: List<String> = emptyList(), name: String = "", brand: String = "", item: String = "", guessed: Boolean = false) =
+        """{"words":"$words","name":"$name","brand":"$brand","item":"$item","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"guessed":$guessed,"left_out":$leftOut,"swaps":$swaps,"amounts":$amounts}"""
     private fun amount(number: String, kind: String = "share", unit: String = "") = """{"number":$number,"kind":"$kind","unit":"$unit"}"""
-    private fun swap(food: Int, words: String, kind: String = "food", vararg numbers: Int, amount: String = "null", name: String = "", brand: String = "", guessed: Boolean = false) =
-        """{"food":$food,"words":"$words","name":"$name","brand":"$brand","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"guessed":$guessed}"""
+    private fun swap(food: Int, words: String, kind: String = "food", vararg numbers: Int, amount: String = "null", name: String = "", brand: String = "", item: String = "", guessed: Boolean = false) =
+        """{"food":$food,"words":"$words","name":"$name","brand":"$brand","item":"$item","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"guessed":$guessed}"""
     private fun parts(vararg parts: String, mealtime: String = "null") = says("""{"parts":[${parts.joinToString(",")}],"mealtime":$mealtime}""")
 
     // Looking a dish up (#456)
@@ -96,8 +99,15 @@ class ClaudeTest {
         }
     }
 
+    @Test fun `a listed item is taken with something small added, under his name for it`() {
+        says(there(amount = "1"))
+        val found = claude().look("Casa Luna fish tacos with grilled peppers", "fish tacos with grilled peppers", "Casa Luna", LISTED) as Looked.There
+        assertEquals(listOf("FatSecret", "Fish tacos with grilled peppers", "50"), listOf(found.database, found.food.name, "${found.food.macros.carbs}"))
+        assertTrue("It is still that item when they add or leave off something small" in body()["system"].asString)
+    }
+
     @Test fun `an estimate is for one order, with its sources`() {
-        says(web())
+        says(web(), fetched = listOf("https://casaluna.example/menu"))
         val found = look() as Looked.Web
         assertEquals(listOf(Source("Casa Luna menu", "https://casaluna.example/menu", "What is in the dish")), found.sources)
         found.food.run {
@@ -114,8 +124,24 @@ class ClaudeTest {
     }
 
     @Test fun `only an https source is kept, and three at most`() {
-        says(web(sources = listOf("http://a.example", "javascript:alert(1)", "https://", "not an address", "https://b.example/1", "https://b.example/2", "https://b.example/3", "https://b.example/4").map(::source)))
+        val pages = listOf("http://a.example", "javascript:alert(1)", "https://", "not an address", "https://b.example/1", "https://b.example/2", "https://b.example/3", "https://b.example/4")
+        says(web(sources = pages.map(::source)), fetched = pages)
         assertEquals(listOf("https://b.example/1", "https://b.example/2", "https://b.example/3"), (look() as Looked.Web).sources.map { it.address })
+    }
+
+    @Test fun `a source is a page that was fetched, not one only typed or one that did not open`() {
+        val gone = """{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_3","content":{"type":"web_fetch_tool_result_error","error_code":"url_not_accessible"}}"""
+        val found = """{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://found.example/taco","title":"Taco"}]}"""
+        // A page fetched before a pause counts too.
+        first += 200 to """{"content":[$found,$gone,${page("https://casaluna.example/menu/")}],"stop_reason":"pause_turn"}"""
+        says(web(sources = listOf("https://typed.example/taco", "https://found.example/taco", "https://casaluna.example/menu", "https://b.example/1").map(::source)), fetched = listOf("https://b.example/1"))
+        assertEquals(listOf("https://casaluna.example/menu", "https://b.example/1"), (look() as Looked.Web).sources.map { it.address })
+    }
+
+    @Test fun `with no source left the figures still stand`() {
+        says(web())
+        val found = look() as Looked.Web
+        assertEquals(emptyList<Source>() to 58, found.sources to found.food.macros.carbs)
     }
 
     @Test fun `words that name no food find nothing`() {
@@ -185,6 +211,12 @@ class ClaudeTest {
         assertEquals(2, Regex(""""words","name"""").findAll(schema).count())
         parts("""{"words":"$WORDS","kind":"food","numbers":[],"amount":null,"left_out":[],"swaps":[],"amounts":[]}""")
         assertEquals(MealFailure.CantReachClaude, failure { sort() })
+    }
+
+    @Test fun `a restaurant's food has its plain name on the menu too, and one with none goes by his name`() {
+        val deluxe = "Burger Barn spicy deluxe with grilled peppers"
+        parts(part(deluxe, "food", name = "spicy deluxe with grilled peppers", brand = "Burger Barn", item = " spicy deluxe "), part("medium fry", "food", name = "medium fry", brand = "Burger Barn"))
+        assertEquals(listOf(Said.Food(deluxe, "spicy deluxe with grilled peppers", "Burger Barn", "spicy deluxe"), Said.Food("medium fry", "medium fry", "Burger Barn", "medium fry")), sort().parts)
     }
 
     @Test fun `one request, with the key in a header and the model's own settings`() {
@@ -449,7 +481,7 @@ class ClaudeTest {
         sort()
         val names = Regex("\"([a-z_]+)\":").findAll(JsonParser.parseString(asked.single().body).asJsonObject.getAsJsonObject("output_config").toString()).map { it.groupValues[1] }.toSet()
         val schema = setOf("effort", "format", "type", "schema", "additionalProperties", "required", "properties", "items", "enum", "anyOf")
-        assertEquals(setOf("parts", "words", "name", "brand", "guessed", "kind", "numbers", "number", "unit", "amount", "amounts", "left_out", "swaps", "food", "mealtime"), names - schema)
+        assertEquals(setOf("parts", "words", "name", "brand", "item", "guessed", "kind", "numbers", "number", "unit", "amount", "amounts", "left_out", "swaps", "food", "mealtime"), names - schema)
     }
 
     private companion object {
@@ -460,7 +492,7 @@ class ClaudeTest {
         const val KEY = "made-up-claude-key"
         const val WORDS = "same as lunch yesterday and two eggs"
         /** An answer with nothing wrong in it. */
-        const val ALL = """{"words":"$WORDS","name":"","brand":"","kind":"food","numbers":[],"amount":null,"guessed":false,"left_out":[],"swaps":[],"amounts":[]}"""
+        const val ALL = """{"words":"$WORDS","name":"","brand":"","item":"","kind":"food","numbers":[],"amount":null,"guessed":false,"left_out":[],"swaps":[],"amounts":[]}"""
         val NOW: ZonedDateTime = ZonedDateTime.parse("2026-03-14T18:05-07:00")
         fun food(name: String) = Ingredient(name, "180 g", 180.0, Macros(4111, 4222, 4333, 4444), others = mapOf("sodium" to 4555.0), known = KnownFood("food-id", "variant-id"))
         val RECIPES = Recipes(
