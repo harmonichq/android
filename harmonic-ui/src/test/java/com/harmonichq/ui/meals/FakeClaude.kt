@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Claude
+import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
@@ -25,10 +26,11 @@ class FakeClaude(account: ClaudeAccount = ClaudeAccount.Connected) : ClaudeLink 
     override var account by mutableStateOf(account)
     override var connecting by mutableStateOf(false)
     val connects = mutableListOf<String>()
-    /** The words it was asked about, and the meals and recipes it was given with the last. */
+    /** The words it was asked about, and the meals, recipes and foods it was given with the last. */
     val asked = mutableListOf<String>()
     var given = emptyList<PastMeal>()
     var givenRecipes = Recipes()
+    var givenFoods = emptyList<Ingredient>()
     var failure: MealFailure? = null
     /** Holds each answer until it is completed. */
     var hold: CompletableDeferred<Unit>? = null
@@ -46,13 +48,14 @@ class FakeClaude(account: ClaudeAccount = ClaudeAccount.Connected) : ClaudeLink 
         account = ClaudeAccount.NotConnected()
     }
 
-    override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, nowMs: Long): Sorted {
+    override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long): Sorted {
         asked += words
         given = meals
         givenRecipes = recipes
+        givenFoods = saved
         hold?.await()
         failure?.let { throw MealException(it) }
-        answers?.let { return over(it) { address -> Claude("made-up-key", address).sort(words, meals, recipes, Instant.ofEpochMilli(nowMs).atZone(ZoneId.of("UTC"))) } }
+        answers?.let { return over(it) { address -> Claude("made-up-key", address).sort(words, meals, recipes, saved, Instant.ofEpochMilli(nowMs).atZone(ZoneId.of("UTC"))) } }
         return Sorted(parts?.invoke(meals) ?: listOf(Said.Food(words)), mealtime)
     }
 

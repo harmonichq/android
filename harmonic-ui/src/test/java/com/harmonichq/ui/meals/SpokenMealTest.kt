@@ -36,6 +36,7 @@ import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.Much
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Said
 import com.harmonichq.ui.day.DAY_BODY
@@ -139,6 +140,29 @@ class SpokenMealTest {
 
     private val sentence = "same as lunch yesterday without the broccoli, and a cookie"
     private fun PastMeal.butBroccoli() = Said.Eaten("same as lunch yesterday", listOf(this), leftOut = setOf(FoodOf(this, 3)))
+
+    /** The foods he has saved (#456). */
+    @Test
+    fun aSavedFoodHasItsOwnFiguresAndARestaurantIsEachFoods() {
+        meals.library = listOf(FakeMeals.DELUXE)
+        meals.estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI.run { copy(ingredients = ingredients.map { it.copy(brand = "Burger Barn") }) }
+        claude.parts = { listOf(Said.Saved("Burger Barn spicy deluxe", FakeMeals.DELUXE, Much(230.0, Much.Counts.Measure, "g"), guessed = true), Said.Food("half a medium fry", "medium fry", "Burger Barn")) }
+        open()
+        val heard = speak("Burger Barn spicy deluxe, half a medium fry")
+        assertEquals(listOf("Spicy deluxe" to "230 g, unsure", "Medium fry" to "150 g, estimated"), heard.foods.map { it.name to it.under })
+        assertEquals(listOf(FakeMeals.DELUXE), claude.givenFoods)
+        assertEquals(listOf("Burger Barn half a medium fry"), meals.asked)
+        save()
+        assertEquals(listOf(55 to "Burger Barn", 5 to "Burger Barn"), meals.saved.single().first.ingredients.map { it.macros.carbs to it.brand })
+    }
+
+    @Test
+    fun savedFoodsThatCouldNotBeReadStopTheCall() {
+        meals.libraryFailure = MealFailure.CantReach
+        open()
+        assertNull(speak("a cookie").total)
+        assertTrue(claude.asked.isEmpty() && meals.asked.isEmpty())
+    }
 
     /** What the phone keeps of it (#453). */
     @Test

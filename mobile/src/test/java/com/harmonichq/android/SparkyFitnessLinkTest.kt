@@ -169,6 +169,16 @@ class SparkyFitnessLinkTest {
     }
 
     @Test
+    fun theFoodsHeHasSavedAreAskedForWithHisKey() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 200
+        answer = """{"totalCount":1,"foods":[{"id":"f1","name":"Crackers","brand":"Acme","default_variant":{"id":"v1","serving_size":30,"serving_unit":"g","calories":120,"carbs":20,"protein":2,"fat":4}}]}"""
+        assertEquals(listOf("Crackers" to "Acme"), runBlocking { link.library() }.map { it.name to it.brand })
+        assertEquals("/api/foods/foods-paginated" to "made-up-key", path to keys.last())
+    }
+
+    @Test
     fun aBarcodeIsLookedUp() {
         val link = link()
         link.connect("food.example.invalid", "made-up-key")
@@ -306,7 +316,7 @@ class SparkyFitnessLinkTest {
         val both = CountDownLatch(2)
         slow = both
         val began = System.nanoTime()
-        val meals = runBlocking { listOf("an apple", "a pear").map { async { link.estimate(it) } }.awaitAll() }
+        val meals = runBlocking { listOf("an apple", "a pear").map { async { link.estimate(it, null) } }.awaitAll() }
         assertEquals(listOf(25, 25), meals.map { it.total.carbs })
         assertTrue("neither waited for the other", both.count == 0L && System.nanoTime() - began < 10_000_000_000)
     }

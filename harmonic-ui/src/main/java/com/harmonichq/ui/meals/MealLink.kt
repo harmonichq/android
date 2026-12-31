@@ -7,6 +7,7 @@ import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Found
+import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
@@ -37,14 +38,17 @@ interface MealLink {
     /** Forgets the address and the key. */
     fun disconnect()
 
-    /** The meal [words] say, as SparkyFitness estimates it, or a [MealException]. It keeps nothing there. */
-    suspend fun estimate(words: String): Meal
+    /** The meal [words] say, as SparkyFitness estimates it, of the restaurant or maker [brand] if he named one, or a [MealException]. It keeps nothing there. */
+    suspend fun estimate(words: String, brand: String?): Meal
 
     /** What he has eaten in the days up to [nowMs], the last first, or a [MealException]. It asks no model. [kept] is its last answer, which saves it calls. */
     suspend fun past(nowMs: Long, kept: List<PastMeal>): Past
 
     /** His foods in SparkyFitness with all of [words] in their name, each as a meal of one serving, or a [MealException]. It asks no model. */
     suspend fun foods(words: String): List<Meal>
+
+    /** All of his own foods there that have every figure, each as one serving, or a [MealException]. It asks no model. */
+    suspend fun library(): List<Ingredient>
 
     /** His own recipes there, or a [MealException]. It asks no model. */
     suspend fun recipes(): Recipes
@@ -117,9 +121,10 @@ interface MealLink {
         override val connecting = false
         override fun connect(address: String, key: String) = Unit
         override fun disconnect() = Unit
-        override suspend fun estimate(words: String): Meal = throw MealException(MealFailure.CantReach)
+        override suspend fun estimate(words: String, brand: String?): Meal = throw MealException(MealFailure.CantReach)
         override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past = throw MealException(MealFailure.CantReach)
         override suspend fun foods(words: String): List<Meal> = throw MealException(MealFailure.CantReach)
+        override suspend fun library(): List<Ingredient> = throw MealException(MealFailure.CantReach)
         override suspend fun recipes(): Recipes = throw MealException(MealFailure.CantReach)
         override suspend fun product(digits: String): Product = throw MealException(MealFailure.CantReach)
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String? = throw MealException(MealFailure.CantReach)

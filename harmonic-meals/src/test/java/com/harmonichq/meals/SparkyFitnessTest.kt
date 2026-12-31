@@ -688,6 +688,46 @@ class SparkyFitnessTest {
         assertEquals("new" to 7.0, item["source"].asString to item.getAsJsonObject("food")["carbs"].asDouble)
     }
 
+    @Test fun `all of his foods come in one call, each as one serving with its brand`() {
+        fun saved(id: String, name: String, carbs: Double, more: String) = """{"id":"$id","name":"$name","default_variant":${serving(carbs)},$more}"""
+        answer = { 200 to """{"totalCount":7,"foods":[
+            ${saved("f1", "Spicy Deluxe", 24.0, """"brand":"Burger Barn","is_custom":true,"provider_type":"food_photo_estimate"""")},
+            ${saved("f2", "Chicken", 0.0, """"brand":null,"is_custom":true,"provider_type":"food_photo_estimate"""")},
+            ${saved("f3", "Seltzer", 0.0, """"brand":"","is_custom":true,"provider_type":null""")},
+            ${saved("f4", "Unlisted", 0.0, """"brand":"Acme","is_custom":false,"provider_type":"openfoodfacts"""")},
+            ${saved("f5", "Unlisted too", 0.0, """"is_custom":true,"provider_type":"fatsecret"""")},
+            ${saved("f6", "Crackers", 60.0, """"is_custom":false,"provider_type":"usda"""")},
+            {"id":"f7","name":"No Figures","default_variant":{"id":"v7","serving_size":100,"serving_unit":"g"}}]}""" }
+        val foods = sparky().library()
+        assertEquals("GET /api/foods/foods-paginated", asked.single().first)
+        assertEquals("foodFilter=mine&currentPage=1&itemsPerPage=1000&sortBy=name:asc", query)
+        assertEquals("0 g from a product database can be a figure it does not have", listOf("Spicy Deluxe" to "Burger Barn", "Chicken" to null, "Seltzer" to null, "Crackers" to null), foods.map { it.name to it.brand })
+        assertEquals(Triple("100 g", 24, KnownFood("f1", "v1", earlier = true)), foods.first().run { Triple(portion, macros.carbs, known) })
+    }
+
+    @Test fun `with a restaurant named, a food of his by the same name counts only when it is of that one`() {
+        fun fry(theirs: String?, named: String?): Ingredient {
+            val brand = theirs?.let { "\"$it\"" } ?: "null"
+            answer = { 200 to estimateOf(item("Oats", 30.0, """,${match("g").replace(""""brand":null""", """"brand":$brand""")},"preselect_match":true""")) }
+            return sparky().estimate("oats", named).ingredients.single()
+        }
+        for (other in listOf("Acme", null)) assertEquals(Triple("Oats", null, "Burger Barn"), fry(other, "Burger Barn").run { Triple(name, known, brand) })
+        assertEquals("f1" to "Burger Barn", fry("burger barn", "Burger Barn").run { known?.foodId to brand })
+        assertEquals("he named none", "f1" to "Acme", fry("Acme", null).run { known?.foodId to brand })
+    }
+
+    @Test fun `a new food is kept with its restaurant, whatever he changes of it`() {
+        answer = { 200 to ESTIMATE }
+        val bowl = sparky().estimate("a rice bowl", "Burger Barn").asOne("rice bowl")
+        for (food in listOf(bowl, bowl.with(bowl.macros.copy(carbs = 50)), bowl.named("Bowl"), bowl * 0.5)) {
+            answer = { 201 to "{}" }
+            sparky().add(Meal("Bowl", listOf(food)), noon, Mealtime.Lunch)
+            assertEquals("Burger Barn", sent().getAsJsonArray("items").single().asJsonObject.getAsJsonObject("food")["brand"].asString)
+        }
+        sparky().add(Meal("Bowl", listOf(bowl.copy(brand = null))), noon, Mealtime.Lunch)
+        assertFalse(sent().getAsJsonArray("items").single().asJsonObject.getAsJsonObject("food").has("brand"))
+    }
+
     // Recipes
 
     /** A recipe's food, with [quantity] of it: [carbs] and the other figures are for 100 g. */

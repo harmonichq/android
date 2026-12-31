@@ -1,6 +1,6 @@
 # ADR 419 — A meal is rows from any source, saved once
 
-2026-12-29. Issue #419. It adds to [ADR 410](adr-410-describe-meal.md), whose rules on approval, saving and dosing stand.
+2026-12-29. Issue #419. It adds to [ADR 410](adr-410-describe-meal.md), whose rules on approval, saving and dosing stand. [ADR 456](adr-456-saved-foods.md) gives Claude the foods he has saved too.
 
 ## Context
 
