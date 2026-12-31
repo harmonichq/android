@@ -90,8 +90,20 @@ internal object Backup {
 
         fun all(): List<String> = FOLDERS.flatMap { file(it).walkTopDown().filter(File::isFile).toList() }.map { it.relativeTo(data).path }.filter { it in this }
 
+        /**
+         * The settings files. Android replaces one by renaming it to .bak and writing it anew, and a look at the folder
+         * meanwhile can show neither. So they are what any of [LOOKS] looks showed. [look] is called before each.
+         */
+        fun settings(look: (Int) -> Unit): List<String> = (1..LOOKS).flatMap { n ->
+            if (n > 1) Thread.sleep(10)
+            look(n)
+            file(SETTINGS).list().orEmpty().map { "$SETTINGS/${it.removeSuffix(".bak")}" }
+        }.distinct().filter { it in this }
+
         private companion object {
-            val FOLDERS = listOf("files", "databases", "shared_prefs")
+            const val SETTINGS = "shared_prefs"
+            const val LOOKS = 10
+            val FOLDERS = listOf("files", "databases", SETTINGS)
         }
     }
 
@@ -106,11 +118,12 @@ internal object Backup {
     /**
      * Makes a copy in [to] while the app writes. The settings go first, and the marks in them of how far something was read,
      * so a mark can only be older than its data: some records are then read twice, and none is skipped.
+     * [look] is called before each look for settings files.
      */
-    fun make(context: Context, to: File) {
+    fun make(context: Context, to: File, look: (Int) -> Unit = {}) {
         check(HarmonicData.storeCanBeCopied(context)) { "Python has not handed the history over yet" }
         val covered = Covered(context)
-        val (settings, files) = covered.all().partition { it.startsWith("shared_prefs/") }
+        val files = covered.all().filter { !it.startsWith("shared_prefs/") }
         val databases = files.filter { !setAside(it) && isDatabase(covered.file(it)) }
         ZipOutputStream(to.outputStream().buffered()).use { zip ->
             val names = JSONArray()
@@ -120,7 +133,7 @@ internal object Backup {
                 write()
                 zip.closeEntry()
             }
-            for (name in settings.map { it.removeSuffix(".bak") }.distinct()) settings(covered.file(name)).let { add(name) { zip.write(it) } }
+            for (name in covered.settings(look)) settings(covered.file(name)).let { add(name) { zip.write(it) } }
             val whole = File(to.path + ".database")
             for (name in databases) {
                 whole.delete()
