@@ -1198,6 +1198,23 @@ class BolusRequestsTest {
         assertEquals(2_250L, r.phone.lastBolus()!!.deliveredMilliunits)
     }
 
+    /** No capture has a last bolus with the bits of both parts (12, or 13 with carbs). If a pump sends one, it is no word of a stop, and the part now counts once. */
+    @Test
+    fun aPartNowReportedWithTheBitsOfBothPartsIsNoProofEither() {
+        for (type in listOf(12, 13)) rig { r ->
+            r.pump.atOnceType = type
+            r.extended()
+            r.pump.finish()
+            r.phone.check("c1", r.sentAt(), "b1")
+            assertEquals("type $type", 2_250L, r.phone.lastBolus()!!.deliveredMilliunits)
+            r.pump.quietTo += CancelBolusRequest::class.java
+            r.pump.lastCatchesUpAfterMs = 60_000
+
+            val answer = r.phone.stopExtended("x1", r.sentAt(), 200, 2_250)
+            assertEquals("type $type", CANCEL_NO_ANSWER to null, answer.outcome to answer.deliveredMilliunits)
+        }
+    }
+
     @Test
     fun aStopThePumpConfirmsHasItsUnitsOnceThePumpGivesThem() = rig { r ->
         r.extended()

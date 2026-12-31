@@ -483,8 +483,8 @@ class BolusRequests internal constructor(
         fun runs(x: Int) = running && current!!.bolusId == x
         /** The pump's last finished bolus is this one; of an extended one, the part at once or the later part. */
         fun names(x: Int) = last != null && last.bolusId == x
-        /** The report is of an extended bolus's later part alone: type 4, where the part at once has 8. */
-        private val ofLaterPart get() = last!!.bolusTypeBitmask and 4 != 0
+        /** The report is of an extended bolus's later part alone: type 4, where the part at once has 8. One with both is no proof of either, so it counts as the part at once. */
+        private val ofLaterPart get() = last!!.bolusTypeBitmask and (4 or 8) == 4
         /** All that [x] has given by that report, in thousandths, with [atOnce] what an extended one gives at once. */
         fun delivered(x: Int, atOnce: Long?): Long? = if (!names(x)) null else last!!.deliveredVolume + if (atOnce != null && ofLaterPart) atOnce else 0
         /** The same, once the pump shows that no more of [x] will come: the part at once of an extended one can be complete with the later part still to come. */

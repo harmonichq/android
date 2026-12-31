@@ -582,7 +582,7 @@ object HarmonicSuggestions {
         val canAsk = outside.pump.connected
         val asked = outside.now().toEpochMilli()
         askPump(app, asked, startsMute = atReading && !Settings.of(app).muteSettled)
-        readExtended(app)
+        readExtended(app, ask = atReading)
         val now = outside.now()
         // As it stands now: the pump may just have started it.
         val mute = Settings.of(app).settings
@@ -796,8 +796,11 @@ object HarmonicSuggestions {
      */
     private fun awaited(requests: BolusRequests) = requests.extended().any { it.id !in extendedSettled }
 
-    /** Reads what the pump's history has of the extended boluses that are [awaited]. One it cannot be read for stays so. */
-    private suspend fun readExtended(app: Context) {
+    /**
+     * Reads what the pump's history has of the extended boluses that are [awaited]. One it cannot be read for stays so. To [ask] the pump for its
+     * newest records is for a reading alone: each answer ends in [historyStored], which reads this again.
+     */
+    private suspend fun readExtended(app: Context, ask: Boolean = false) {
         val waiting = outside.requests(app)?.extended().orEmpty().filter { it.id !in extendedSettled }
         if (waiting.isEmpty()) return
         withContext(Dispatchers.IO) {
@@ -814,7 +817,7 @@ object HarmonicSuggestions {
                 if (runCatching { outside.neverTook(app, sent, newest, outside.now()) }.getOrDefault(false)) extendedSettled += sent.id
             }
             // Its answer brings what the phone lacks, and is looked at when that is stored, or at the next reading.
-            if (unanswered.any { it.id !in extendedSettled } && outside.pump.connected) outside.askPump(app, listOf(HistoryLogStatusRequest()))
+            if (ask && unanswered.any { it.id !in extendedSettled } && outside.pump.connected) outside.askPump(app, listOf(HistoryLogStatusRequest()))
         }
     }
 

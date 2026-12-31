@@ -2718,6 +2718,26 @@ class HarmonicSuggestionsTest {
         assertNotNull(dose); assertNotNull(carbs)
     }
 
+    /** As in the app, where every answer about the pump's newest record ends in a look at the history. */
+    @Test fun `an extended bolus with no answer asks for the pump's history once a reading`() {
+        loses = true
+        sendExtended()
+        loses = false; pump.connected = true
+        requests.onPumpMessage(noBolus())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(11))
+        requests.onPumpMessage(noBolus())
+        newestRecord = 60
+        whileHistoryAsked = { Handler(Looper.getMainLooper()).post { HarmonicSuggestions.historyStored() } }
+        assertPausedAtAReading("not known yet")
+        assertEquals(1, historyAsked.get())
+        assertPausedAtAReading("nor at the next")
+        assertEquals(2, historyAsked.get())
+        neverTook = { true }
+        HarmonicSuggestions.historyStored()
+        until("its records end the pause") { drawn(); HarmonicSuggestions.standing(app); workedOut.get() > 0 }
+        assertEquals(2, historyAsked.get())
+    }
+
     @Test fun `a second extended bolus that is refused does not end the first one's pause`() {
         reading() // The pump's clock is known from here.
         sendExtended()

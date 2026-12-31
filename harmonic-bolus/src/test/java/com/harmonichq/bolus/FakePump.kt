@@ -74,6 +74,8 @@ class FakePump(private val scope: TestScope) : PumpLink {
     /** The later part being delivered, if any, and whether the pump says that a bolus runs while it is. */
     var laterPart: Bolus? = null
     var busyInLaterPart = false
+    /** The last-bolus answer's type for an extended bolus's part at once. */
+    var atOnceType = 8
 
     /** Milliseconds after a bolus stops before the pump's last-bolus report shows it. */
     var lastCatchesUpAfterMs = 0L
@@ -136,7 +138,7 @@ class FakePump(private val scope: TestScope) : PumpLink {
             is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0)
             is InitiateBolusRequest -> {
                 val extended = message.extendedVolume > 0
-                val bolus = Bolus(message.bolusID, message.totalVolume, 0, message.extendedVolume, type = if (extended) 8 else 0)
+                val bolus = Bolus(message.bolusID, message.totalVolume, 0, message.extendedVolume, type = if (extended) atOnceType else 0)
                 if (bolus.requested > 0) running = bolus else startLater(bolus)
                 onBolus()
                 InitiateBolusResponse(0, message.bolusID, 0)
