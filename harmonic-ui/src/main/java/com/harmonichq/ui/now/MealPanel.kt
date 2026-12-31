@@ -69,7 +69,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -90,6 +89,8 @@ import com.harmonichq.meals.one
 import com.harmonichq.meals.several
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicButton
+import com.harmonichq.ui.components.MacroFigures
+import com.harmonichq.ui.components.MacroTotal
 import com.harmonichq.ui.components.PillButton
 import com.harmonichq.ui.components.TimeDialog
 import com.harmonichq.ui.components.noAutofill
@@ -352,14 +353,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     val stands = entry.attempt != null
     val scanner = LocalBarcodeScanner.current
     val lacking = entry.lacking
-    Row {
-        Spacer(Modifier.weight(1f))
-        COLUMNS.forEach { (name, width) -> Text(name, style = HarmonicType.Label, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(width)) }
-    }
-    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Total", style = HarmonicType.Secondary, modifier = Modifier.weight(1f))
-        Figures(entry.meal?.total, FontWeight.Bold)
-    }
+    MacroTotal(entry.meal?.total?.all)
     if (lacking != null && !lacking.awaited) Text(if (lacking.waiting) "Waiting for ${lacking.name.within()}" else "${lacking.title} needs ${lacking.needs}", style = Under, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
     val list = rememberLazyListState()
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
@@ -381,7 +375,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
         items(entry.listed, key = { it.id }) { row ->
             // One still looked up has Remove on its panel: its answer would find it gone, and Undo bring it back with none to come.
             SwipeAway("Remove", HarmonicColors.Rule, HarmonicColors.Ink, HarmonicColors.Surface, bothWays = true, enabled = !stands && !row.waiting, onSwiped = { entry.swipeOff(row) }) {
-                Column { FoodRow(row, !stands, { entry.fix(row.id) }) { Figures(row.food?.macros) } }
+                Column { FoodRow(row, !stands, { entry.fix(row.id) }) { MacroFigures(row.food?.macros?.all) } }
             }
         }
         // Each name on one line.
@@ -399,17 +393,6 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
         }
     }
     Save(panels, kind, settled)
-}
-
-/** The four figures of a row of the meal, under the names of their [COLUMNS], or a dash in each while they are not known. */
-@Composable
-private fun Figures(of: Macros?, weight: FontWeight = FontWeight.Normal) = Row {
-    COLUMNS.forEachIndexed { i, (_, width) ->
-        val figure = of?.all?.get(i)
-        // A screen reader says whose column it is.
-        val said = "${figure ?: "No"} ${if (i == 0) "" else "g "}${MACROS[i].lowercase()}"
-        Text(if (figure == null) "–" else if (i == 0) "$figure" else "$figure\u00a0g", style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = weight), textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(width).semantics { contentDescription = said })
-    }
 }
 
 /** Carbs large, with the other three under them, or a dash while they are not known. */
@@ -703,8 +686,6 @@ private fun Saved(panels: NowPanels, saved: MealEntry.Saved, kind: ButtonKind, s
 }
 
 /** The carbs, on Meal, How much and Saved. */
-/** The meal's table: a column for each of [MACROS], under a short name. */
-private val COLUMNS = listOf("Cal" to 38.dp, "Carbs" to 50.dp, "Protein" to 48.dp, "Fat" to 44.dp)
 private val Large = HarmonicType.Title.copy(fontSize = 40.sp, lineHeight = 44.sp)
 /** What stands under a row's name. */
 private val Small = HarmonicType.Label.copy(fontSize = 13.sp, lineHeight = 18.sp)

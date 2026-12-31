@@ -58,8 +58,9 @@ class FoodPictureTests {
     @Test fun fd13() = food("fd13-scrolled") {
         card()
         open("Lunch")
-        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width / 2f, height * 0.75f), Offset(width / 2f, height * 0.3f), 400) }
+        scroll()
     }
+    @Test fun scrolled() = food("scrolled") { open("Lunch"); scroll() }
     @Test fun fd7() = food("fd7-past") { yesterday(FakeFood.PAST) }
     @Test fun overTheBurn() = food("overburn") { yesterday(FakeFood.OVER.copy(burn = Burn(900, -1113))); card() }
     @Test fun fd8() = food("fd8-over", FakeFood.OVER)
@@ -104,6 +105,7 @@ class FoodPictureTests {
     /** A row, or a food in a panel over it. What a panel shows takes no tap until it has stood. */
     private fun tap(name: String) { rule.onAllNodes(hasText(name) and hasClickAction()).onLast().performClick(); rule.mainClock.advanceTimeBy(1_000) }
     private fun card() = rule.onNode(hasText("calorie", substring = true) and hasClickAction()).performClick()
+    private fun scroll() = rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width / 2f, height * 0.75f), Offset(width / 2f, height * 0.3f), 400) }
     private fun open(meal: String) = rule.onNode(hasContentDescription(meal, substring = true) and hasClickAction()).performClick()
     private fun meal() {
         meals.past = FakeMeals.eaten(now.today)
@@ -123,6 +125,6 @@ class FoodPictureTests {
         val path = "src/test/snapshots/roborazzi/FoodPictureTests/$name.png"
         File(path).parentFile?.mkdirs()
         // An abbreviation that the page has, and no sentence.
-        rule.picture(path, asked = Regex("[\\d,–]+ est\\. burn"))
+        rule.picture(path, asked = Regex("est\\. burn"))
     }
 }

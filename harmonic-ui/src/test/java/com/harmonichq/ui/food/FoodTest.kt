@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -47,6 +48,7 @@ import com.harmonichq.ui.shell.HarmonicApp
 import com.harmonichq.ui.theme.HarmonicColors
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +79,8 @@ class FoodTest {
     }
     private fun text(words: String) = rule.onNodeWithText(words, useUnmergedTree = true)
     private fun shows(vararg words: String) = words.forEach { text(it).assertExists(it) }
+    /** In the table of an open meal. */
+    private fun figures(vararg said: String) = said.forEach { assertTrue(it, rule.onAllNodesWithContentDescription(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) }
     private fun gone(vararg words: String) = words.forEach { text(it).assertDoesNotExist() }
     /** The top card, by its action. */
     private fun card(words: String) = rule.onNode(hasText(words, substring = true) and hasClickAction())
@@ -97,16 +101,16 @@ class FoodTest {
         tab("Food").assertIsSelected()
         shows(DayText.date(today), "724", "calories left", "Breakfast", "435", "Lunch", "628", "Snacks", "165", "Blood sugar", "48")
         assertEquals(4, rule.onAllNodesWithText(" cal", useUnmergedTree = true).fetchSemanticsNodes().size)
-        gone("Dinner", "1,276 eaten")
+        gone("Dinner", "1,276")
         card("calories left").performClick()
-        shows("1,276 eaten", "2,000 goal", "2,500 est. burn")
+        shows("1,276", "eaten", "2,000", "goal", "2,500", "est. burn", "70 of 150 g", "146 of 200 g", "46 of 67 g")
         for (dial in listOf("Protein, 70 of 150 grams", "Carbs, 146 of 200 grams", "Fat, 46 of 67 grams")) rule.onNodeWithContentDescription(dial, substring = true, useUnmergedTree = true).assertExists(dial)
         // It stays as he left it.
         tab("Trends").performClick()
         tab("Food").performClick()
-        shows("1,276 eaten")
+        shows("1,276")
         card("calories left").performClick()
-        gone("1,276 eaten")
+        gone("1,276", "70 of 150 g")
     }
 
     @Test
@@ -115,7 +119,7 @@ class FoodTest {
         shows("calories over")
         assertEquals(HarmonicColors.Amber, text("253").color())
         card("calories over").performClick()
-        shows("2,013 eaten", "1,760 goal", "2,200 est. burn")
+        shows("2,013", "eaten", "1,760", "goal", "2,200", "est. burn")
     }
 
     @Test
@@ -123,7 +127,7 @@ class FoodTest {
         open(FakeFood.TODAY.copy(burn = null))
         shows("724", "calories left")
         card("calories left").performClick()
-        shows("1,276 eaten", "2,000 goal", "– est. burn")
+        shows("1,276", "2,000", "–", "est. burn")
     }
 
     @Test
@@ -143,7 +147,7 @@ class FoodTest {
         shows(DayText.date(today.minusDays(1)), "1,016", "calorie deficit")
         rule.onAllNodesWithText("Meal").onLast().assertExists()
         card("calorie deficit").performClick()
-        shows("1,834 eaten", "2,280 goal", "2,850 burned")
+        shows("1,834", "2,280", "2,850", "burned")
         fun now(food: DayFood) = rule.runOnIdle { meals.days[today.minusDays(1)] = food; meals.written++ }
         now(FakeFood.OVER)
         shows("187", "calorie deficit")
@@ -152,7 +156,7 @@ class FoodTest {
         shows("100", "calories over the burn")
         assertEquals(HarmonicColors.Amber, text("100").color())
         now(FakeFood.PAST.copy(burn = null))
-        shows("1,834", "calories eaten", "– burned")
+        shows("calories eaten", "–", "burned")
         now(FakeFood.EMPTY)
         card("calories eaten").assertTextContains("0")
     }
@@ -162,23 +166,55 @@ class FoodTest {
         open()
         gone("Apple")
         meal("Lunch").performClick()
-        shows("39 g protein", "70 g carbs", "21 g fat", "Turkey sandwich", "Sourdough bread, Turkey breast, Cheddar, Mayonnaise", "533", "Apple", "1 medium · 25 g carbs", "95")
+        shows("Cal", "Carbs", "Protein", "Fat", "Total", "Turkey sandwich", "Sourdough bread, Turkey breast, Cheddar, Mayonnaise", "Apple", "1 medium")
+        figures("628 calories", "70 g carbs", "39 g protein", "21 g fat", "533 calories", "45 g carbs", "95 calories", "25 g carbs")
+        assertEquals("the closed ones alone", 3, rule.onAllNodesWithText(" cal", useUnmergedTree = true).fetchSemanticsNodes().size)
         meal("Breakfast").performClick()
         gone("Apple")
         shows("Greek yogurt")
         meal("Blood sugar").performClick()
-        gone("Greek yogurt", "– g fat", "70 g carbs")
-        shows("Skittles", "12 pieces · 11 g carbs")
+        gone("Greek yogurt")
+        shows("Skittles", "12 pieces")
         meal("Blood sugar").performClick()
         gone("Skittles")
+    }
+
+    /** Every meal's calories and foods, so that the day is longer than the screen. */
+    private val long = FakeFood.day(1200, 2000, 2500, *Array(12) { FakeFood.meal("Meal $it", FakeFood.one("Bread", "1 slice", 100, 4, 21, 1)) })
+
+    @Test
+    fun theCardIsOneLineWhileTheMealsAreScrolled() {
+        open(long)
+        rule.onNodeWithContentDescription("48 grams protein, 252 grams carbs, 12 grams fat", useUnmergedTree = true).assertExists()
+        fun scroll(up: Boolean) = rule.onNodeWithTag(DAY_BODY).performTouchInput { if (up) swipe(Offset(width / 2f, height * 0.75f), Offset(width / 2f, height * 0.5f), 400) else swipe(Offset(width / 2f, height * 0.4f), Offset(width / 2f, height * 0.99f), 100) }
+        scroll(up = true)
+        shows("800", "left")
+        gone("calories left")
+        // A tap opens it there, and another makes it small again.
+        card("left").performClick()
+        shows("calories left", "1,200", "eaten")
+        card("calories left").performClick()
+        gone("calories left", "eaten")
+        scroll(up = false)
+        shows("calories left")
+    }
+
+    @Test
+    fun aDayThatBarelyScrollsKeepsTheSmallCard() {
+        // Longer than the screen by less than the card gives up.
+        open(FakeFood.day(1200, 2000, 2500, *Array(8) { FakeFood.meal("Meal $it", FakeFood.one("Bread", "1 slice", 100, 4, 21, 1)) }))
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width / 2f, height * 0.75f), Offset(width / 2f, height * 0.3f), 400) }
+        shows("800", "left")
+        gone("calories left")
     }
 
     @Test
     fun aFigureThatIsMissingIsADash() {
         open(FakeFood.day(110, 2000, 2500, FakeFood.meal("Dinner", FakeFood.one("Stew", "1 bowl", null, 12, null, null), FakeFood.one("Bread", "1 slice", 110, 4, 21, null))))
         meal("Dinner").performClick()
-        shows("16 g protein", "21 g carbs", "– g fat", "–", "1 bowl", "1 slice · 21 g carbs")
-        // The day's bar and the meal's row: the sum has the bread alone.
+        shows("1 bowl", "1 slice")
+        figures("16 g protein", "21 g carbs", "No calories", "No carbs", "No fat")
+        // The total and the bread: the sum has the bread alone.
         assertEquals(2, rule.onAllNodesWithText("110", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 

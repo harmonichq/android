@@ -2,7 +2,6 @@ package com.harmonichq.ui.food
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,8 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -30,12 +29,12 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -44,11 +43,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
@@ -58,10 +57,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -74,6 +75,8 @@ import com.harmonichq.meals.Figures
 import com.harmonichq.meals.split
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicCard
+import com.harmonichq.ui.components.MacroFigures
+import com.harmonichq.ui.components.MacroTotal
 import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.day.DateBar
 import com.harmonichq.ui.day.DayDot
@@ -166,12 +169,17 @@ private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panel
     Column(modifier.fillMaxSize()) {
         if (read.food != null) {
             val scroll = rememberScrollState()
+            val scrolled by remember(scroll) { derivedStateOf { scroll.value > 0 } }
+            val small = scrolled && !panels.food.opened
+            var full by remember { mutableIntStateOf(0) }
             Column(Modifier.padding(horizontal = 20.dp)) {
                 if (read.failure != null) NotReached(read, today, panels, again)
-                TopCard(read.food, past = day < today, old = read.failure != null, panels.food.opened) { panels.food.opened = !panels.food.opened }
+                Box(if (small) Modifier else Modifier.onSizeChanged { full = it.height }) {
+                    TopCard(read.food, past = day < today, old = read.failure != null, panels.food.opened, small) { panels.food.opened = !panels.food.opened }
+                }
             }
             Spacer(Modifier.height(11.dp))
-            HorizontalDivider(thickness = 1.dp, color = if (scroll.value > 0) HarmonicColors.Rule else HarmonicColors.Canvas)
+            HorizontalDivider(thickness = 1.dp, color = if (scrolled) HarmonicColors.Rule else HarmonicColors.Canvas)
             Column(Modifier.weight(1f).verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                 if (read.food.meals.isNotEmpty()) HarmonicCard {
                     read.food.meals.forEachIndexed { i, meal ->
@@ -179,6 +187,8 @@ private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panel
                         Eaten(meal, panels.foodChange.left(meal), opens = { panels.foodChange.opens(day, it) }, open = open == meal.name, onTap = { onOpen(meal.name.takeIf { open != it }) }) { panels.foodChange.open(day, meal, it) }
                     }
                 }
+                // The room the small card gives: without it a short day would no longer scroll, and the card would grow again under his finger.
+                if (small) Spacer(Modifier.height(with(LocalDensity.current) { full.toDp() }))
             }
         } else if (read.failure == null || read.reading) {
             Working(Modifier.weight(1f))
@@ -247,63 +257,82 @@ internal fun CaloriesLeft(left: Int, modifier: Modifier = Modifier) {
     Text(numbered(whole(lead.calories), " ${lead.words}", color ?: HarmonicColors.Ink), style = HarmonicType.Secondary.copy(color = color ?: HarmonicColors.Meta), modifier = modifier)
 }
 
-/** The figure over the day's bar; a tap opens what they are made of in the same card. With figures that are [old] the numbers are gray. */
+/**
+ * The figure over the day's bar, and one line of both once the meals are scrolled ([small]); a tap opens what they are made of in the same card. With figures
+ * that are [old] the numbers are gray.
+ */
 @Composable
-private fun TopCard(food: DayFood, past: Boolean, old: Boolean, open: Boolean, onTap: () -> Unit) {
+private fun TopCard(food: DayFood, past: Boolean, old: Boolean, open: Boolean, small: Boolean, onTap: () -> Unit) {
     val lead = food.lead(past)
     val ink = if (old) HarmonicColors.Meta else HarmonicColors.Ink
+    val color = if (lead.over && !old) HarmonicColors.Amber else ink
     HarmonicCard {
-        Column(Modifier.opens(open, onTap).fillMaxWidth().animateContentSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
-            Row {
-                Text(whole(lead.calories), style = Large.copy(color = if (lead.over && !old) HarmonicColors.Amber else ink), modifier = Modifier.alignByBaseline(), maxLines = 1)
-                Text(
-                    lead.words, style = HarmonicType.Body.copy(color = HarmonicColors.Meta), modifier = Modifier.padding(start = 10.dp).alignByBaseline(), maxLines = 1,
-                    // "calories over the burn" after four digits is the one that does not fit.
-                    autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 17.sp, stepSize = 1.sp),
-                )
-            }
-            DayBar(food, past)
-            if (open) {
-                Row(Modifier.padding(top = 7.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Box(Modifier.opens(open, onTap).fillMaxWidth().animateContentSize()) {
+            if (small) Row(Modifier.height(48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(whole(lead.calories), style = HarmonicType.Title.copy(color = color))
+                Text(lead.words.substringAfter(' '), style = Small, modifier = Modifier.padding(start = 8.dp, end = 14.dp))
+                DayBar(food, past, Modifier.weight(1f).height(10.dp), words = false)
+            } else Column(Modifier.padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f)) {
+                        Text(whole(lead.calories), style = Large.copy(color = color), modifier = Modifier.alignByBaseline(), maxLines = 1)
+                        Text(
+                            lead.words, style = HarmonicType.Body.copy(color = HarmonicColors.Meta), modifier = Modifier.padding(start = 10.dp).alignByBaseline(), maxLines = 1,
+                            // "calories over the burn" after four digits is the one that does not fit.
+                            autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 17.sp, stepSize = 1.sp),
+                        )
+                    }
+                    Turn(open)
+                }
+                if (open) Row(Modifier.padding(top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     for ((n, words) in listOf(food.eaten to "eaten", food.goal to "goal", food.burn?.calories to if (past) "burned" else "est. burn"))
-                        Text(numbered(n?.let(::whole) ?: NONE, " $words", ink), style = Small)
+                        Column { Text(n?.let(::whole) ?: NONE, style = Name.copy(color = ink, fontWeight = FontWeight.SemiBold)); Text(words, style = Small) }
                 }
-            }
-            Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = if (open) Alignment.Bottom else Alignment.CenterVertically) {
-                val figures = food.figures
-                if (open) {
-                    Dial("Protein", figures.protein, food.goals.protein, HarmonicColors.Protein, ink, over = false)
-                    Dial("Carbs", figures.carbs, food.goals.carbs, HarmonicColors.Carbs, ink)
-                    Dial("Fat", figures.fat, food.goals.fat, HarmonicColors.Fat, ink)
-                } else for ((name, color) in listOf("Protein" to HarmonicColors.Protein, "Carbs" to HarmonicColors.Carbs, "Fat" to HarmonicColors.Fat)) {
-                    Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) { Dot(color); Text(name, style = Small) }
+                DayBar(food, past, Modifier.padding(top = 6.dp, end = 2.dp).fillMaxWidth().height(42.dp), words = true)
+                if (open) Column(Modifier.padding(top = 14.dp, end = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (macro in food.figures.macros()) Goal(macro, food.goals.macros().first { it.name == macro.name }.grams, ink)
                 }
-                Turn(open)
             }
         }
     }
 }
 
-/** The day to its burn: what he ate, by what its calories are from, and past the goal in amber; what is left up to the goal's line; and the deficit, hatched. */
+/**
+ * The day to its burn: what he ate, by what its calories are from, and past the goal in amber; what is left up to the goal's line; and the deficit, hatched.
+ * With [words], each part of what he ate that has the room says its grams and its name.
+ */
 @Composable
-private fun DayBar(food: DayFood, past: Boolean) = Canvas(Modifier.padding(top = 4.dp).fillMaxWidth().height(18.dp)) {
-    val goal = food.goal.coerceAtLeast(0)
-    val burn = food.burn?.calories ?: 0
-    val end = maxOf(burn, goal, food.eaten, 1).toFloat()
-    fun x(calories: Int) = size.width * calories / end
-    val all = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(size.height / 2))) }
-    clipPath(all) {
-        drawRect(HarmonicColors.Canvas)
-        val leftOf = if (past && food.burn != null) 0 else goal
-        drawRect(HarmonicColors.Rule, size = Size(x(leftOf), size.height))
-        val from = if (past) food.eaten else goal
-        if (burn > from && !(past && food.nothing)) clipRect(left = x(from)) { hatch() }
-        val within = minOf(food.eaten, goal).toFloat()
-        val split = food.figures.parts().map { (part, color) -> part * within to color }
-        if (food.eaten > 0) parts(split + ((food.eaten - goal).coerceAtLeast(0).toFloat() to HarmonicColors.Amber), x(food.eaten), size.height / 2)
+private fun DayBar(food: DayFood, past: Boolean, modifier: Modifier, words: Boolean) {
+    val measurer = rememberTextMeasurer()
+    val macros = food.figures.macros()
+    // The drawn words are not read out, nor is a part too narrow for them.
+    Canvas(modifier.semantics { contentDescription = macros.joinToString { "${whole(it.grams)} grams ${it.name.lowercase()}" } }) {
+        val goal = food.goal.coerceAtLeast(0)
+        val burn = food.burn?.calories ?: 0
+        val end = maxOf(burn, goal, food.eaten, 1).toFloat()
+        val round = minOf(size.height / 2, 12.dp.toPx())
+        fun x(calories: Int) = size.width * calories / end
+        val all = Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(round))) }
+        clipPath(all) {
+            drawRect(HarmonicColors.Canvas)
+            val leftOf = if (past && food.burn != null) 0 else goal
+            drawRect(HarmonicColors.Rule, size = Size(x(leftOf), size.height))
+            val from = if (past) food.eaten else goal
+            if (burn > from && !(past && food.nothing)) clipRect(left = x(from)) { hatch() }
+            val within = minOf(food.eaten, goal).toFloat()
+            val split = food.figures.split()?.toList()?.map { it.toFloat() }
+            val eaten = if (split != null) macros.mapIndexed { i, macro -> Triple(split[i] * within, macro.color, macro) } else listOf(Triple(within, HarmonicColors.Handle, null))
+            if (food.eaten > 0) parts(eaten + Triple((food.eaten - goal).coerceAtLeast(0).toFloat(), HarmonicColors.Amber, null), x(food.eaten), round) { macro, left, wide ->
+                val said = measurer.measure(buildAnnotatedString {
+                    withStyle(SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)) { append("${whole(macro.grams)}\u00a0g") }
+                    append("\n${macro.name}")
+                }, InBar)
+                if (words && said.size.width + 14.dp.toPx() <= wide) drawText(said, topLeft = Offset(left + 8.dp.toPx(), (size.height - said.size.height) / 2))
+            }
+        }
+        val line = 2.dp.toPx()
+        drawRect(HarmonicColors.Ink, Offset((x(goal) - line / 2).coerceIn(0f, size.width - line), -3.dp.toPx()), Size(line, size.height + 6.dp.toPx()))
     }
-    val line = 2.dp.toPx()
-    drawRect(HarmonicColors.Ink, Offset((x(goal) - line / 2).coerceIn(0f, size.width - line), -3.dp.toPx()), Size(line, size.height + 6.dp.toPx()))
 }
 
 private fun DrawScope.hatch() {
@@ -315,12 +344,14 @@ private fun DrawScope.hatch() {
     }
 }
 
-/** What the calories are from, in parts of 1, each with its color; the plain one with no grams of any. */
-private fun Figures.parts(): List<Pair<Float, Color>> =
-    split()?.let { (p, c, f) -> listOf(p.toFloat() to HarmonicColors.Protein, c.toFloat() to HarmonicColors.Carbs, f.toFloat() to HarmonicColors.Fat) } ?: listOf(1f to HarmonicColors.Handle)
+/** One of the three that calories are from: its grams, where known, and its color. */
+private class Macro(val name: String, val grams: Double?, val color: Color)
 
-/** [all] beside each other over [width] with round ends, each as wide as its number, but never too thin to see. */
-private fun DrawScope.parts(all: List<Pair<Float, Color>>, width: Float, round: Float) {
+/** In the order of [split]. */
+private fun Figures.macros() = listOf(Macro("Protein", protein, HarmonicColors.Protein), Macro("Carbs", carbs, HarmonicColors.Carbs), Macro("Fat", fat, HarmonicColors.Fat))
+
+/** [all] beside each other over [width] with round ends, each as wide as its number, but never too thin to see. [inside] has the left and the width of each that has a macro. */
+private fun DrawScope.parts(all: List<Triple<Float, Color, Macro?>>, width: Float, round: Float, inside: DrawScope.(Macro, Float, Float) -> Unit) {
     val drawn = all.filter { it.first > 0 }
     val gap = 2.dp.toPx()
     val least = 3.dp.toPx()
@@ -328,89 +359,93 @@ private fun DrawScope.parts(all: List<Pair<Float, Color>>, width: Float, round: 
     val ends = Path().apply { addRoundRect(RoundRect(Size(width, size.height).toRect(), CornerRadius(round))) }
     clipPath(ends) {
         var x = 0f
-        for ((n, color) in drawn) {
+        for ((n, color, macro) in drawn) {
             val wide = least + n * share
             drawRect(color, Offset(x, 0f), Size(wide, size.height))
+            if (macro != null) inside(macro, x, wide)
             x += wide + gap
         }
     }
 }
 
-/** The grams he had of [goal], round a ring; what is past it is amber where that is [over]. */
+/** The grams he had of [macro] against his [goal], as a line; carbs and fat past it are amber there, and protein is not. */
 @Composable
-private fun Dial(name: String, grams: Double?, goal: Double?, color: Color, ink: Color, over: Boolean = true) {
-    val had = grams?.let(::whole) ?: NONE
-    val of = goal?.let(::whole) ?: NONE
-    Column(Modifier.clearAndSetSemantics { contentDescription = "$name, $had of $of grams" }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val wide = 6.dp.toPx()
-                fun ring(part: Double, color: Color) = drawArc(
-                    color, -90f, 360f * part.coerceAtMost(1.0).toFloat(), useCenter = false, Offset(wide / 2, wide / 2), Size(size.width - wide, size.height - wide), style = Stroke(wide, cap = StrokeCap.Round),
-                )
-                ring(1.0, color.copy(alpha = 0.2f))
-                val part = if (grams != null && goal != null && goal > 0) grams / goal else 0.0
-                if (part > 0) ring(part, color)
-                if (part > 1 && over) ring(part - 1, HarmonicColors.Amber)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(had, style = HarmonicType.Body.copy(fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = ink))
-                Text("of $of", style = HarmonicType.Label.copy(lineHeight = 14.sp))
+private fun Goal(macro: Macro, goal: Double?, ink: Color) {
+    val had = whole(macro.grams)
+    val of = whole(goal)
+    Row(Modifier.clearAndSetSemantics { contentDescription = "${macro.name}, $had of $of grams" }, verticalAlignment = Alignment.CenterVertically) {
+        Text(macro.name, style = Small, modifier = Modifier.width(58.dp))
+        Canvas(Modifier.weight(1f).height(8.dp)) {
+            fun line(part: Double, color: Color, from: Double = 0.0) = drawRect(color, Offset(size.width * from.toFloat(), 0f), Size(size.width * (part - from).toFloat(), size.height))
+            clipPath(Path().apply { addRoundRect(RoundRect(size.toRect(), CornerRadius(size.height / 2))) }) {
+                line(1.0, HarmonicColors.Rule)
+                val part = if (macro.grams != null && goal != null && goal > 0) macro.grams / goal else 0.0
+                line(part.coerceAtMost(1.0), macro.color)
+                if (part > 1 && macro.name != "Protein") line(1.0, HarmonicColors.Amber, from = 1 / part)
             }
         }
-        Text("$name, g", style = Small, modifier = Modifier.padding(top = 4.dp))
+        Text(numbered(had, " of $of g", ink), style = Small, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(94.dp))
     }
 }
 
-/** A meal he ate: its calories over what they are from. Open, its grams of each and its foods. The one for lows is no meal, and has its foods alone. */
+/** A meal he ate: its calories over what they are from. Open, a table of its foods in their place. The one for lows is no meal, and has no bar. */
 @Composable
 private fun ColumnScope.Eaten(meal: DiaryMeal, rows: List<DiaryRow>, opens: (DiaryRow) -> Boolean, open: Boolean, onTap: () -> Unit, onFood: (DiaryRow) -> Unit) {
     val figures = meal.figures
-    val grams = listOf(Triple(figures.protein, "protein", HarmonicColors.Protein), Triple(figures.carbs, "carbs", HarmonicColors.Carbs), Triple(figures.fat, "fat", HarmonicColors.Fat))
+    val macros = figures.macros()
     Row(
         Modifier
             .opens(open, onTap)
-            .semantics { contentDescription = (listOf(meal.name, "${whole(figures.calories)} calories") + grams.map { (g, name) -> "${whole(g)} grams $name" }).joinToString() }
-            .fillMaxWidth().heightIn(min = 62.dp).padding(start = 16.dp, end = 14.dp),
+            .semantics { contentDescription = (listOf(meal.name, "${whole(figures.calories)} calories") + macros.map { "${whole(it.grams)} grams ${it.name.lowercase()}" }).joinToString() }
+            .fillMaxWidth().heightIn(min = if (open) 48.dp else 62.dp).padding(start = 16.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Row {
                 Text(meal.name, style = Name, modifier = Modifier.weight(1f).alignByBaseline())
-                Text(whole(figures.calories), style = Name, modifier = Modifier.alignByBaseline())
-                Text(" cal", style = Small, modifier = Modifier.alignByBaseline())
+                if (!open) {
+                    Text(whole(figures.calories), style = Name, modifier = Modifier.alignByBaseline())
+                    Text(" cal", style = Small, modifier = Modifier.alignByBaseline())
+                }
             }
-            if (!meal.lows) Canvas(Modifier.padding(top = 7.dp).fillMaxWidth().height(8.dp)) { parts(figures.parts(), size.width, size.height / 2) }
+            if (!open && !meal.lows) Canvas(Modifier.padding(top = 7.dp).fillMaxWidth().height(8.dp)) {
+                val split = figures.split()?.toList()
+                parts(if (split != null) macros.mapIndexed { i, it -> Triple(split[i].toFloat(), it.color, null) } else listOf(Triple(1f, HarmonicColors.Handle, null)), size.width, size.height / 2) { _, _, _ -> }
+            }
         }
         Turn(open)
     }
-    if (!open) return
-    if (!meal.lows) Row(Modifier.padding(start = 16.dp, end = 14.dp, top = 2.dp, bottom = 8.dp).fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.SpaceBetween) {
-        for ((g, name, color) in grams) Row(verticalAlignment = Alignment.CenterVertically) { Dot(color); Text(numbered(whole(g), " g $name", HarmonicColors.Ink), style = Small) }
-    }
-    Column(Modifier.padding(start = 32.dp, end = 44.dp, bottom = 6.dp)) {
-        rows.forEachIndexed { i, row ->
-            if (i > 0) HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().had, row.figures, enabled = opens(row)) { onFood(row) }
+    if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) {
+        MacroTotal(figures.columns)
+        Spacer(Modifier.height(8.dp))
+        for (row in rows) {
+            HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+            Row(Modifier.clickable(opens(row), role = Role.Button) { onFood(row) }.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                    Text(row.name, style = Name.copy(fontSize = 16.sp, lineHeight = 20.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, style = Small.copy(fontSize = 13.sp, lineHeight = 17.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                MacroFigures(row.figures.columns)
+            }
         }
     }
 }
 
+/** As the table of a meal's foods has them. */
+private val Figures.columns get() = listOf(calories, carbs, protein, fat).map { it?.roundToInt() }
+
 /** How much he had of it, and its carbs where the entry says. */
 internal val DiaryFood.had get() = figures.carbs?.let { "$amount · ${whole(it)} g carbs" } ?: amount
 
-/** A food with how much he had of it, or a meal he saved with its foods. A tap opens it. */
+/** A food of a saved meal in its panel, with how much he had of it. A tap opens it. */
 @Composable
-internal fun FoodRow(name: String, under: String, figures: Figures, height: Dp = 50.dp, enabled: Boolean = true, onTap: () -> Unit) = Row(Modifier.clickable(enabled, role = Role.Button, onClick = onTap).fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
+internal fun FoodRow(name: String, under: String, figures: Figures, enabled: Boolean, onTap: () -> Unit) = Row(Modifier.clickable(enabled, role = Role.Button, onClick = onTap).fillMaxWidth().heightIn(min = 55.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).padding(end = 12.dp)) {
         Text(name, style = Name)
         Text(under, style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     Text(whole(figures.calories), style = Name)
 }
-
-@Composable
-private fun Dot(color: Color) = Box(Modifier.padding(end = 7.dp).size(8.dp).clip(CircleShape).background(color))
 
 @Composable
 private fun Turn(open: Boolean) = Icon(HarmonicIcons.Down, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp).rotate(if (open) 180f else 0f))
@@ -432,4 +467,6 @@ internal fun whole(n: Double?) = n?.let { whole(it.roundToInt()) } ?: NONE
 private val Large = HarmonicType.Title.copy(fontSize = 44.sp, letterSpacing = (-0.02).em)
 private val Name = HarmonicType.Body.copy(lineHeight = 22.sp)
 private val Small = HarmonicType.Secondary.copy(fontSize = 14.sp, lineHeight = 18.sp)
+/** What stands in the day's bar. */
+private val InBar = HarmonicType.Label.copy(lineHeight = 16.sp, color = HarmonicColors.Canvas)
 private val Amber = HarmonicType.Secondary.copy(color = HarmonicColors.Amber, lineHeight = 19.sp)
