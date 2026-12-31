@@ -74,6 +74,9 @@ class EngineJsonTest {
         assertEquals(TargetRange(70, 180), frame.targetRange)
         assertEquals(emptyList<Any>(), frame.prompts)
 
+        val made = read("day.json").apply { getJSONObject("timeline").getJSONArray("boluses").getJSONObject(2).put("extended", true).put("later_mins", 119.98) }
+        assertEquals(Bolus(LocalDateTime.of(2024, 6, 30, 8, 0), 4.8, 48.0, null, true, laterMinutes = 120), EngineJson.day(LocalDate.of(2024, 6, 30), made).timeline.boluses[2])
+
         val day = EngineJson.day(LocalDate.of(2024, 6, 30), read("day.json"))
         assertEquals(288, day.timeline.cgm.size)
         assertEquals(Cgm(LocalDateTime.of(2024, 6, 30, 0, 0), 122.7), day.timeline.cgm[0])

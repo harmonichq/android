@@ -169,6 +169,21 @@ class ControlX2NowTest {
         assertEquals(listOf(DeliveredBolus(7, 3_200, at(500_300_060L))), now.state.boluses)
     }
 
+    /** #324: an extended bolus is one mark where it began, at what it has given so far. */
+    @Test
+    fun anExtendedBolusIsOneWhereItBegan() {
+        now
+        fun progress(minute: Long, delivered: Int) = (500_000_000L + 60 * minute).let {
+            HistoryLogItem(BolusDeliveryHistoryLog(
+                it, it, 8, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.GUI, 0, 0, 2_000, 0, 60, delivered,
+            ))
+        }
+        history.value = listOf(progress(10, 333), progress(5, 167), progress(0, 0))
+        await { now.state.boluses.isNotEmpty() }
+
+        assertEquals(listOf(DeliveredBolus(8, 333, at(500_000_000L))), now.state.boluses)
+    }
+
     /** The pump's status gives its last bolus by the number its history has it under: the chart's mark counts it once. */
     @Test
     @Config(qualifiers = "w360dp-h780dp-xhdpi")
@@ -565,6 +580,14 @@ class ControlX2NowTest {
         )
         now.refresh()
         assertSame("the same answer is not worked out again each second", shown, now.state.forecast)
+    }
+
+    /** #324: what an extended bolus is still to give is a row of its own, and the two make what comes off. */
+    @Test
+    fun whatAnExtendedBolusIsStillToGiveStandsApart() {
+        val shown = standsAs(answered(ForecastAnswer.Amount(30, figures.copy(bolusInsulinActing = 1.904, toCome = 1.2)))) as ForecastNow.Answer
+        assertEquals(70 to 120, shown.bolusInsulinActing to shown.extendedToCome)
+        assertNull((standsAs(answered(ForecastAnswer.Amount(30, figures))) as ForecastNow.Answer).extendedToCome)
     }
 
     /** The page's time (#377): there while what it asks for is muted and its switch is on, and worked out again when he changes a setting. */

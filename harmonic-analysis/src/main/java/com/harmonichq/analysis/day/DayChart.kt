@@ -1,5 +1,6 @@
 package com.harmonichq.analysis.day
 
+import com.harmonichq.analysis.rows.BolusEvent
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.SleepSchedule
@@ -34,7 +35,7 @@ internal fun dayChart(store: Rows, day: Long): Map<String, Any?> {
                 at(bolus.t, place) + mapOf(
                     "insulin" to bolus.units, "carbs" to bolus.carbs, "bg" to bolus.bg,
                     "extended" to bolus.isExtended, "control_iq" to (bolus.automatic == true),
-                )
+                ) + laterPart(bolus)
             },
             "basal" to placed("basal_events", basal) { it.t }.map { (record, place) ->
                 at(record.t, place) + mapOf(
@@ -61,6 +62,16 @@ internal fun dayChart(store: Rows, day: Long): Map<String, Any?> {
         // The profile's rate as the day began, for a suspend with no rate of its own that runs over midnight.
         "profile_rate_before" to history.programmedBasalBefore(span.start),
     )
+}
+
+/** How the later part of an extended [bolus] went: the minutes it took, or that it runs. Nothing where that part is not known (#324). */
+private fun laterPart(bolus: BolusEvent): Map<String, Any?> {
+    val ended = bolus.ended
+    return when {
+        bolus.extended != 1 || ended == null -> emptyMap()
+        bolus.completion == null -> mapOf("running" to true)
+        else -> mapOf("later_mins" to ended.minutesSince(bolus.t))
+    }
 }
 
 internal fun midnight(day: Long) = WallTime(0) + day.toInt().days

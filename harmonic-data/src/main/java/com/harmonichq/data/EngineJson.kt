@@ -42,6 +42,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /**
  * The engine's answers ([Analysis]) as the screens' types. Each field is the
@@ -172,7 +173,8 @@ internal object EngineJson {
             timeline = Timeline(
                 cgm = t.getJSONArray("cgm").objects().mapNotNull(::cgm),
                 boluses = t.getJSONArray("boluses").objects().map {
-                    Bolus(time(it.getString("t")), it.getDouble("insulin"), it.num("carbs"), it.num("bg"), it.getBoolean("extended"), stretch = it.optInt("stretch"), controlIq = it.optBoolean("control_iq"))
+                    Bolus(time(it.getString("t")), it.getDouble("insulin"), it.num("carbs"), it.num("bg"), it.getBoolean("extended"), stretch = it.optInt("stretch"), controlIq = it.optBoolean("control_iq"),
+                        laterMinutes = it.num("later_mins")?.roundToInt(), running = it.optBoolean("running"))
                 },
                 basal = t.getJSONArray("basal").objects().map {
                     Basal(time(it.getString("t")), it.str("delivery_type"), it.num("duration_mins"), it.num("basal_rate"), it.num("profile_basal_rate"), it.optInt("stretch"))

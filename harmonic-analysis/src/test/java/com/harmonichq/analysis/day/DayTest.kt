@@ -55,6 +55,19 @@ class DayTest {
         assertEquals(listOf(true to false, false to true, false to false, false to true), store.chart().rows("boluses").map { it["control_iq"] to it["extended"] })
     }
 
+    /** #324: over, stopped or running, with its later part, and one whose later part is not known. */
+    @Test
+    fun anExtendedBolusSaysHowItsLaterPartWent() {
+        val store = Database()
+        fun add(at: String, extended: Int, completion: String?, ended: String) = store.add("bolus_events", "t" to t(at), "insulin" to 3.0, "bolus_options" to 1,
+            "extended" to extended, "completion" to completion, "completion_t" to t(ended))
+        add("01:00:00", 1, "Completed", "03:00:00")
+        add("04:00:00", 1, "User Aborted", "04:45:00")
+        add("06:00:00", 0, "Completed", "06:00:00")
+        add("08:00:00", 1, null, "08:15:00")
+        assertEquals(listOf(120.0 to null, 45.0 to null, null to null, null to true), store.chart().rows("boluses").map { it["later_mins"] to it["running"] })
+    }
+
     @Test
     fun sleepIsFromTheLastSettingsAndCutAtMidnight() {
         val store = Database()

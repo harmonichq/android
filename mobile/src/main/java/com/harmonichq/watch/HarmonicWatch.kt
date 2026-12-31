@@ -125,6 +125,9 @@ object HarmonicWatch {
                 .mapNotNull { runCatching { it.parse() }.getOrNull() as? BolusDeliveryHistoryLog }
                 .sortedBy { it.sequenceNum }
                 .let { logs -> logs.zip(clock().moments(logs.map { it.pumpTimeSec }, Instant.now())) }
+                // An extended bolus has a record every five minutes: it is one, at the time it began (#324).
+                .groupBy { (log, _) -> log.bolusID.takeIf { log.requestedLater > 0 } ?: log }.values
+                .map { records -> records.last().first to records.first().second }
                 .filter { (log, _) -> log.deliveredTotal > 0 }
                 .map { (log, at) -> log.bolusID to PastBolus(at.epochSecond, log.deliveredTotal.toLong()) }
             val last = pumpLastBolus?.takeIf { (id, _) -> logged.none { it.first == id } }

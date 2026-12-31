@@ -46,4 +46,23 @@ class HarmonicWatchTest {
             assertEquals(to, listOf(PastBolus(earlier.epochSecond, 1_500), PastBolus(last.epochSecond, 3_200)), watched.boluses(0))
         }
     }
+
+    /** #324: the pump tells of an extended bolus every five minutes. */
+    @Test
+    fun anExtendedBolusIsOneToTheWatch() = runBlocking {
+        val now = Instant.ofEpochSecond(Instant.now().epochSecond)
+        val pump = { at: Instant -> at.epochSecond - 7 * 3600 - 1199145600L }
+        val clock = PumpClock.unmeasured(ZoneId.of("America/Phoenix")).measured(pump(now), now)
+        val began = now.minusSeconds(1200)
+        val dao = HistoryLogDummyDao((0L..3).map { i ->
+            HistoryLogItem(BolusDeliveryHistoryLog(
+                pump(began.plusSeconds(300 * i)), 100L + i, 6, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.GUI, 0, 1_000, 2_000, 0, 60, 1_000 + 100 * i.toInt(),
+            ))
+        }.toMutableList())
+        ControlX2PumpLink.attach(ApplicationProvider.getApplicationContext<Context>(), { true }, {}, {}, { 0 })
+        val watched = HarmonicWatch.Pump()
+        watched.history = HistoryLogRepo(dao)
+        watched.clock = { clock }
+        assertEquals(listOf(PastBolus(began.epochSecond, 1_300)), watched.boluses(0))
+    }
 }

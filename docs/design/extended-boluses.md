@@ -1,5 +1,5 @@
 # Extended boluses on screen (#324)
-Status: draft, for the coordinator to lock in Connor's place. The structure was approved by the coordinator on 2026-12-31.
+Status: locked 2026-12-31 by the coordinator, on Connor's instruction: "I don't want to lock anything just do it following the design process".
 Embodiment: shipped (revise). [harmonic-app.md](harmonic-app.md), [now.md](now.md) and [oref0-on-now.md](oref0-on-now.md) hold for everything not named here.
 Pictures: `mockups/now/eb1-day.png` and `eb2-forecast.png`, drawn by the app. Every value in them is made up.
 
@@ -9,7 +9,7 @@ Pictures: `mockups/now/eb1-day.png` and `eb2-forecast.png`, drawn by the app. Ev
   - Running: `Extended, so far`.
   - The later part is not known: `Extended, part missing`.
 - **Forecast page, Used:** while one runs, a row `Extended bolus to come`, `1.20 U`, under Bolus insulin acting. Bolus insulin acting is then without it, so the figures still add up. No row at any other time.
-- **Now's chart:** one dot, at the time it began, with the units given so far. It grew and moved along before.
+- **Now's chart:** one dot, at the time it began, with the units given so far. It moved along as it grew before.
 - **The watch:** one past bolus, at the time it began. It had one for every five minutes.
 - **The Bolus panel's comparison:** "acting" includes the part to come. No new words.
 

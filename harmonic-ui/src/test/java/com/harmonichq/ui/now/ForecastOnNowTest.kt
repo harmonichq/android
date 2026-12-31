@@ -306,6 +306,18 @@ class ForecastOnNowTest {
         none("Missed basal"); shown("Heading above target")
     }
 
+    /** #324: only while an extended bolus runs. */
+    @Test
+    fun thePageSaysWhatAnExtendedBolusIsStillToGive() {
+        open(inRange().copy(forecast = suggesting().copy(extendedToCome = 115), suggestion = suggested()))
+        none("Extended bolus to come")
+        rule.onNodeWithText("needed").performClick()
+        rule.waitForIdle()
+        shown("Extended bolus to come"); shown("1.15 U")
+        show(inRange().copy(forecast = suggesting()))
+        none("Extended bolus to come")
+    }
+
     @Test
     fun carbsNeededsPageGivesLowIn() {
         open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))
