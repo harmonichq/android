@@ -437,7 +437,7 @@ class MealTest {
 
     private fun swipeOff(name: String, left: Boolean = true) {
         // The meal can be named as its only food is.
-        rule.onNode(hasText(name) and hasClickAction() and hasContentDescription("carbs", substring = true)).performTouchInput { if (left) swipeLeft() else swipeRight() }
+        rule.onNode(hasText(name) and hasClickAction() and hasContentDescription("carbs", substring = true, ignoreCase = true)).performTouchInput { if (left) swipeLeft() else swipeRight() }
         stand()
     }
 

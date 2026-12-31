@@ -213,7 +213,7 @@ class FoodTest {
         open(FakeFood.day(110, 2000, 2500, FakeFood.meal("Dinner", FakeFood.one("Stew", "1 bowl", null, 12, null, null), FakeFood.one("Bread", "1 slice", 110, 4, 21, null))))
         meal("Dinner").performClick()
         shows("1 bowl", "1 slice")
-        figures("16 g protein", "21 g carbs", "No calories", "No carbs", "No fat")
+        figures("16 g protein", "21 g carbs", "Calories not known", "Carbs not known", "Fat not known")
         // The total and the bread: the sum has the bread alone.
         assertEquals(2, rule.onAllNodesWithText("110", useUnmergedTree = true).fetchSemanticsNodes().size)
     }

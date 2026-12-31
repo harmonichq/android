@@ -44,7 +44,7 @@ internal fun MacroFigures(of: List<Int?>?, weight: FontWeight = FontWeight.Norma
         val figure = of?.get(i)?.let { String.format(Locale.US, "%,d", it) }
         Text(
             if (figure == null) "–" else figure + column.unit, style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = weight), textAlign = TextAlign.End, maxLines = 1, softWrap = false,
-            modifier = Modifier.width(column.width).semantics { contentDescription = if (figure == null) "No ${column.said.removePrefix("g ")}" else "$figure ${column.said}" },
+            modifier = Modifier.width(column.width).semantics { contentDescription = if (figure == null) "${column.said.removePrefix("g ").replaceFirstChar(Char::uppercase)} not known" else "$figure ${column.said}" },
         )
     }
 }
