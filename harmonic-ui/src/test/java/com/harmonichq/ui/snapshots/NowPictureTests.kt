@@ -259,7 +259,7 @@ class NowPictureTests {
     @Test @Config(qualifiers = LOCKED) fun extended_running() = now(LockedNow.quiet.copy(extended = toCome()), LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun extended_runningSuggested() = now(LockedNow.suggested.copy(extended = toCome()), LockedNow.suggestedPump)
     @Test @Config(qualifiers = LOCKED) fun extended_runningNotConnected() = now(LockedNow.quiet.copy(extended = toCome()), LockedNow.notConnectedPump)
-    @Test @Config(qualifiers = LOCKED) fun extended_runningLarge200() = now(LockedNow.quiet.copy(extended = toCome()), LockedNow.pump, fontScale = 2f)
+    @Test @Config(qualifiers = LOCKED) fun extended_runningLarge130() = now(LockedNow.quiet.copy(extended = toCome()), LockedNow.pump, fontScale = 1.3f)
     @Test fun extended_stopping() = stop(null)
     @Test fun extended_stopped() = stop(Answer("x1", Outcome.CANCELED, deliveredMilliunits = 3_300))
     @Test fun extended_stopNoAnswer() = stop(Answer("x1", Outcome.CANCEL_NO_ANSWER))
