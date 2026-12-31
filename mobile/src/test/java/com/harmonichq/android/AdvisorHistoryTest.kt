@@ -165,6 +165,16 @@ class AdvisorHistoryTest {
         keep(progress(513, min(-50), 2000, 3000, 2250), progress(514, min(-45), 2000, 3000, 2375))
         val first = PumpRecord(PumpRecord.Kind.BOLUS, wall(min(-50)), 2.25, requested = 5.0, bolusId = 78, extended = PumpRecord.Extended(2.375, 2.625))
         assertEquals(mapOf(513L to first, 514L to PumpRecord(PumpRecord.Kind.LATER, wall(min(-45)), 0.125, bolusId = 78)), log())
+
+        // Only its last two records: the end of the later part, then the whole of it.
+        runBlocking(Dispatchers.IO) { HistoryLogDatabase.getDatabase(app).clearAllTables() }
+        keep(item(7, 540, 21, min(-20), BolexCompletedHistoryLog(wall(min(-20)), 540, 3, 78, 0f, 3f, 3f).cargo), progress(541, min(-20), 2000, 3000, 5000, running = false))
+        assertEquals(5.0, log().values.sumOf { it.amount }, 1e-9)
+
+        // Nothing at once, and only the end of that nothing.
+        runBlocking(Dispatchers.IO) { HistoryLogDatabase.getDatabase(app).clearAllTables() }
+        keep(item(7, 550, 20, min(-15), BolusCompletedHistoryLog(wall(min(-15)), 550, 3, 78, 0f, 0f, 0f).cargo), progress(552, min(-5), 0, 2000, 250))
+        assertEquals(listOf(0.25 to PumpRecord.Extended(0.25, 1.75)), log().values.map { it.amount to it.extended })
     }
 
     private fun inputs() = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true, carbs = true), clock())

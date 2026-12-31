@@ -17,8 +17,8 @@ An extended bolus gives part of its insulin at once and the rest evenly over a t
 
 ## Consequences
 
-- Hours after one has ended, the forecast can be a little higher than when its later part was left out, and a suggestion with it. The model of the pump's forecast rises late after any insulin, and the later part now counts there as every other bolus does. With 10 U, 6 of them over 2 hours, that was 6 mg/dL three hours after the end, 0.05 U of a suggestion.
-- After an outage the pump's newest records come first. Until the bolus's start is on the phone, what it had given counts at the first record of it that is.
+- Hours after one has ended, the forecast can be a little higher than when its later part was left out, and a suggestion with it. The model of the pump's forecast rises late after any insulin, and the later part now counts there as every other bolus does. With 10 U, 6 of them over 2 hours, that was 6 mg/dL three hours after the end: 0.05 U of a suggestion at a correction factor of 40, 0.10 U at 20.
+- After an outage the pump's newest records come first. Until the bolus's start is on the phone, what it had given counts at its first progress record (280) that is.
 - If the pump's record of the end never reaches the phone, the part still to come counts for 12 hours. Suggestions are then too small, not too large.
 - If the pump says that it is delivering all through the later part, there are no suggestions until it ends. PumpX2 does not say what the pump answers then.
 - The replay of old suggestions (`SuggestionHistory.read`) works from the store's rows, so it has the whole bolus at the time it began.

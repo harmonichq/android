@@ -12,6 +12,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistor
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -135,6 +136,10 @@ class PumpRowsTest {
             store.pumpHistory(events.filter { it["name"] == "LidBolusCompleted" }, emptyList(), emptyList())
             val old = listOf(1.0, 1.0, 0L, "Completed")
             assertEquals(listOf(listOf(2.0, 2.0, 0L, "Completed"), listOf(0.0, 0.0, 0L, "Completed"), old), rows())
+            // The daily pass can come before the correction, and takes the replaced row out with it.
+            val first = store.pumpHistory(events.filter { (it["bolusId"] as Number?)?.toInt() == 78 }, emptyList(), emptyList())
+            assertEquals(listOf(listOf(2.0, 2.0, 0L, "Completed"), listOf(2.0, 2.0, 1L, "Completed"), old), rows())
+            assertTrue("the answers kept are worked out again", first.rows > 0)
             repeat(2) {
                 store.extendedBoluses(events, emptyList(), emptyList())
                 assertEquals(listOf(listOf(5.0, 5.0, 1L, "Completed"), listOf(2.0, 2.0, 1L, "Completed"), old), rows())

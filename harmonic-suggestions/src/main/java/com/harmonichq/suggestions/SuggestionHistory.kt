@@ -17,6 +17,7 @@ import kotlin.math.abs
  *
  * An extended bolus is one record for what it gave at once, 0 if nothing, with what came of the whole in [extended], and one of [Kind.LATER]
  * for each piece of its later part, some five minutes of it (#324).
+ * Where the record of its start is not here yet, the first one that is stands for it, with all it had given by then.
  */
 data class PumpRecord(
     val kind: Kind,
