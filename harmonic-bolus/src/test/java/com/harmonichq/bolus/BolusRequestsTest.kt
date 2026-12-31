@@ -1223,6 +1223,17 @@ class BolusRequestsTest {
     }
 
     @Test
+    fun aBusyStatusInTheLaterPartDoesNotBringThePartNowBack() = rig { r ->
+        r.extended()
+        r.pump.finish()
+        r.phone.check("c1", r.sentAt(), "b1")
+        r.pump.busyInLaterPart = true
+        r.pump.replyToControlX2(r.pump.currentStatus())
+        assertNull(r.phone.current())
+        assertEquals(2_250L, r.phone.lastBolus()!!.deliveredMilliunits)
+    }
+
+    @Test
     fun oneStartedOnThePumpIsStoppedByItsNumber() = rig { r ->
         val x = r.pump.outsideExtended(1_000, 2_000)
         r.pump.laterPart!!.delivered = 300

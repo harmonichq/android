@@ -178,6 +178,18 @@ class AdvisorHistoryTest {
         assertEquals(listOf(0.25 to PumpRecord.Extended(0.25, 1.75)), log().values.map { it.amount to it.extended })
     }
 
+    /** #324: suggestions wait for a bolus's later part, which neither the end of its part at once nor the later part's start tells of. */
+    @Test
+    fun theLaterPartIsNotKnownBeforeItsFirstProgressRecord() {
+        keep(
+            item(7, 560, 20, min(-6), BolusCompletedHistoryLog(wall(min(-6)), 560, 3, 78, 0f, 2f, 2f).cargo),
+            item(7, 561, 59, min(-6), BolexActivatedHistoryLog(wall(min(-6)), 561, 78, 0, 0f, 3f).cargo),
+        )
+        assertEquals(emptyList<PumpRecord.Extended>(), log().values.mapNotNull { it.extended })
+        keep(progress(562, min(-1), 2000, 3000, 2250))
+        assertEquals(1, log().values.count { it.extended != null })
+    }
+
     /** #324: known only from every record since the send, up to the pump's newest. */
     @Test
     fun aBolusThePumpNeverTookIsKnownByAllItsRecordsSince() {

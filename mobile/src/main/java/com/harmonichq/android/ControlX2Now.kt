@@ -346,9 +346,9 @@ class ControlX2Now(
     private suspend fun recorded(since: Instant, newest: Long, running: CurrentBolusStatusResponse): Boolean? {
         val requests = requests() ?: return null
         val mine = requests.current()
-        val (given, before) = given(since, newest)
+        val (given, extendedBefore) = given(since, newest)
         // The later part of one from before the meal is not a bolus given for it (#324).
-        val runs = running.status in RUNS && running.bolusId !in before
+        val runs = running.status in RUNS && running.bolusId !in extendedBefore
         return when {
             mine?.running == true || runs && running.bolusSource != AUTOMATIC || given == true -> true
             requests.loggedCarbs().any { it.time >= since.epochSecond } || carbsEntered(since) -> true
@@ -358,7 +358,7 @@ class ControlX2Now(
     }
 
     /**
-     * Whether the pump recorded a bolus since [since] that was not an automatic one, and the numbers of the boluses begun before: a later part of one of those is no new bolus. Null when the phone lacks a record between the last one from before and
+     * Whether the pump recorded a bolus since [since] that was not an automatic one, and the numbers of the extended boluses begun before: a later part of one of those is no new bolus. Null when the phone lacks a record between the last one from before and
      * the pump's [newest]. One from less than [CLOCKS_DIFFER] before counts, as the two clocks are not read closer than that.
      */
     private suspend fun given(since: Instant, newest: Long): Pair<Boolean?, Set<Int>> {
@@ -367,7 +367,8 @@ class ControlX2Now(
         val items = dao.getItemsForTypesSince(pump, listOf(BOLUS, BASAL, REQUESTED), (since - LOOKBACK).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first().sortedBy { it.seqId }
         val dates = pumpClock().inSequence(items.map { it.pumpTimeSec }, Instant.ofEpochMilli(clockMs()))
         val before = items.zip(dates).lastOrNull { (_, date) -> date != null && date.latest <= since - CLOCKS_DIFFER }?.first?.seqId ?: return null to emptySet()
-        val begun = items.filter { it.seqId <= before && it.typeId != BASAL }.mapNotNullTo(HashSet()) { item -> item.parse()?.let(AdvisorHistory::bolusId) }
+        val earlier = items.filter { it.seqId <= before && it.typeId != BASAL }.mapNotNull { it.parse() }
+        val begun = earlier.mapNotNullTo(HashSet(), AdvisorHistory::bolusId)
         // Its numbers are read before its records: one that is stored between the two is then missing, not passed over.
         val here = dao.getAllIds(pump, before, newest).toSet()
         val boluses = dao.getRangeForType(pump, BOLUS, before + 1, Long.MAX_VALUE).first().map { it.parse() as? BolusDeliveryHistoryLog }
@@ -375,7 +376,7 @@ class ControlX2Now(
             boluses.any { it != null && it.bolusSource != AUTOMATIC && !(it.requestedLater > 0 && it.bolusID in begun) } -> true
             null in boluses || newest < before || !(before..newest).all(here::contains) -> null
             else -> false
-        } to begun
+        } to (earlier + boluses).filterIsInstance<BolusDeliveryHistoryLog>().filter { it.requestedLater > 0 && it.bolusID in begun }.mapTo(HashSet()) { it.bolusID }
     }
 
     /** Whether carbs were entered in Harmonic's store since [since], for whatever time. created_at is the time on the wall, which a new time zone can put back, so an entry's own moment counts too. */

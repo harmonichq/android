@@ -39,7 +39,7 @@ data class Later(val hundredths: Int, val minutes: Int)
 
 /**
  * An extended bolus Harmonic sent, whose later part may not be in the pump's history yet: sent at [sentAt] (Unix seconds)
- * under the pump's number [pumpBolusId]. [unanswered]: the pump never said it has it, and has read idle since.
+ * under the pump's number [pumpBolusId]. [unanswered]: the pump gave no answer to it, or to its Stop, and has read idle since.
  */
 data class SentExtended(val id: String, val sentAt: Long, val pumpBolusId: Int?, val unanswered: Boolean)
 

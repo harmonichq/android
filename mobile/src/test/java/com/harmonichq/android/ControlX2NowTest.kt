@@ -50,6 +50,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistory
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -946,6 +947,15 @@ class ControlX2NowTest {
     fun aBolusRunningOnThePumpIsRecorded() {
         recorded()
         pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(1, 9, 0, 1_300, BolusDeliveryHistoryLog.BolusSource.GUI.id(), 0) }
+        assertEquals(true, since())
+    }
+
+    /** Only a later part is let pass: an ordinary one that began just before the meal was saved can be for it (#324). */
+    @Test
+    fun anOrdinaryBolusFromBeforeThatStillRunsIsRecorded() {
+        val ms = savedMs - 2 * 60_000L
+        recorded(stored(SAVED_AT, ms, HistoryLogItem(BolusRequestedMsg1HistoryLog(pumpTime(ms), SAVED_AT, 9, 0, true, 0, 0, 0f, 0))))
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(1, 9, 0, 8_000, BolusDeliveryHistoryLog.BolusSource.GUI.id(), 0) }
         assertEquals(true, since())
     }
 
