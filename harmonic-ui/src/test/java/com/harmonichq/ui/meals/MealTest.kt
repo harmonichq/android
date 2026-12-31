@@ -35,6 +35,11 @@ import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.meals.FoodOf
 import com.harmonichq.meals.Ingredient
+import org.robolectric.Shadows.shadowOf
+import androidx.compose.ui.test.performScrollTo
+import com.harmonichq.meals.KnownFood
+import com.harmonichq.meals.Looked
+import com.harmonichq.meals.Listed
 import com.harmonichq.meals.Exact
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
@@ -65,6 +70,7 @@ import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1725,10 +1731,10 @@ class MealTest {
 
     // The foods he has saved (#456)
 
-    /** He types [BARN], and Claude finds the saved one in the amount [much] and a fry to estimate. */
+    /** He types [BARN], and Claude finds the saved one in the amount [much] and a fry that a database lists. */
     private fun barn(much: Much? = Much(230.0, Counts.Measure, "g"), guessed: Boolean = false, panel: String = "Bolus"): FakeMeals {
-        val meals = FakeMeals().apply { library = listOf(FakeMeals.DELUXE); estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI; meal = FakeMeals.FEAST }
-        claude = FakeClaude().apply { parts = { listOf(Said.Saved("Burger Barn spicy deluxe", FakeMeals.DELUXE, much, guessed), Said.Food("half a medium fry", "medium fry", "Burger Barn")) } }
+        val meals = FakeMeals().apply { library = listOf(FakeMeals.DELUXE); meal = FakeMeals.FEAST }
+        claude = FakeClaude().apply { parts = { listOf(Said.Saved("Burger Barn spicy deluxe", FakeMeals.DELUXE, much, guessed), Said.Food("half a medium fry", "medium fry", "Burger Barn")) }; finds["medium fry"] = FakeMeals.HALF_FRY }
         meal(meals, panel)
         add(BARN)
         return meals
@@ -1743,10 +1749,11 @@ class MealTest {
     private fun savedFood(panel: String) {
         val meals = barn(panel = panel)
         assertEquals(listOf(FakeMeals.DELUXE), claude!!.givenFoods)
-        assertEquals("only the fry, by the restaurant he named once", listOf("Burger Barn half a medium fry") to listOf("Burger Barn"), meals.asked to meals.brands)
+        assertEquals("only the fry, by the restaurant he named once", listOf(Triple("Burger Barn half a medium fry", "medium fry", "Burger Barn")), claude!!.looks)
+        assertTrue("SparkyFitness estimates nothing", meals.asked.isEmpty())
         assertTrue(shows("Spicy deluxe") && shows("230 g, saved food") && shows("Medium fry"))
-        // 55 g and 5 g.
-        val saved = approved(meals, 60)
+        // 55 g and 22 g.
+        val saved = approved(meals, 77)
         assertEquals(FakeMeals.DELUXE.scaled(230.0), saved.ingredients.first())
     }
 
@@ -1789,20 +1796,18 @@ class MealTest {
     @Test
     fun aRestaurantHeNamesOnceIsEachFoodsAndIsSavedWithIt() {
         said({ Said.Food("Burger Barn spicy deluxe", "spicy deluxe", "Burger Barn") }, { Said.Food("half a medium fry", "medium fry", "Burger Barn") })
-        val meals = FakeMeals().apply { estimates["Burger Barn spicy deluxe"] = FakeMeals.COOKIE.its("Burger Barn"); estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI.its("Burger Barn"); past = lunches().past }
+        val claude = claude!!.apply { finds["spicy deluxe"] = Looked.There(FakeMeals.DELUXE.scaled(230.0).copy(known = null), "FatSecret"); finds["medium fry"] = FakeMeals.HALF_FRY }
+        val meals = lunches()
         meal(meals)
         add(BARN)
-        assertEquals(listOf("Burger Barn spicy deluxe", "Burger Barn half a medium fry") to listOf("Burger Barn", "Burger Barn"), meals.asked to meals.brands)
-        assertEquals(listOf("Spicy deluxe" to "Burger Barn", "Medium fry" to "Burger Barn"), approved(meals, 33).ingredients.map { it.name to it.brand })
+        assertEquals(listOf(Triple("Burger Barn spicy deluxe", "spicy deluxe", "Burger Barn"), Triple("Burger Barn half a medium fry", "medium fry", "Burger Barn")), claude.looks)
+        assertEquals(listOf("Spicy deluxe" to "Burger Barn", "Medium fry" to "Burger Barn"), approved(meals, 77).ingredients.map { it.name to it.brand })
     }
 
-    /** As SparkyFitness answers when it is asked with a restaurant. */
-    private fun Meal.its(brand: String) = copy(ingredients = ingredients.map { it.copy(brand = brand) })
-
     @Test
-    fun theSameWordsOfARestaurantAreAnotherEstimate() {
+    fun theSameWordsOfARestaurantAreLookedUp() {
         said({ Said.Food("Burger Barn fries", "fries", "Burger Barn") })
-        val claude = claude!!.apply { failure = MealFailure.TooSlow }
+        val claude = claude!!.apply { failure = MealFailure.TooSlow; finds["fries"] = FakeMeals.FRY }
         val meals = lunches().apply { estimates["Burger Barn fries"] = FakeMeals.COOKIE }
         meal(meals)
         add("Burger Barn fries")
@@ -1810,7 +1815,7 @@ class MealTest {
         tap("Estimate")
         claude.failure = null
         add("Burger Barn fries")
-        assertEquals("the first had no restaurant to go by", listOf(null, "Burger Barn"), meals.brands)
+        assertEquals("the first had no restaurant to go by", listOf<String?>(null) to 1, meals.brands to claude.looks.size)
     }
 
     @Test
@@ -1821,7 +1826,8 @@ class MealTest {
         field("Amount").performTextReplacement("200")
         tap("Done")
         assertTrue(shows("200 g, saved food") && !has("unsure"))
-        approved(meals, 53)
+        // 48 g and 22 g.
+        approved(meals, 70)
     }
 
     @Test
@@ -1832,7 +1838,148 @@ class MealTest {
         pick("No amount")
         field("Amount").performTextReplacement("230")
         tap("Done")
-        assertEquals(FakeMeals.DELUXE.known to "Burger Barn", approved(meals, 60).ingredients.first().run { known to brand })
+        assertEquals(FakeMeals.DELUXE.known to "Burger Barn", approved(meals, 77).ingredients.first().run { known to brand })
+    }
+
+    // A dish looked up (#456)
+
+    /** He names tacos of a restaurant, which are looked up. */
+    private fun tacos(found: Looked? = FakeMeals.FISH_TACOS, more: List<Said> = emptyList(), before: FakeMeals.(FakeClaude) -> Unit = {}): FakeMeals {
+        val meals = FakeMeals().apply { meal = FakeMeals.COOKIE }
+        claude = FakeClaude().apply { parts = { listOf(Said.Food("fish tacos", "fish tacos", "Casa Luna")) + more }; found?.let { finds["fish tacos"] = it } }
+        meals.before(claude!!)
+        meal(meals)
+        add("Casa Luna fish tacos")
+        return meals
+    }
+
+    @Test
+    fun aDishADatabaseListsHasItsFigures() {
+        val meals = tacos(Looked.There(FakeMeals.FISH_TACOS.food.copy(portion = "1 plate", amount = 1.0, unit = "plate", estimated = false), "FatSecret")) { databases["Casa Luna fish tacos"] = listOf(Listed(FakeMeals.FRY.food, "FatSecret")) }
+        assertEquals("Claude has what the databases list", listOf(Listed(FakeMeals.FRY.food, "FatSecret")), claude!!.listed)
+        assertTrue(shows("1 plate, from FatSecret") && meals.asked.isEmpty())
+        pick("from FatSecret")
+        assertTrue(shows("Casa Luna, from FatSecret. The amount changes the rest.") && !has("What makes up"))
+        tap("Done")
+        assertFalse(approved(meals, 58).ingredients.single().estimated)
+    }
+
+    @Test
+    fun aDishFromTheWebSaysSoWithWhatMakesItUpAndItsSources() {
+        val meals = tacos()
+        assertTrue(shows("1 order of 3 tacos, estimated from the web"))
+        pick("estimated from the web")
+        assertTrue(shows("Casa Luna, estimated from the web. The amount changes the rest.") && shows("What makes up the 58 g") && shows(FakeMeals.TACO_ORDER.makes))
+        assertTrue(has("What is in the dish · casaluna.example"))
+        rule.onNode(hasText("Baja fish taco", substring = true) and hasClickAction()).performScrollTo().performClick()
+        assertEquals("https://tacofacts.example/baja", shadowOf(rule.activity).nextStartedActivity.dataString)
+        tap("Done")
+        assertEquals(FakeMeals.FISH_TACOS.food, approved(meals, 58).ingredients.single())
+        assertEquals("web estimate", meals.lines.filterIsInstance<MealLine.Approved>().single().foods.single().from)
+    }
+
+    @Test
+    fun anotherAmountOfADishFromTheWebTakesItsFiguresAlong() {
+        val meals = tacos()
+        pick("estimated from the web")
+        field("Amount").performTextReplacement("1.5")
+        assertTrue("what makes it up is for the whole order", shows("What makes up the 58 g in 1 order of 3 tacos"))
+        tap("Done")
+        assertTrue(shows("1.5 tacos, estimated from the web"))
+        assertTrue(approved(meals, 29).ingredients.single().estimated)
+    }
+
+    @Test
+    fun aFigureHeCorrectsOfADishFromTheWebIsHisOwn() {
+        val meals = tacos()
+        pick("estimated from the web")
+        field("Carbs").performTextReplacement("50")
+        assertFalse(has("What makes up"))
+        tap("Done")
+        assertTrue(shows("1 order of 3 tacos") && !has("estimated"))
+        assertFalse(approved(meals, 50).ingredients.single().estimated)
+    }
+
+    @Test
+    fun theWaitNamesWhatIsLookedUpAndTheRestIsThere() {
+        val hold = CompletableDeferred<Unit>()
+        val meals = tacos(found = null, more = listOf(Said.Food("half a medium fry", "medium fry", "Burger Barn"), Said.Food("a cookie", "cookie"))) { it.finds["medium fry"] = FakeMeals.HALF_FRY; it.holdLook = hold }
+        assertTrue(shows("Looking up fish tacos on the web…") && shows("Only the first time. Up to a minute."))
+        assertTrue(shows("0.5 medium, from FatSecret") && meals.brands == listOf<String?>(null))
+        dark("Save")
+        claude!!.finds["fish tacos"] = FakeMeals.FISH_TACOS
+        hold.complete(Unit)
+        // 58 g, 22 g and the cookie's 28 g.
+        approved(meals, 108)
+    }
+
+    @Test
+    fun theSameDishIsLookedUpOnceInAMeal() {
+        val meals = tacos()
+        add("Casa Luna fish tacos")
+        assertEquals(1, claude!!.looks.size)
+        approved(meals, 116)
+    }
+
+    @Test
+    fun aDishHeHasSavedIsNotLookedUpAgainAndStaysAnEstimate() {
+        val saved = FakeMeals.FISH_TACOS.food.copy(portion = "3 tacos", known = KnownFood("f tacos", "v tacos", earlier = true))
+        val meals = tacos()
+        approved(meals, 58)
+        meals.library = listOf(saved)
+        meals.foods = listOf(Meal("Fish tacos", listOf(saved)))
+        claude!!.parts = { listOf(Said.Saved("Casa Luna fish tacos", claude!!.givenFoods.single(), Much(3.0, Counts.Measure, "tacos"))) }
+        close()
+        tap("Meal")
+        type("tacos")
+        assertTrue(has("Saved estimate, 3 tacos"))
+        add("Casa Luna fish tacos")
+        assertTrue(shows("3 tacos, saved estimate"))
+        assertEquals(1, claude!!.looks.size)
+        pick("saved estimate")
+        assertTrue(shows("Casa Luna, saved estimate. The amount changes the rest."))
+    }
+
+    @Test
+    fun aDishThatIsNotFoundCanBeEstimated() {
+        val meals = tacos(found = null)
+        assertTrue(shows("Nothing found on the web") && shows("Fish tacos needs carbs"))
+        dark("Save")
+        pick("Nothing found on the web")
+        assertTrue(shows("Nothing found on the web. Fill in the numbers, or get a rough estimate with no sources.") && !shows("Try again"))
+        tap("Estimate")
+        assertEquals(listOf("Casa Luna fish tacos") to listOf("Casa Luna"), meals.asked to meals.brands)
+        assertEquals("Fish tacos", approved(meals, 28).ingredients.single().name)
+    }
+
+    @Test
+    fun aLookThatFailedCanBeTriedAgainOrEstimated() {
+        val meals = tacos { it.lookFailure = MealFailure.NoWebSearch }
+        assertTrue(shows("Web search is off in the Claude Console"))
+        pick("Web search is off")
+        assertTrue(shows("Estimate"))
+        claude!!.lookFailure = null
+        tap("Try again")
+        assertEquals(2 to 1, claude!!.looks.size to claude!!.asked.size)
+        approved(meals, 58)
+        assertTrue(meals.asked.isEmpty())
+    }
+
+    @Test
+    fun withNoRestaurantNothingIsLookedUp() {
+        said(eggs)
+        meal(lunches())
+        add("two eggs")
+        assertTrue(claude!!.looks.isEmpty() && has("estimated"))
+    }
+
+    @Test
+    fun withNoClaudeKeyADishIsEstimatedAsBefore() {
+        claude = FakeClaude(ClaudeAccount.NotConnected())
+        val meals = FakeMeals().apply { meal = FakeMeals.COOKIE }
+        meal(meals)
+        add("Casa Luna fish tacos")
+        assertEquals(listOf("Casa Luna fish tacos") to 0, meals.asked to claude!!.looks.size)
     }
 
     @Test

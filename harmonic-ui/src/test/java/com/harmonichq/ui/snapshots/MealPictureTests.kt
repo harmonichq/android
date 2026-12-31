@@ -10,16 +10,18 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.FoodOf
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Looked
 import com.harmonichq.meals.Macros
+import com.harmonichq.meals.Much
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
-import com.harmonichq.meals.Much
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Swap
 import com.harmonichq.ui.meals.ClaudeAccount
@@ -99,6 +101,14 @@ class MealPictureTests {
     }
     @Test fun mq4() = page("mq4-saved-food") { meals.foods = listOf(FakeMeals.OAT_MILK.copy(name = "Oat Drink")); type("oat d"); pick("Saved food") }
 
+    @Test fun mv1() = page("mv1-wait") { claude!!.holdLook = CompletableDeferred(); fryAndTacos(found = null) }
+    @Test fun mv2() = page("mv2-done") { fryAndTacos() }
+    @Test fun mv3() = page("mv3-from-web") { fryAndTacos(); pick("estimated from the web"); rule.onNode(hasText("Baja fish taco", substring = true)).performScrollTo() }
+    @Test fun mv4() = page("mv4-listed") { fryAndTacos(); pick("from FatSecret") }
+    @Test fun mv5() = page("mv5-next-time") { claude!!.parts = { listOf(Said.Saved(TACOS, FakeMeals.FISH_TACOS.food.copy(portion = "3 tacos"), Much(3.0, Much.Counts.Measure, "tacos"))) }; add(TACOS) }
+    @Test fun mv6() = page("mv6-nothing") { noTacos() }
+    @Test fun mv7() = page("mv7-nothing-tapped") { noTacos(); pick("Nothing found") }
+
     private fun page(name: String, panel: String? = null, steps: () -> Unit) = picture(name, panel) {
         val today = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
         meals.past = FakeMeals.lunches(today)
@@ -120,6 +130,19 @@ class MealPictureTests {
             listOf(Said.Eaten(SWAP, listOf(lunch), leftOut = setOf(foods.getValue("Cherry tomatoes")), swaps = listOf(Swap(foods.getValue("Sweet potatoes"), Said.Food("grilled zucchini 150g", "grilled zucchini")))))
         }
         add(SWAP)
+    }
+
+    /** A chain's fry, which a database lists, and the tacos of a restaurant that publishes no figures (#456). */
+    private fun fryAndTacos(found: Looked? = FakeMeals.FISH_TACOS) {
+        claude!!.finds["medium fry"] = FakeMeals.FRY
+        found?.let { claude!!.finds["fish tacos"] = it }
+        claude!!.parts = { listOf(Said.Food("medium fry", "medium fry", "Burger Barn"), Said.Food("the fish tacos", "fish tacos", "Casa Luna")) }
+        add("Burger Barn medium fry, and the fish tacos from Casa Luna")
+    }
+
+    private fun noTacos() {
+        claude!!.parts = { listOf(Said.Food(TACOS, "fish tacos", "Casa Luna")) }
+        add(TACOS)
     }
 
     /** A sandwich he describes, and an apple. */
@@ -316,7 +339,7 @@ class MealPictureTests {
 
     /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude; one the page draws at 12:24. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name in setOf("shared", "sentences")
+        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name.startsWith("mv") || name in setOf("shared", "sentences")
         claude = FakeClaude().takeIf { name in WITH_CLAUDE || drawn }
         if (panel == null || drawn) now.state = now.state.let { s -> (s.nowMs - (if (drawn) at(12, 24) else if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
@@ -364,12 +387,13 @@ class MealPictureTests {
     }
 
     private companion object {
+        const val TACOS = "Casa Luna fish tacos"
         const val BOX = "Type what you’re eating"
         const val MORE = "Type anything else"
         const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
         /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
-        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|([^.]+\\. )?The amount changes the rest\\.|“?" + Regex.escape(SWAP) + "”?")
+        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Only the first time\\. Up to a minute\\.|([^.]+\\. )?The amount changes the rest\\.|“?" + Regex.escape(SWAP) + "”?")
         /** Of several foods nobody can tell which it is of. */
         val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"

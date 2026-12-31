@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Claude
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Listed
+import com.harmonichq.meals.Looked
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.PastMeal
@@ -49,7 +51,7 @@ class ClaudeKey internal constructor(dir: File, key: () -> SecretKey) {
 
 /**
  * Claude for Harmonic's screens (#419), one per process ([of]). A key is tried before it is kept. It says which part of his words is a past
- * meal, a recipe or a saved food and does nothing else: it knows neither the pump nor a dose. Every call runs on [io].
+ * meal, a recipe or a saved food, and looks up a dish of a restaurant he names (#456). It does nothing else: it knows neither the pump nor a dose. Every call runs on [io].
  */
 class HarmonicClaude internal constructor(
     private val kept: ClaudeKey,
@@ -97,6 +99,10 @@ class HarmonicClaude internal constructor(
 
     override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long): Sorted = withContext(io.coroutineContext) {
         claude(kept.read() ?: throw MealException(MealFailure.ClaudeRefusedKey)).sort(words, meals, recipes, saved, Instant.ofEpochMilli(nowMs).atZone(zone()))
+    }
+
+    override suspend fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked = withContext(io.coroutineContext) {
+        claude(kept.read() ?: throw MealException(MealFailure.ClaudeRefusedKey)).look(words, name, brand, listed)
     }
 
     companion object {

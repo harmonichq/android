@@ -1,4 +1,4 @@
-# ADR 456 — A saved food is used by name, with its own figures
+# ADR 456 — A saved food is used by name, and a restaurant's dish is looked up
 
 Status: accepted. Agreed with Connor on 2026-12-30 (#456). It adds to [ADR 419](adr-419-meal.md) and [ADR 434](adr-434-one-row-a-food.md).
 
@@ -18,6 +18,16 @@ SparkyFitness has the foods he has saved, with figures he has checked. Typing "a
 8. **A figure he corrects in Meal corrects the food.** When the meal is saved, SparkyFitness's food gets the four figures he approved, worked back to its own serving, and the next meal has them. Before, a corrected food was saved as a second one beside the wrong one. The correction goes before the meal, since SparkyFitness logs a food with the figures it has by then. If it fails, nothing is saved. The food no longer counts as an estimate.
 9. **Some foods cannot be corrected, and those are saved as new ones, as before:** one that is gone, one kept in another unit by now, and one that is someone else's. A food under another name is a new one too. A new amount corrects nothing.
 10. **What is logged is still what he approved** (ADR 410, 8). When the same food is in a meal twice and one is corrected, the other keeps the figures it was shown with, as a new food if they differ.
+11. **A dish of a restaurant or maker he names is looked up, once.** The food databases he has on in SparkyFitness are asked first. When one lists that very food, its figures are used, scaled to what he has. Else Claude looks on the web. Food with no restaurant or maker is estimated by SparkyFitness, as before.
+12. **Only here may a figure be a model's own.** ADR 419, 9, stands for all that is his: Claude gives no figure of a past meal, a recipe or a saved food, nor of a food a database lists. For a dish no database has, it gives calories, carbs, protein and fat of one order. The app scales them.
+13. **The web always gives a best guess.** Most small restaurants publish nothing. Claude then works it out from comparable dishes, and asks him nothing. "Nothing found" is for words that name no food.
+14. **An estimate says that it is one, always.** The row says "estimated from the web", its panel what makes up the carbs and the pages Claude went by, and SparkyFitness keeps it as an estimate. The next time it says "saved estimate". Only figures he gives himself end that.
+15. **It is saved once, under its restaurant.** Saving the meal saves the dish as a food of his with the restaurant as its brand, by one whole order. The next time it is a saved food (1), with no look-up.
+16. **A database's food counts only with carbs and calories above 0,** since some give 0 for a figure they do not have (6).
+17. **He waits for the web, with no quick figure first.** Connor chose this. The other foods of the sentence do not wait for it.
+18. **Only a model's figure is saved as an estimate.** Until now SparkyFitness was told that of every new food, also one he typed or scanned.
+
+**The screens of 11 to 17 were built without his "locked".** They were drawn (`mockups/now/mv*.png`). Connor on 2026-12-30: "Yeah, fine. That's fine. I don't want to lock it. Just build it, make it work."
 
 ## Consequences
 
@@ -28,4 +38,8 @@ SparkyFitness has the foods he has saved, with figures he has checked. Typing "a
 - Each sentence sends his saved foods along, so it costs more tokens. How many has not been measured.
 - A soda water imported with a true 0 g is estimated, or found under Matches. SparkyFitness can still match an estimate to an imported food with 0 g by its name, as it could before. That is not changed here.
 - One call reads up to 1000 foods. Past that, the last ones by name would be missing.
+- A look-up on the web costs money each time: about 10 to 25 cents by the list prices, not measured. It can take up to 3 minutes before it is given up.
+- A web estimate can be wrong by a lot, and nothing checks it. The pages are there for him to look at.
+- A true 0 g food in a database, such as a diet soda, is looked up on the web.
+- Two orders by other names are two foods. SparkyFitness does not keep "1 order of 3 tacos", so the next time the row says "3 tacos".
 - The figures of a saved food are only as good as they were when it was saved.

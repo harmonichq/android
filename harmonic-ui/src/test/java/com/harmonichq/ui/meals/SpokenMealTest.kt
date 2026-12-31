@@ -145,15 +145,27 @@ class SpokenMealTest {
     @Test
     fun aSavedFoodHasItsOwnFiguresAndARestaurantIsEachFoods() {
         meals.library = listOf(FakeMeals.DELUXE)
-        meals.estimates["Burger Barn half a medium fry"] = FakeMeals.ZUCCHINI.run { copy(ingredients = ingredients.map { it.copy(brand = "Burger Barn") }) }
+        claude.finds["medium fry"] = FakeMeals.HALF_FRY
         claude.parts = { listOf(Said.Saved("Burger Barn spicy deluxe", FakeMeals.DELUXE, Much(230.0, Much.Counts.Measure, "g"), guessed = true), Said.Food("half a medium fry", "medium fry", "Burger Barn")) }
         open()
         val heard = speak("Burger Barn spicy deluxe, half a medium fry")
-        assertEquals(listOf("Spicy deluxe" to "230 g, unsure", "Medium fry" to "150 g, estimated"), heard.foods.map { it.name to it.under })
+        assertEquals(listOf("Spicy deluxe" to "230 g, unsure", "Medium fry" to "0.5 medium, from FatSecret"), heard.foods.map { it.name to it.under })
         assertEquals(listOf(FakeMeals.DELUXE), claude.givenFoods)
-        assertEquals(listOf("Burger Barn half a medium fry"), meals.asked)
+        assertTrue(meals.asked.isEmpty())
         save()
-        assertEquals(listOf(55 to "Burger Barn", 5 to "Burger Barn"), meals.saved.single().first.ingredients.map { it.macros.carbs to it.brand })
+        assertEquals(listOf(55 to "Burger Barn", 22 to "Burger Barn"), meals.saved.single().first.ingredients.map { it.macros.carbs to it.brand })
+    }
+
+    @Test
+    fun aDishFromTheWebSaysItIsAnEstimateAndIsSavedOnce() {
+        claude.parts = { listOf(Said.Food("fish tacos", "fish tacos", "Casa Luna")) }
+        claude.finds["fish tacos"] = FakeMeals.FISH_TACOS
+        open()
+        val heard = speak("Casa Luna fish tacos")
+        assertEquals(listOf(Triple("Fish tacos", "1 order of 3 tacos, estimated from the web", 58)), heard.foods.map { Triple(it.name, it.under, it.carbs) })
+        save()
+        assertEquals(listOf(FakeMeals.FISH_TACOS.food), meals.saved.single().first.ingredients)
+        assertEquals(1, claude.looks.size)
     }
 
     @Test

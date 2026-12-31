@@ -45,6 +45,7 @@ data class Measure(val amount: Double, val unit: String)
  * confidence. [others] are its other nutrients by SparkyFitness's names, for the diary only. [known] is the food
  * in SparkyFitness that [macros] come from, or that he corrects with them. [exact] is [macros] before rounding.
  * [weighs] is what [amount] comes to, when it is counted and the label gives both: 1 bar, 40 g. [brand] is the restaurant or maker, when he or the food names one.
+ * [estimated]: the figures are a model's, or it cannot be told that they are not. SparkyFitness marks a food saved with it as an estimate. [whole] is the [amount] of one serving or order, by which a new food is saved.
  */
 data class Ingredient(
     val name: String,
@@ -58,8 +59,10 @@ data class Ingredient(
     val exact: Exact = macros.run { Exact(calories.toDouble(), carbs.toDouble(), protein.toDouble(), fat.toDouble()) },
     val weighs: Measure? = null,
     val brand: String? = null,
+    val estimated: Boolean = false,
+    val whole: Double? = null,
 ) {
-    /** With the figures he typed, which correct the food they came from. One he left alone stays as exact as it was. */
+    /** With the figures he typed, which correct the food they came from and are no estimate. One he left alone stays as exact as it was. */
     fun with(typed: Macros): Ingredient {
         if (typed == macros) return this
         fun figure(typed: Int, shown: Int, exact: Double) = if (typed == shown) exact else typed.toDouble()
@@ -67,7 +70,7 @@ data class Ingredient(
             figure(typed.calories, macros.calories, exact.calories), figure(typed.carbs, macros.carbs, exact.carbs),
             figure(typed.protein, macros.protein, exact.protein), figure(typed.fat, macros.fat, exact.fat),
         )
-        return copy(macros = typed, unsure = false, known = known?.copy(corrected = true), exact = kept)
+        return copy(macros = typed, unsure = false, estimated = false, known = known?.copy(corrected = true), exact = kept)
     }
 
     /** Under the [name] he gave it. SparkyFitness logs a food of its own by that food's name, so this is no longer one. */
@@ -165,7 +168,7 @@ data class Meal(val name: String, val ingredients: List<Ingredient>, val words: 
     fun asOne(called: String): Ingredient {
         val name = called.replaceFirstChar(Char::uppercase)
         ingredients.singleOrNull()?.let { return if (it.name.equals(name, ignoreCase = true)) it else it.named(name) }
-        return Ingredient(name, "", ingredients.sumOf { it.amount }, total, unsure = ingredients.any { it.unsure }, others = ingredients.othersOfAll(), brand = ingredients.map { it.brand }.distinct().singleOrNull())
+        return Ingredient(name, "", ingredients.sumOf { it.amount }, total, unsure = ingredients.any { it.unsure }, others = ingredients.othersOfAll(), brand = ingredients.map { it.brand }.distinct().singleOrNull(), estimated = ingredients.any { it.estimated })
     }
 }
 
@@ -220,6 +223,8 @@ enum class MealFailure(val words: String) {
     NoLows("No Blood sugar meal there"),
     CantReachClaude("Can't reach Claude"),
     ClaudeRefusedKey("Claude refused the key"),
+    NothingFound("Nothing found on the web"),
+    NoWebSearch("Web search is off in the Claude Console"),
     Failed("SparkyFitness couldn't do it"),
 }
 

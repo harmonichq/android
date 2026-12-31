@@ -1,6 +1,6 @@
 # Meals and candy in SparkyFitness (#410, #416, #419, #427, #430, #434, #456)
 
-Meal, on Home and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, a share of a recipe of his, a food he has saved, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md), [ADR 419](adr/adr-419-meal.md), [ADR 434](adr/adr-434-one-row-a-food.md) and [ADR 456](adr/adr-456-saved-foods.md).
+Meal, on Home and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, a share of a recipe of his, a food he has saved, words his own SparkyFitness server estimates, a restaurant's dish from a food database or the web, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md), [ADR 419](adr/adr-419-meal.md), [ADR 434](adr/adr-434-one-row-a-food.md) and [ADR 456](adr/adr-456-saved-foods.md).
 
 ## The order
 
@@ -38,6 +38,8 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `GET /api/food-entries/range/{from}/{to}` | what he ate in the last 30 days, with each entry's own figures | nothing |
 | `GET /api/meals?filter=mine` | his own recipes with their foods, all in one call, each time Meal opens, beside the diary: either can fail without the other | nothing |
 | `GET /api/foods/foods-paginated?foodFilter=mine&currentPage=1&itemsPerPage=1000&sortBy=name:asc` | all of his own saved foods (#456), in one call, each time Meal opens with a Claude key. One with a figure missing is left out, and so is one from a product database with 0 g of carbs, which may be a figure it does not have. Not yet tried on his server | nothing |
+| `GET /api/external-providers` | which food databases he has on there, for a dish of a restaurant or maker he names (#456). Only their ids and types are read | nothing |
+| `GET /api/v2/foods/search/{type}?query=&providerId=&pageSize=10` | what FatSecret, USDA and Open Food Facts list for that dish, all at once. One that fails is passed over | nothing |
 | `GET /api/foods?broadMatch=true&name=` | his foods with the words he types, 0.4 s after he stops | nothing |
 | `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
 | `PUT /api/foods/food-variants/{id}` | gives a saved food the figures he corrected in Meal (#456), after the call above and before the meal is saved | nothing |
@@ -57,6 +59,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 - He can have some of an estimated food (#443): each ingredient's amount and figures are taken times the share, rounded once each, from the whole ones the estimate gave or he typed.
 - A single ingredient the server chose from his own foods by the same name, kept in grams, uses that food's figures, and is saved as that food when he calls it by its name. When he named a restaurant or maker, that food has to be of the same one (#456). Any other is saved as a new food, per 100 g or, in another unit, per amount eaten.
 - A new food is saved with the restaurant or maker he named for it as its brand (#456).
+- A new food is saved as an estimate (`ai_confidence`) only when its figures are a model's: SparkyFitness's estimate or one from the web. One from a food database, a scanned one and one he typed the figures of are not (#456).
 - Every description he typed is saved with the meal, within 1000 characters, as its description (SparkyFitness puts long ones in its notes). The words that found a past meal are not, nor those for one that was not found, nor those Claude gave no answer for and he filled in himself: tomorrow "same as lunch yesterday" would find this meal by them. Those the past meal was saved with are. So the same words find it again, whatever the model named it.
 - Meal opens with at most three past meals, all logged under the mealtime at its top. Yesterday's is first and is all he had then; it is not there when some of it cannot be offered. The rest are what he had on most of the last 10 days with something under that mealtime, then the last eaten.
 - Matches, while he types, has all of the last 30 days, with one line for the same meal, which is the same name: a dish estimated anew has other figures each time (#443). The line gives the last one he ate. A saved food is one line for the same name, serving and carbs. First is what he ate most often within 2 hours of the present time of day, also across midnight, then the last eaten. A meal the diary has no time for counts only as last eaten.
@@ -76,7 +79,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 
 Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahead, these calls were made once on the real server with a made-up meal: the key check, one estimate (7 s), one save, and the look before a second save, which found the first. That save had no description, and each of its foods was new, in grams and per 100 g.
 
-**Not tried on the real server**, only read from the source and tested against a fake one: the call for his recipes, and a save of a share of one; the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. Nor were the call for all of his saved foods and the correction of one (#456). The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+**Not tried on the real server**, only read from the source and tested against a fake one: the call for his recipes, and a save of a share of one; the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. Nor were the call for all of his saved foods, the correction of one, and the two calls for the food databases (#456). The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
 
 ## A day's food (#431)
 
@@ -136,7 +139,7 @@ It is `files/harmonic-meals/runs.jsonl`, one JSON line for each event (`MealReco
 | `inDiary` | SparkyFitness has it, at once or after Try again | `diary`, its id there, if SparkyFitness gave one |
 | `fed` | a bolus or a log with its carbs, unless it is known that nothing was sent or logged | `to` (`bolus` or `carbs`), `request`, `entry`, `carbs`, `sent` and `typed` |
 
-- **A food** has its name, amount, unit and figures, and `from`: `estimate`, `barcode`, `saved food`, `past meal`, `recipe`, or `own` once he gave the figures himself. `barcode`, `recipe` (its name) and `pastMeal` (that meal's id in his diary) stay when he changes a figure. An estimate of several ingredients has them in `parts`. `estimate` is what the model said, and is there only when the figures are others now.
+- **A food** has its name, amount, unit and figures, and `from`: `estimate`, `barcode`, `saved food`, `past meal`, `recipe`, `database`, `web estimate`, or `own` once he gave the figures himself. `barcode`, `recipe` (its name) and `pastMeal` (that meal's id in his diary) stay when he changes a figure. An estimate of several ingredients has them in `parts`. `estimate` is what the model said, and is there only when the figures are others now.
 - **From a meal to its insulin:** `request` is the id in the log of requests (`harmonic-bolus/requests.log`), which has the pump's own bolus id. Carbs logged on the phone have `entry`, their row in `carb_entries`. After a [restore](adr/adr-452-drive-backup.md) that row can be a later entry, so check its `created_at` against the line's `t`. Those logged on the watch have their `request` in the log of requests.
 - **`carbs` and `sent`:** the meal's own carbs, and all the carbs of the bolus or the log. They differ when two meals went together, or when he typed another number over the meal's.
 - **`typed`** is true when Carbs never held the meal's and he typed exactly its grams.
@@ -216,7 +219,7 @@ To take the whole sentence, something has to turn it into a day and a meal. That
 
 ## Claude (#419, #456)
 
-With a Claude API key in Settings, Add sends his words to Claude first (`Claude.sort`). It says which part of them is a meal he has eaten before, a recipe of his or a food he has saved, how much of it he has, and how he changes it. It gives no carbs or other figure. The app works those out from SparkyFitness's:
+With a Claude API key in Settings, Add sends his words to Claude first (`Claude.sort`). It says which part of them is a meal he has eaten before, a recipe of his or a food he has saved, how much of it he has, and how he changes it. It gives no carbs or other figure of these. The app works those out from SparkyFitness's:
 
 - **A past meal** becomes rows with the diary's own figures. "Lunch yesterday" is all he had at that mealtime, also when he logged it food by food. "The soup from Monday" is that alone.
 - **"My usual"** means the meal he had most often of those that fit, and the latest of the same.
@@ -233,13 +236,13 @@ With a Claude API key in Settings, Add sends his words to Claude first (`Claude.
 - **No amount** is what a row says only when the figures cannot be worked out: a measure in a unit that does not convert to the food's, anything but a measure of a saved food, a measure of a recipe or of a past meal with several foods, servings of a food that is not counted in servings, more servings than the recipe makes, or a recipe with no amount said. For a past meal he gives each food's amount in its panel, and for a recipe he picks a share.
 - **Another amount of a past meal** says how much of it that is: "75 g, 1/2 of yesterday’s", or in percent when it is no simple fraction.
 - **A past meal or a recipe that is not there** is a row that says Not found. So is a recipe that is [not offered](#recipes-419). It is estimated only when he taps Estimate on it, which sends those words to SparkyFitness. So is a whole mealtime when something he had then is not offered, since a figure or a name of it is missing: the rest would look like all of it.
-- **Other food,** a new one in a swap too, goes to SparkyFitness, each food he names as an estimate of its own and all of them at the same time. Claude also says what he calls it, without the amount: "turkey sandwich" for "a turkey sandwich with cheddar and mayo". A dish he describes with what is in it is one food. Without a Claude key all he typed is one food.
+- **Other food,** a new one in a swap too, goes to SparkyFitness, each food he names as an estimate of its own (or is looked up, [below](#a-dish-looked-up-456), when he names its restaurant or maker) and all of them at the same time. Claude also says what he calls it, without the amount: "turkey sandwich" for "a turkey sandwich with cheddar and mayo". A dish he describes with what is in it is one food. Without a Claude key all he typed is one food.
 - **Words that name no food,** such as "dinner today was", are left out.
 - **The mealtime of today**, when his words name it, is used unless he has picked one.
 
 With no key, all words go to SparkyFitness, as before.
 
-**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. For each of his recipes, however old, it gets the name, the day he entered it, how many servings it makes, and its foods with their amounts; of one that is not offered, only the name. For each food he has saved it gets the name, brand and serving. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. Amounts are sent as the app words them. One counted in servings or as a share of a recipe is in fractions, "1/2 serving" where it used to be "0.5 serving", so that is what Claude reads for such a diary entry. An added barcode or a tap in the list sends nothing.
+**What Anthropic gets,** once for each Add (a look-up sends [less](#a-dish-looked-up-456)): his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. For each of his recipes, however old, it gets the name, the day he entered it, how many servings it makes, and its foods with their amounts; of one that is not offered, only the name. For each food he has saved it gets the name, brand and serving. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. Amounts are sent as the app words them. One counted in servings or as a share of a recipe is in fractions, "1/2 serving" where it used to be "0.5 serving", so that is what Claude reads for such a diary entry. An added barcode or a tap in the list sends nothing.
 
 **What the app checks** of an answer is short, since Claude's reading of his words is trusted ([ADR 419](adr/adr-419-meal.md), 16):
 
@@ -257,10 +260,29 @@ Any other answer is a failed one, as is one that stopped early or was refused. A
 | --- | --- | --- |
 | `GET /v1/models/claude-opus-5-6` | Connect: whether the key is taken | nothing |
 | `POST /v1/messages` | sorting his words | tokens: $4 per million in, $20 per million out |
+| `POST /v1/messages` with web search and web fetch | looking up one dish (#456), below | the same, and $10 per 1,000 searches |
 
-Both go to `https://api.anthropic.com` alone, with the key in the `x-api-key` header, and redirects are not followed. The request asks for effort low, at most 8000 tokens and an answer by a JSON schema, and waits 60 s. If Claude's safety check stops it, Anthropic may have another model answer (`fallbacks`, a beta). It does not for every reason: never for `general_harms` or `reasoning_extraction`, and a request with a schema may get none. A request that stays stopped is a failed answer. Confirmed in Anthropic's documentation on 2026-12-29: the model, its prices, the headers, that thinking cannot be turned off, and that the model needs an account whose data may be kept for 30 days. An account without that is refused, and the row says Can't reach Claude. Whether Connect already refuses it is not known.
+Both go to `https://api.anthropic.com` alone, with the key in the `x-api-key` header, and redirects are not followed. The request for his words asks for effort low, at most 8000 tokens and an answer by a JSON schema, and waits 60 s. If Claude's safety check stops it, Anthropic may have another model answer (`fallbacks`, a beta). It does not for every reason: never for `general_harms` or `reasoning_extraction`, and a request with a schema may get none. A request that stays stopped is a failed answer. Confirmed in Anthropic's documentation on 2026-12-29: the model, its prices, the headers, that thinking cannot be turned off, and that the model needs an account whose data may be kept for 30 days. An account without that is refused, and the row says Can't reach Claude. Whether Connect already refuses it is not known.
 
 **Not measured:** the tokens and the time of a real call, and how well Claude picks. No real call has been made, so it is not confirmed either that Anthropic takes this exact request, or that the call for Connect may carry the header of the `fallbacks` beta.
+
+### A dish looked up (#456)
+
+A food that Claude sorted out with a restaurant or maker, and that is none of his saved foods, is looked up (`Claude.look`):
+
+1. SparkyFitness is asked which food databases he has on, and FatSecret, USDA and Open Food Facts among them are searched for the restaurant and the dish. A serving with no carbs or calories, or 0 of them, is left out.
+2. Claude gets what they list. If one is that very food, Claude says which and how much he has, and the app scales the database's figures. The row says "from FatSecret".
+3. Else Claude searches the web, 5 searches and 5 pages at most. It uses the restaurant's own figures, or comparable dishes when the restaurant publishes none. It answers with one order's amount and figures, what the carbs come from, and at most 3 pages it went by. The row says "estimated from the web". Its panel shows what makes up the carbs, and opens the pages in the browser.
+
+- **What Anthropic gets:** the words for that dish, its name and restaurant, and the database, name, brand and serving of each food listed. It gets no figure of theirs, nothing of his diary, and nothing about glucose or insulin. What Claude searches for goes to the web search Anthropic uses.
+- **What the app checks:** the shape of the answer, that a food picked was listed, that each figure is a number from 0 to 10,000 and each amount above 0, and that a page is https. It does not check whether the figures are right, or whether a page says what Claude says.
+- **The wait** is 3 minutes at most, then the row says "Can't reach Claude", with Try again and Estimate. The same dish is looked up once in a meal. A failed look-up can cost money too, and so does Try again.
+- **Nothing found on the web** is for words Claude can make no food of. He fills in the numbers, or taps Estimate, which asks SparkyFitness.
+- **Web search must be on** in the Claude Console. When it is off, the row says so.
+- **With no Claude key,** or for food with no restaurant, SparkyFitness estimates as before.
+- **On the watch** a dish is looked up in the same way. Whether the watch waits long enough has not been checked.
+
+**Not tried:** no real look-up has been made. The request is from Anthropic's documentation of 2026-12-30 and the calls for the databases from SparkyFitness's source, and both are tested against a fake server. A look-up should cost about 10 to 25 cents by the list prices. That is an estimate too.
 
 ## The address and keys
 

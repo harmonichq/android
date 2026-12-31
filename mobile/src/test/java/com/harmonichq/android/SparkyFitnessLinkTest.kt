@@ -179,6 +179,16 @@ class SparkyFitnessLinkTest {
     }
 
     @Test
+    fun theFoodDatabasesAreAskedWithHisKey() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 200
+        answer = "[]"
+        assertEquals(0, runBlocking { link.listed("Burger Barn fry") }.size)
+        assertEquals("/api/external-providers" to "made-up-key", path to keys.last())
+    }
+
+    @Test
     fun aBarcodeIsLookedUp() {
         val link = link()
         link.connect("food.example.invalid", "made-up-key")

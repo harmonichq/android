@@ -46,6 +46,9 @@ sealed class MealLine(val kind: String) {
             const val SAVED_FOOD = "saved food"
             const val PAST_MEAL = "past meal"
             const val RECIPE = "recipe"
+            /** A food database listed it, or it was estimated from the web (#456). */
+            const val DATABASE = "database"
+            const val WEB = "web estimate"
             const val OWN = "own"
         }
     }

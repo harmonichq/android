@@ -14,6 +14,10 @@ import com.harmonichq.meals.Found
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.KnownFood
 import com.harmonichq.meals.Macros
+import com.harmonichq.meals.Listed
+import com.harmonichq.meals.Looked
+import com.harmonichq.meals.Order
+import com.harmonichq.meals.Source
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
@@ -152,6 +156,13 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         holds[words]?.await()
         failures[words]?.let { throw MealException(it) }
         return estimates[words] ?: meal
+    }
+
+    /** What the food databases list, by the words. */
+    val databases = mutableMapOf<String, List<Listed>>()
+    override suspend fun listed(words: String): List<Listed> {
+        failure?.let { throw MealException(it) }
+        return databases[words].orEmpty()
     }
 
     override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past {
@@ -293,6 +304,14 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         ))
         /** A saved food, kept per 100 g: 230 g of it has 55 g of carbs. */
         val DELUXE = Ingredient("Spicy deluxe", "100 g", 100.0, Macros(240, 24, 14, 11), known = KnownFood("f deluxe", "v deluxe", earlier = true), brand = "Burger Barn")
+        /** Half of a medium fry that FatSecret lists, 43 g of carbs in one. */
+        val FRY = Looked.There(Ingredient("Medium fry", "1 medium", 1.0, Macros(330, 43, 4, 16), unit = "medium", brand = "Burger Barn", whole = 1.0), "FatSecret")
+        val HALF_FRY = FRY.copy(food = FRY.food.scaled(0.5))
+        /** Tacos of a restaurant that publishes no figures. */
+        val TACO_ORDER = Order("1 order of 3 tacos", 3.0, 58, "3 corn tortillas 36 g, batter 15 g, slaw and sauce 7 g", listOf(
+            Source("Casa Luna dinner menu", "https://www.casaluna.example/dinner", "What is in the dish"), Source("Baja fish taco, 1 taco", "https://tacofacts.example/baja", "Carbs of a similar taco"),
+        ))
+        val FISH_TACOS = Looked.Web(Ingredient("Fish tacos", "1 order of 3 tacos", 3.0, Macros(640, 58, 31, 30), unit = "tacos", brand = "Casa Luna", estimated = true, whole = 3.0), TACO_ORDER)
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }

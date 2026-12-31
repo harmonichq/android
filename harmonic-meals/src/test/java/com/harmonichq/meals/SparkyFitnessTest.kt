@@ -94,6 +94,82 @@ class SparkyFitnessTest {
         }
     }
 
+    // The food databases (#456)
+
+    private fun provider(id: String, type: String, active: Boolean = true) = """{"id":"$id","provider_type":"$type","is_active":$active,"client_secret":"made-up-secret"}"""
+    private fun listing(name: String, vararg servings: String) = """{"id":null,"name":"$name","brand":"Burger Barn","default_variant":${servings.first()},"variants":[${servings.joinToString(",")}]}"""
+    private fun size(size: Any, unit: String, carbs: Any?, calories: Any? = 330) = """{"serving_size":$size,"serving_unit":"$unit","calories":$calories,"carbs":$carbs,"protein":4,"fat":16,"sodium":260}"""
+
+    /** What each database finds, by its type; one with none fails. */
+    private fun databases(vararg found: Pair<String, String>) {
+        val finds = found.toMap()
+        answer = { what ->
+            if (what == "GET /api/external-providers") 200 to "[${provider("w1", "wger")},${provider("o1", "openfoodfacts")},${provider("u1", "usda")},${provider("f0", "fatsecret", active = false)},${provider("f1", "fatsecret")}]"
+            else finds[what.substringAfterLast('/')]?.let { 200 to """{"foods":[$it],"pagination":{}}""" } ?: (500 to """{"error":"made up"}""")
+        }
+    }
+
+    @Test fun `the food databases he has on are asked, and every serving they have is one`() {
+        databases("fatsecret" to listing("Medium Fries", size(1, "medium", 43), size(117, "g", 43)), "usda" to listing("Fries", size(100, "g", 37.5)), "openfoodfacts" to "")
+        val listed = sparky().listed(" Burger Barn medium fry ")
+        assertEquals("GET /api/external-providers", asked.first().first)
+        assertEquals(setOf("GET /api/v2/foods/search/fatsecret", "GET /api/v2/foods/search/usda", "GET /api/v2/foods/search/openfoodfacts"), asked.drop(1).map { it.first }.toSet())
+        assertEquals(listOf("FatSecret" to "1 medium", "FatSecret" to "117 g", "USDA" to "100 g"), listed.map { it.database to it.food.portion })
+        listed.first().food.run {
+            assertEquals(listOf("Medium Fries", "Burger Barn", null), listOf(name, brand, known))
+            assertEquals(Macros(330, 43, 4, 16) to false, macros to estimated)
+        }
+    }
+
+    @Test fun `a database is asked by its id for the words`() {
+        answer = { 200 to if ("external" in it) "[${provider("f 1", "fatsecret")}]" else """{"foods":[]}""" }
+        sparky().listed("Burger Barn fry & dip")
+        assertEquals("query=Burger+Barn+fry+%26+dip&providerId=f+1&pageSize=10", query)
+    }
+
+    @Test fun `a database that fails is passed over`() {
+        databases("usda" to listing("Fries", size(100, "g", 37.5)))
+        assertEquals(listOf("USDA"), sparky().listed("fry").map { it.database })
+    }
+
+    @Test fun `a serving with a figure missing, or 0 where it may be, is left out`() {
+        databases("fatsecret" to listOf(listing("A", size(1, "medium", 0)), listing("B", size(1, "medium", null)), listing("C", size(1, "medium", 43, 0)), listing("D", size(0, "medium", 43)), listing("E", size(1, "medium", 43))).joinToString(","))
+        assertEquals(listOf("E"), sparky().listed("fry").map { it.food.name })
+    }
+
+    @Test fun `ten foods of a database are enough`() {
+        databases("fatsecret" to (1..12).joinToString(",") { listing("Fries $it", size(1, "medium", 43)) })
+        assertEquals(10, sparky().listed("fry").size)
+    }
+
+    private val fry = Ingredient("Medium fry", "1 medium", 1.0, Macros(330, 43, 4, 16), unit = "medium", brand = "Burger Barn", whole = 1.0)
+    private val tacos = Ingredient("Fish tacos", "1 order of 3 tacos", 3.0, Macros(640, 58, 31, 30), unit = "tacos", brand = "Casa Luna", estimated = true, whole = 3.0)
+
+    @Test fun `a listed food is saved as none, and an estimate as one, each by its whole serving`() {
+        answer = { 201 to "{}" }
+        sparky().add(Meal("Dinner", listOf(fry.scaled(0.5), tacos.scaled(1.5), tacos.with(Macros(640, 50, 31, 30)))), noon, Mealtime.Dinner)
+        val (listed, web, his) = items()
+        listed.getAsJsonObject("food").run {
+            assertEquals(listOf("Burger Barn", "medium", "1.0"), listOf("brand", "serving_unit", "serving_size").map { get(it).asString })
+            assertFalse("SparkyFitness would call it an estimate", has("ai_confidence"))
+        }
+        assertEquals(0.5, listed["quantity"].asDouble, 0.0)
+        web.getAsJsonObject("food").run {
+            assertEquals(listOf("Casa Luna", "tacos", "3.0", "medium"), listOf("brand", "serving_unit", "serving_size", "ai_confidence").map { get(it).asString })
+            assertEquals("29 g in half of it", 58.0, get("carbs").asDouble, 1e-9)
+        }
+        assertEquals(1.5, web["quantity"].asDouble, 0.0)
+        assertFalse("his own figure", his.getAsJsonObject("food").has("ai_confidence"))
+    }
+
+    @Test fun `a saved estimate is one until SparkyFitness has it as none`() {
+        fun saved(name: String, confidence: String) = """{"id":"$name","name":"$name","brand":"Casa Luna","provider_type":"food_photo_estimate","default_variant":{"id":"v","serving_size":3,"serving_unit":"tacos","calories":640,"carbs":58,"protein":31,"fat":30,"ai_confidence":$confidence}}"""
+        val both = "${saved("A", "\"medium\"")},${saved("B", "null")}"
+        answer = { 200 to """{"foods":[$both],"searchResults":[$both]}""" }
+        assertEquals(listOf(true, false), sparky().library().map { it.estimated })
+        assertEquals(listOf(true, false), sparky().foods("tacos").map { it.ingredients.single().estimated })
+    }
+
     // Corrections
 
     /** What the server does with the food "v1" of [served], and with everything else as a save that goes through. */
