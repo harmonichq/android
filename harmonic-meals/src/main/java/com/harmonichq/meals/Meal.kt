@@ -106,7 +106,7 @@ data class Ingredient(
 /**
  * A packaged food, by its barcode: calories, and grams of carbs, protein and fat, for [per] [unit] of it, each null when it is
  * not listed. [serving] is one serving in [unit], null when the product states none. [known] is the food, when it is one of his.
- * [weighs] is what [per] comes to, when [unit] is counted.
+ * [weighs] is what [per] comes to, when [unit] is counted. [estimated]: as an [Ingredient]'s.
  */
 data class Product(
     override val name: String,
@@ -117,6 +117,7 @@ data class Product(
     val others: Map<String, Double> = emptyMap(),
     val known: KnownFood? = null,
     val weighs: Measure? = null,
+    val estimated: Boolean = false,
 ) : Countable {
     /** What its label counts, or its servings when that is only a weight or a volume. */
     override val counts get() = if (measured) Ingredient.SERVING else unit
@@ -150,7 +151,7 @@ data class Product(
     val basis: Ingredient get() {
         val (calories, carbs, protein, fat) = figures.map { it ?: 0.0 }
         val exact = Exact(calories, carbs, protein, fat)
-        return Ingredient(name, Ingredient.portion(per, unit, weighs), per, exact.shown, others = others, known = known.takeIf { null !in figures }, unit = unit, exact = exact, weighs = weighs)
+        return Ingredient(name, Ingredient.portion(per, unit, weighs), per, exact.shown, others = others, known = known.takeIf { null !in figures }, unit = unit, exact = exact, weighs = weighs, estimated = estimated)
     }
 }
 

@@ -79,6 +79,14 @@ class SparkyFitnessTest {
         assertFalse(logged.has("food"))
     }
 
+    @Test fun `a food of his that an estimate matched is saved as an estimate under another name`() {
+        answer = { 200 to estimateOf(item("Oats", 30.0, """,${match("g")},"preselect_match":true""")) }
+        val meal = sparky().estimate("oats")
+        answer = { 201 to "{}" }
+        sparky().add(Meal("Lunch", listOf(meal.asOne("oatmeal"))), noon, Mealtime.Lunch)
+        assertEquals("medium", items().single().getAsJsonObject("food")["ai_confidence"].asString)
+    }
+
     @Test fun `a portion the model is unsure of stays unsure on a food of his`() {
         answer = { 200 to estimateOf(item("Oats", 30.0, """,${match("g")},"preselect_match":true""").replace(""""item_confidence":"high"""", """"item_confidence":"low"""")) }
         assertTrue(sparky().estimate("oats").ingredients.single().unsure)
@@ -909,6 +917,13 @@ class SparkyFitnessTest {
         val share = recipes(recipe("Potato Soup", soup)).single().of(1.0 / 8)!!
         assertEquals(12, share.macros.carbs)
         assertEquals(Triple("1/8 of the recipe", 0.125, "recipe"), Triple(share.portion, share.amount, share.unit))
+    }
+
+    @Test fun `a share of a recipe with an estimated food is saved as an estimate`() {
+        val share = recipes(recipe("Potato Soup", soup)).single().of(0.25)!!
+        answer = { 201 to "{}" }
+        sparky().add(Meal("Lunch", listOf(share)), noon, Mealtime.Lunch)
+        assertEquals("medium", items().single().getAsJsonObject("food")["ai_confidence"].asString)
     }
 
     @Test fun `a recipe split into servings goes by them`() {

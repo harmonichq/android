@@ -457,7 +457,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
             known = known.takeIf { scaled != null },
             exact = exact,
             brand = brand ?: match?.text("brand")?.trim()?.ifEmpty { null }.takeIf { scaled != null },
-            estimated = scaled == null,
+            // Also of a food of his: how much of it he has is the model's, and under another name it is saved anew.
+            estimated = true,
         )
     }
 

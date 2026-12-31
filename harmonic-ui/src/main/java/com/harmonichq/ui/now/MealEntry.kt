@@ -999,7 +999,7 @@ internal class MealEntry(
 
     /** This row of [food], with no figures until he says how much. */
     private fun Row.lacking(food: Ingredient) =
-        copy(failure = MealFailure.NoAmount, product = food.exact.run { Product(food.name, food.amount, food.unit, serving = null, listOf(calories, carbs, protein, fat), food.others, food.known) })
+        copy(failure = MealFailure.NoAmount, product = food.exact.run { Product(food.name, food.amount, food.unit, serving = null, listOf(calories, carbs, protein, fat), food.others, food.known, estimated = food.estimated) })
 
     /** Every row waiting for [of], words and the restaurant or maker he named, gets the answer: one estimate for the same. */
     private fun estimate(mine: Draft, of: Pair<String, String?>) {

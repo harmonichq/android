@@ -1878,6 +1878,21 @@ class MealTest {
         assertEquals(FakeMeals.DELUXE.known to "Burger Barn", approved(meals, 77).ingredients.first().run { known to brand })
     }
 
+    @Test
+    fun aSavedEstimateInAnotherMeasureStaysAnEstimateOnceHeGivesAnAmount() {
+        val tacos = FakeMeals.FISH_TACOS.food.copy(portion = "3 tacos", known = KnownFood("f tacos", "v tacos", earlier = true))
+        val meals = kitchen { Said.Saved("a plate of fish tacos", tacos, Much(1.0, Counts.Measure, "plate")) }
+        add("a plate of fish tacos")
+        pick("No amount")
+        field("Amount").performTextReplacement("3")
+        tap("Done")
+        assertTrue(shows("3 tacos, saved estimate"))
+        pick("saved estimate")
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Baja tacos")
+        tap("Done")
+        assertEquals(true to null, approved(meals, 58).ingredients.single().run { estimated to known })
+    }
+
     // A dish looked up (#456)
 
     /** He names tacos of a restaurant, which are looked up. */
