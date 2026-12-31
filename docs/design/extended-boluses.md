@@ -30,4 +30,4 @@ Day's chart and Insulin card, Overview, Insights, Tuning, Now's cards and the no
 - **Extended bolus to come:** what a running one is still to give.
 
 ## Amendments
-None.
+* 2026-12-31, from the review of the code: the time on Day is by the clock on the wall. A change of the clock while the bolus runs makes it wrong by that change, and one that would be less than nothing says `Extended` alone. Left so on purpose.
