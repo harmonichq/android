@@ -14,6 +14,7 @@ import com.harmonichq.bolus.Outcome.NOT_SENT
 import com.harmonichq.bolus.Outcome.NO_ANSWER
 import com.harmonichq.bolus.Outcome.SENDING
 import com.harmonichq.bolus.Outcome.SENT
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -1207,9 +1208,18 @@ class BolusRequestsTest {
         val answer = r.phone.stopExtended("x1", r.sentAt(), 200, 2_250)
         assertEquals(CANCELED to null, answer.outcome to answer.deliveredMilliunits)
 
-        advanceTimeBy(30_000)
-        r.phone.check("c1", r.sentAt(), "b1")
+        r.pump.replyToControlX2(LastBolusStatusV2Response(0, 200, 0, 500, 0, 0, 4, 0, 2_250))
         assertEquals(2_750L, r.phone.lastBolus()!!.deliveredMilliunits)
+    }
+
+    /** ControlX2 asks for the two statuses apart: each counts for what it shows. */
+    @Test
+    fun aStatusThatDoesNotNameTheLastBolusSaysThatThePartNowIsOver() = rig { r ->
+        r.extended()
+        assertTrue(r.phone.current()!!.running)
+        r.pump.finish()
+        r.pump.replyToControlX2(r.pump.currentStatus())
+        assertNull(r.phone.current())
     }
 
     @Test

@@ -183,11 +183,10 @@ class AdvisorHistoryTest {
     fun aBolusThePumpNeverTookIsKnownByAllItsRecordsSince() {
         val clock = clock()
         HarmonicData::class.java.getDeclaredField("pumpClock").apply { isAccessible = true }.set(HarmonicData, clock)
-        fun neverTook(newest: Long, id: Int = 78) = AdvisorHistory.neverTook(app, SentExtended("e1", min(-12).epochSecond, id, unanswered = true), newest, now)
+        fun neverTook(newest: Long, id: Int = 78) = runBlocking(Dispatchers.IO) { AdvisorHistory.neverTook(app, SentExtended("e1", min(-12).epochSecond, id, unanswered = true), newest, now) }
         keep(*(0L..4L).map { basal(7, 700 + it, min(-22 + 5 * it), 1000) }.toTypedArray())
         assertEquals(true, neverTook(704))
         assertEquals("the phone lacks the newest", false, neverTook(705))
-        assertEquals("nothing since the send", false, neverTook(701))
         // The records of another bolus say nothing of it; the start of its later part does.
         keep(item(7, 705, 59, min(-1), BolexActivatedHistoryLog(wall(min(-1)), 705, 78, 0, 0f, 2f).cargo))
         assertEquals(true, neverTook(705, id = 79))

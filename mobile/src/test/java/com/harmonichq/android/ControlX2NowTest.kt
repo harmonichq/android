@@ -919,13 +919,13 @@ class ControlX2NowTest {
         fun part(seq: Long, minutesAgo: Long, given: Int) = (clockMs - minutesAgo * 60_000L).let { ms ->
             stored(seq, ms, HistoryLogItem(BolusDeliveryHistoryLog(pumpTime(ms), seq, 31, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.BLUETOOTH_REMOTE_BOLUS, 0, 2_000, 3_000, 0, 60, given)))
         }
-        val runs = arrayOf(part(SAVED_AT, 12, 2_000), part(SAVED_AT + 1, 7, 2_250))
-        recorded(*runs)
+        recorded(part(SAVED_AT, 12, 2_000), part(SAVED_AT + 1, 7, 2_250))
         assertEquals(false, since())
         // The pump may say that it is busy with it.
         pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(1, 31, 0, 3_000, BolusDeliveryHistoryLog.BolusSource.BLUETOOTH_REMOTE_BOLUS.id(), 0) }
         assertEquals(false, since())
-        recorded(*runs, bolusFrom(BolusDeliveryHistoryLog.BolusSource.GUI))
+        runBlocking { HistoryLogDatabase.getDatabase(context).historyLogDao().insert(bolusFrom(BolusDeliveryHistoryLog.BolusSource.GUI, seq = SAVED_AT + 3)) }
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 3); running = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0) }
         assertEquals("another one is", true, since())
     }
 

@@ -465,6 +465,6 @@ class DayPageTest {
         val day = extended().let { d -> d.copy(timeline = d.timeline.copy(boluses = d.timeline.boluses.map { if (it.laterMinutes == 120) it.copy(laterMinutes = 90) else if (it.laterMinutes == 45) it.copy(laterMinutes = 0) else it })) }
         open(dayState(day = day))
         for (words in listOf("Extended, 1 h 30 min", "Extended", "Extended, part missing", "Extended, so far")) rule.onNodeWithText(words).performScrollTo().assertExists()
-        rule.onNodeWithText("0 min", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Extended, 0 min").assertDoesNotExist()
     }
 }

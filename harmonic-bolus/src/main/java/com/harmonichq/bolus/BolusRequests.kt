@@ -488,7 +488,7 @@ class BolusRequests internal constructor(
         /** All that [x] has given by that report, in thousandths, with [atOnce] what an extended one gives at once. */
         fun delivered(x: Int, atOnce: Long?): Long? = if (!names(x)) null else last!!.deliveredVolume + if (atOnce != null && ofLaterPart) atOnce else 0
         /** The same, once the pump shows that no more of [x] will come: the part at once of an extended one can be complete with the later part still to come. */
-        fun stopped(x: Int, atOnce: Long?): Long? = delivered(x, atOnce).takeIf { atOnce == null || ofLaterPart || last!!.bolusStatus !in setOf(BolusStatus.COMPLETE, null) }
+        fun stopped(x: Int, atOnce: Long?): Long? = delivered(x, atOnce)?.takeIf { atOnce == null || ofLaterPart || last!!.bolusStatus !in setOf(BolusStatus.COMPLETE, null) }
     }
 
     private suspend fun PumpExchange.Session.read() = Seen(

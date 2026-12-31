@@ -495,7 +495,7 @@ private const val EXTENDED_BOLUS = "Extended bolus"
 @Composable
 private fun ExtendedPart(bolus: RunningExtended, model: NowModel, stops: Boolean, onStop: () -> Unit) = Box {
     FigureRow(EXTENDED_BOLUS, NowModel.thousandths(bolus.toComeMilliunits)) {
-        Text("to come, until ${NowModel.at12(bolus.untilMs, model.state)}", style = HarmonicType.Secondary.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("to come, until ${NowModel.at12(bolus.untilMs, model.state)}", style = HarmonicType.Secondary.copy(fontSize = 15.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     if (stops) Box(
         Modifier.align(Alignment.TopEnd).offset(y = -CARD_GAP / 2).height(48.dp).clickable(role = Role.Button, onClick = onStop).padding(horizontal = 16.dp),

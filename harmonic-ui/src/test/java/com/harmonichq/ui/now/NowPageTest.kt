@@ -2050,23 +2050,25 @@ class NowPageTest {
         rule.onNode(theList).assertDoesNotExist()
         rule.onNodeWithText("Log carbs").assertDoesNotExist()
     }
-}
-
-private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCountEquals(n: Int) {
-    assertEquals(n, fetchSemanticsNodes().size)
 
     // --- An extended bolus's later part (#324) ---
+
+    /** Once the card has stood long enough for a tap to be his. */
+    private fun tapStop() {
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText("Stop").performClick()
+        rule.waitForIdle()
+    }
 
     @Test
     fun stopEndsAnExtendedBolusAndSaysWhatWentIn() {
         val link = open(inRange().copy(extended = toCome()))
         rule.onNodeWithText("Extended bolus").assertIsDisplayed()
-        rule.onNodeWithText("1.20").assertIsDisplayed()
+        rule.onNodeWithText("1.20 U").assertIsDisplayed()
         rule.onNodeWithText("to come, until 4:40 PM").assertIsDisplayed()
         button("Bolus").assertIsEnabled()
         link.answer = { _, id -> Answer(id, Outcome.CANCELED, deliveredMilliunits = 3_300) }
-        rule.onNodeWithText("Stop").performClick()
-        rule.waitForIdle()
+        tapStop()
         assertEquals(listOf("stop 77"), link.sent)
         rule.onNodeWithText("Bolus stopped").assertIsDisplayed()
         rule.onNodeWithText("3.30 U of 4.50 U delivered").assertIsDisplayed()
@@ -2078,8 +2080,7 @@ private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCo
     fun aStopWithNoAnswerIsTriedAgain() {
         val link = open(inRange().copy(extended = toCome()))
         link.answer = { _, id -> Answer(id, Outcome.CANCEL_NO_ANSWER) }
-        rule.onNodeWithText("Stop").performClick()
-        rule.waitForIdle()
+        tapStop()
         rule.onNodeWithText("Bolus may still be running").assertIsDisplayed()
         rule.onNodeWithText("Try again").performClick()
         rule.waitForIdle()
@@ -2092,4 +2093,8 @@ private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCo
         rule.onNodeWithText("to come, until 4:40 PM").assertExists()
         rule.onNodeWithText("Stop").assertDoesNotExist()
     }
+}
+
+private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCountEquals(n: Int) {
+    assertEquals(n, fetchSemanticsNodes().size)
 }

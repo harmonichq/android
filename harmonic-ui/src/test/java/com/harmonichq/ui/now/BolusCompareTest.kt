@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -499,6 +502,12 @@ class BolusCompareTest {
         rule.onNodeWithText("Next").performClick()
         settle()
     }
+    private fun closePanel() {
+        val closes = SemanticsMatcher("closes") { n -> n.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == "Close" } }
+        val panel = rule.onNode(closes).fetchSemanticsNode()
+        rule.runOnUiThread { panel.config[SemanticsActions.CustomActions].single { it.label == "Close" }.action() }
+        settle()
+    }
     private val extended get() = rule.onNode(isToggleable() and hasText("Extended"))
     private fun tap(spoken: String, times: Int = 1) = repeat(times) { rule.onNodeWithContentDescription(spoken).performClick(); rule.waitForIdle() }
     private fun shows(vararg words: String) = words.forEach { rule.onNodeWithText(it).assertExists() }
@@ -535,7 +544,7 @@ class BolusCompareTest {
         compare(); recap("0.44")
         extended.performClick()
         rule.waitForIdle()
-        shows("0.22 U")
+        rule.onAllNodesWithText("0.22 U").assertCountEquals(2)
         // 10 % of 0.44 is 0.04, which the pump does not give: from 20 % to nothing now.
         tap("Less now", 3)
         shows("0.09 U", "20 %")
@@ -571,8 +580,7 @@ class BolusCompareTest {
         rule.onNodeWithText("Try again").performClick()
         rule.waitForIdle()
         assertEquals("the same split again", listOf<Later?>(Later(200, 150), Later(200, 150)), link.later)
-        rule.onNodeWithContentDescription("Close").performClick()
-        settle()
+        closePanel()
         compare(); recap()
         extended.assertIsOff()
     }
@@ -604,8 +612,7 @@ class BolusCompareTest {
         settle(); recap()
         rule.onNodeWithText("Deliver").assertExists()
         extended.assertDoesNotExist()
-        rule.onNodeWithContentDescription("Close").performClick()
-        settle()
+        closePanel()
         link.state = link.state.copy(preBolus = pending())
         rule.waitForIdle()
         rule.onNodeWithText("Finish").performClick()

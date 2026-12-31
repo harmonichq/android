@@ -2676,7 +2676,8 @@ class HarmonicSuggestionsTest {
         val asked = pumpAsked.get(); val before = workedOut.get()
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
         until("the pump asked") { pumpAsked.get() > asked }
-        repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        // It waits some seconds for a record that is not there.
+        repeat(20) { Thread.sleep(20); ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS) }
         drawn()
         assertEquals(why, before, workedOut.get())
         assertBothGone()
@@ -2718,6 +2719,7 @@ class HarmonicSuggestionsTest {
     }
 
     @Test fun `a second extended bolus that is refused does not end the first one's pause`() {
+        reading() // The pump's clock is known from here.
         sendExtended()
         refuses = true
         sendExtended("e2")
@@ -2731,14 +2733,15 @@ class HarmonicSuggestionsTest {
 
     /** Once the part at once is over, the pump is asked for its records, some seconds apart and not for ever. */
     @Test fun `Now asks for the record of an extended bolus, and Stop ends it`() {
-        var asks = 0
-        val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { now.toEpochMilli() },
+        var asks = 0; var passed = 0L
+        val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { now.toEpochMilli() + passed },
             pump = ControlX2Now.Asked({ pump.connected }, { asks++ }, { null }, { null }))
         sendExtended()
         phone.refresh(); phone.refresh()
         assertEquals("at once, and not at every look", 1, asks)
-        repeat(20) { later(0, 10); phone.refresh() }
+        repeat(20) { passed += 10_000; phone.refresh() }
         assertEquals(6, asks)
+        passed = 0 // The bolus layer goes by the phone's real clock.
 
         last = LastBolusStatusV2Response(1, 200, pumpTime(), 300, 0, 0, 4, 200, 2_250)
         val stopped = CoroutineScope(Dispatchers.Main).async { phone.stop(RunningExtended(200, 450, 2_250, 1_950, now.toEpochMilli() + 7_000_000)) }

@@ -266,6 +266,7 @@ class NowPictureTests {
     @Test fun extended_stoppedLarge200() = stop(Answer("x1", Outcome.CANCELED, deliveredMilliunits = 3_300), 2f)
     private fun stop(answer: Answer?, fontScale: Float = 1f) = now(inRange().copy(extended = toCome()), fontScale = fontScale) { link ->
         if (answer == null) link.hold = CompletableDeferred() else link.answer = { _, _ -> answer }
+        rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithText("Stop").performClick()
     }
 
