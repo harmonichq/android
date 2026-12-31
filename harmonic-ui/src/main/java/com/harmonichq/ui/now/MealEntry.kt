@@ -21,6 +21,7 @@ import com.harmonichq.meals.Recipe
 import com.harmonichq.meals.Recipes
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Sorted
+import com.harmonichq.meals.Source
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.meals.counted
 import com.harmonichq.meals.several
@@ -45,7 +46,6 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 import com.harmonichq.meals.Looked
-import com.harmonichq.meals.Order
 
 /**
  * Meal (#419), opened from Now, Bolus and Log carbs: the foods he puts together, each something he has eaten before, some of a recipe of his, words
@@ -102,8 +102,8 @@ internal class MealEntry(
         data class Cooked(val day: String) : From
         /** The food database [name] lists it (#456). */
         data class Database(val name: String) : From
-        /** Claude's estimate from the web, for one [order] (#456). */
-        data class Web(val order: Order) : From
+        /** Claude's estimate from the web, by these [sources] (#456). */
+        data class Web(val sources: List<Source>) : From
     }
 
     /**
@@ -163,6 +163,9 @@ internal class MealEntry(
         /** [share] of the whole: every ingredient goes with it, one he corrected too. */
         fun had(share: Double) = if (share == this.share) this else copy(share = share).of(parts.map { it.copy(food = it.food!! * (share / this.share)) })
     }
+
+    /** [row] was [at] this place in the rows of [mine]. */
+    class Removed(val row: Row, internal val at: Int, internal val mine: Draft)
 
     /** A past meal among the rows: its [name] stands for its foods while all [size] of them do. */
     class Part(val name: String, val size: Int)
@@ -266,6 +269,9 @@ internal class MealEntry(
     private var aside = ""
     private var draft by mutableStateOf(Draft())
     val rows get() = draft.rows
+    /** The food he swiped off the meal last, while Undo still brings it back. */
+    var removed by mutableStateOf<Removed?>(null)
+        private set
     /**
      * The meals he left before Save: at most one typed, and one [Draft.spoken] into the watch (#430). A typed one waits while he looks for another, and is
      * gone once he adds anything to another typed one. A spoken one is gone once he speaks another.
@@ -520,6 +526,7 @@ internal class MealEntry(
     /** The panel opens afresh, with nothing of a meal in Carbs. One whose save was tried is seen through first, and one he left is still there. */
     fun clear() {
         used = null
+        removed = null
         if (asking == Asking.Looking) stopLooking()
         if (said) saved = null
         stage = Stage.Table
@@ -730,6 +737,7 @@ internal class MealEntry(
     /** He is back at the meal he left. */
     fun resume() {
         draft = left ?: return
+        removed = null
         waits = waits - draft
         leaveBox()
     }
@@ -754,6 +762,7 @@ internal class MealEntry(
 
     /** Forgets the meal at hand; the one [used] stays. */
     private fun reset() {
+        removed = null
         stage = Stage.Table
         // The watch sees by this that it is finished.
         draft.rows = emptyList()
@@ -851,6 +860,7 @@ internal class MealEntry(
 
     /** Remove, in the box he emptied: all that [sentence] gave is gone. */
     private fun remove(sentence: Sentence) {
+        removed = null
         draft.rows = rows.filter { it.sentence != sentence }
         emptied()
         leaveBox()
@@ -881,6 +891,7 @@ internal class MealEntry(
      * before, unless they come [again] from Food, where he does not see that it waits.
      */
     private fun put(more: List<Row>, again: Boolean = false) {
+        removed = null
         if (rows.isEmpty()) {
             if (!again && !draft.spoken) waits.find { !it.spoken }?.let(::forget)
             draft.startedMs = nowMs()
@@ -1033,7 +1044,7 @@ internal class MealEntry(
     private fun found(mine: Draft, of: Pair<String, String?>, looked: Looked) {
         val from = when (looked) {
             is Looked.There -> From.Database(looked.database)
-            is Looked.Web -> From.Web(looked.order)
+            is Looked.Web -> From.Web(looked.sources)
         }
         mine.rows = mine.rows.map { row ->
             if (!row.looksUp(of)) row
@@ -1167,8 +1178,30 @@ internal class MealEntry(
             else -> null
         }
         if (id == null || id != shown) return
+        removed = null
         change(id) { null }
         emptied()
+    }
+
+    /** He swiped [row] off the meal. */
+    fun swipeOff(row: Row) {
+        if (attempt != null || row !in rows) return
+        removed = Removed(row, rows.indexOf(row), draft)
+        draft.rows = rows - row
+        emptied()
+    }
+
+    /** Undo: the food he swiped off is back where it was, as it was, and so is a meal that had no other. */
+    fun undoRemoved() {
+        val back = removed ?: return
+        removed = null
+        draft = back.mine
+        draft.rows = rows.take(back.at) + back.row + rows.drop(back.at)
+    }
+
+    /** Undo's time is up. */
+    fun removedOver() {
+        removed = null
     }
 
     /**
@@ -1201,6 +1234,8 @@ internal class MealEntry(
     private fun begin(now: Attempt) {
         if (attempt == null) link.record(MealLine.Approved(now.id, now.savedMs, now.at, now.meal.name, now.mealtime.type, rows.map { it.recorded() }))
         attempt = now
+        // What is saved is the meal without it.
+        removed = null
         noLows = false
         asking = Asking.Saving
     }

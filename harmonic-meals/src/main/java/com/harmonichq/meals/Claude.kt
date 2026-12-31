@@ -197,7 +197,7 @@ class Claude(private val key: String, private val address: String = "https://api
                 val order = text("order")!!.trim().ifEmpty { Ingredient.portion(count, unit) }
                 val sources = getAsJsonArray("sources").map { it.asJsonObject }.map { Source(it.text("title")!!.trim(), it.text("address")!!.trim(), it.text("gave")!!.trim()) }.filter { it.title.isNotEmpty() && it.safe }.take(SOURCES)
                 val food = Ingredient("", order, count, exact.shown, unit = unit, exact = exact, estimated = true, whole = count)
-                Looked.Web(food.having(had), Order(order, count, exact.shown.carbs, text("makes_up")!!.trim(), sources))
+                Looked.Web(food.having(had), sources)
             }
             NOTHING -> null
             else -> throw IllegalArgumentException()
@@ -408,7 +408,6 @@ class Claude(private val key: String, private val address: String = "https://api
             - "order" says one order as it is served, such as "1 order of 3 tacos" or "1 burrito". "count" and "unit" are that order as a number of something: 3 and "tacos". The unit is one or two words, a thing that can be counted when there is one.
             - "calories", "carbs", "protein" and "fat" are for all of that order, in kcal and g. The carbs are the total carbs, with fiber.
             - "amount" is how much they have, in that unit: 3 for the whole order, 1.5 for half of it.
-            - "makes_up" says in one short line what the carbs of the order come from, with the grams of each, adding up to "carbs": "3 corn tortillas 36 g, batter 15 g, slaw and sauce 7 g".
             - "sources" are the pages you went by, 3 at most, the most telling first: the "title" in a few words, the full https "address", and what it "gave" in a few words, such as "What is in the dish" or "Carbs of a similar taco". Only pages you found, never one you made up.
 
             Answer "found" with "$NOTHING" only when the words name no food that can be made out. Then "amount" is 0.
@@ -421,10 +420,9 @@ class Claude(private val key: String, private val address: String = "https://api
               "found":{"type":"string","enum":["$LISTED","$ESTIMATE","$NOTHING"]},
               "number":{"anyOf":[{"type":"integer"},{"type":"null"}]},
               "amount":{"type":"number"},
-              "estimate":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["order","count","unit","calories","carbs","protein","fat","makes_up","sources"],"properties":{
+              "estimate":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["order","count","unit","calories","carbs","protein","fat","sources"],"properties":{
                 "order":{"type":"string"},"count":{"type":"number"},"unit":{"type":"string"},
                 "calories":{"type":"number"},"carbs":{"type":"number"},"protein":{"type":"number"},"fat":{"type":"number"},
-                "makes_up":{"type":"string"},
                 "sources":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["title","address","gave"],"properties":{"title":{"type":"string"},"address":{"type":"string"},"gave":{"type":"string"}}}}}}]}}}
             """,
         ).asJsonObject
