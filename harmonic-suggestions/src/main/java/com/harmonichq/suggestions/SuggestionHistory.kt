@@ -162,8 +162,9 @@ class SuggestionHistory private constructor(
             placed.sortBy { it.at }
 
             // A bolus counts as soon as the pump's log has it. So do its carbs: from the pump's record until the store has them. Its row can be there first without them.
-            val boluses = placed.filter { it.record.kind != PumpRecord.Kind.BASAL && it.record.amount > 0 && it.at.inWindow() }
-            val withCarbs = placed.filter { it.record.kind == PumpRecord.Kind.BOLUS && (it.record.extended?.given ?: it.record.amount) > 0 && it.at.inWindow() }
+            // An extended one that has given nothing yet is there too, at 0 U, with its carbs (#324).
+            val boluses = placed.filter { it.record.kind != PumpRecord.Kind.BASAL && (it.record.extended?.let { e -> e.given + e.toCome } ?: it.record.amount) > 0 && it.at.inWindow() }
+            val withCarbs = boluses.filter { it.record.kind == PumpRecord.Kind.BOLUS }
             val toCome = placed.filter { it.at.inWindow() }.sumOf { it.record.extended?.toCome ?: 0.0 }
             val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
             val basal = inWindow.mapIndexed { i, b ->

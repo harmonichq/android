@@ -171,8 +171,10 @@ class InputsNowTest {
 
         // All of it later, and none of it yet.
         pump.log.clear()
-        pump.log[seq] = PumpRecord(PumpRecord.Kind.BOLUS, pump.wall(winter.min(-3)), 0.0, requested = 2.0, bolusId = 78, extended = PumpRecord.Extended(0.0, 2.0))
-        assertEquals(emptyList<Bolus>() to 2.0, pump.inputs(winter).getOrThrow().let { it.boluses to it.toCome })
+        pump.log[seq] = PumpRecord(PumpRecord.Kind.BOLUS, pump.wall(winter.min(-3)), 0.0, requested = 2.0, carbs = 20.0, bolusId = 78, extended = PumpRecord.Extended(0.0, 2.0))
+        val justBegun = pump.inputs(winter).getOrThrow()
+        assertEquals(listOf(Bolus(winter.min(-3), 0.0, 78)) to 2.0, justBegun.boluses to justBegun.toCome)
+        assertEquals("its carbs with its insulin", listOf(Carbs(winter.min(-3), 20.0, CarbSource.WITH_BOLUS)), justBegun.carbs)
     }
 
     /** The pump may tell of its start or its end, and of any part of its units: its number says which it is. */

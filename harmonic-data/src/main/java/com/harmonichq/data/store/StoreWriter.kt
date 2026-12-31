@@ -58,10 +58,14 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         put("bolus_events", PumpRows.of(events).bolus.filter { it["seq_num"] in whole && it["seq_num"] in lost })
     }
 
-    /** Writes the extended boluses among [events] again, whole (#324). The others stay as they are. */
+    /** Writes the extended boluses among [events] again, whole (#324). The others stay as they are. One with nothing at once may have had a row of its end instead of its start. */
     fun extendedBoluses(events: List<Map<String, Any?>>, zones: List<Pair<Instant, ZoneOffset>>, sent: List<SentBoluses.Sent>): Written {
         val extended = events.filter { it["name"] == "LidBolexCompleted" || it["name"] == "LidBolusDelivery" && it.whole("requestedLater")!! > 0 }.mapTo(HashSet()) { it.whole("bolusId") }
-        return pumpHistory(events.filter { it.whole("bolusId") in extended }, zones, sent)
+        val theirs = events.filter { it.whole("bolusId") in extended }
+        val kept = PumpRows.of(theirs).bolus.mapTo(HashSet()) { it["seq_num"] }
+        val replaced = theirs.filter { it["name"] == "LidBolusCompleted" && it.whole("seqNum") !in kept }
+        store.write { replaced.sumOf { e -> store.change("DELETE FROM bolus_events WHERE seq_num = ?", e.whole("seqNum")).also { if (it > 0) store.touch(PumpRows.wallOfPump(e.whole("pumpTimeSec")!!)) } } }
+        return pumpHistory(theirs, zones, sent)
     }
 
     /**

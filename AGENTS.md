@@ -83,7 +83,7 @@ This document summarizes the structure, design, and common workflows inside the 
 - `HistoryLogFetcher` uses the repo to detect missing IDs and issues batches of `HistoryLogRequest`s until the DB is filled.
 - Harmonic's store (`harmonic/harmonic.sqlite`) is written by `StoreWriter` (`harmonic-data`, `com.harmonichq.data.store`) through `HarmonicData`, and read through `StoreReads`. Only `LiveStore` opens the live file: Python hands it over once, at the first write after the update, and must never open it again (#230, `docs/adr/adr-11-phone-data.md`). Its tables do not change, so that the previous build can still open it.
 - An extended bolus is one row of `bolus_events`, whole: `PumpRows` joins its later part from the pump's types 59, 280 and 21 (#324, `docs/adr/adr-324-extended-boluses.md`).
-- `StoreWriterTest` holds `StoreWriter` to what the app's Python (`feed.py`, `server.py`) writes, until Python goes (`docs/design/native-engine.md`, piece 22). A change to a write needs the same change in both.
+- `StoreWriterTest` holds `StoreWriter` to what the app's Python (`feed.py`, `server.py`) writes, until Python goes (`docs/design/native-engine.md`, piece 22). A change to a write needs the same change in both, except extended boluses, which Python does not join.
 - A history file that cannot be opened never reaches a reader: `HistoryFile` (`com.harmonichq.history`, in `db`) sets a damaged one aside or keeps history in memory for the run. See `docs/adr/adr-179-history-file.md`.
 - `db/util/Converters` handle `LocalDateTime` ↔ epoch conversions.
 

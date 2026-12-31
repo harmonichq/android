@@ -640,7 +640,8 @@ class Suggestions(
         fun another(it: Bolus) = it.pumpId != null && b.pumpId != null && it.pumpId != b.pumpId
         if (boluses.any { !it.later && Duration.between(it.time, b.time).abs() <= SAME_BOLUS && !another(it) }) return this
         val same = boluses.filter { it.pumpId != null && it.pumpId == b.pumpId }
-        if (same.any { it.later } && same.sumOf { it.units } + toCome > b.units - SAME_AMOUNT) return this
+        val extended = same.any { !it.later } && (same.any { it.later } || toCome > 0)
+        if (extended && same.sumOf { it.units } + toCome > b.units - SAME_AMOUNT) return this
         return copy(boluses = (boluses + b).sortedBy { it.time })
     }
 

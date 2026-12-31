@@ -256,8 +256,8 @@ class PumpForecastRecordTest {
             update()
             return lines().map { it.getDouble("in30") }
         }
-        fun progress(i: Int, given: Int, runs: Boolean = true) =
-            row(280, timeOf(i) - 30) { putShort(7); put(if (runs) 1 else 0); put(2); put(0); put(7); shorts(1000, 2000, 0, 20, given) }
+        fun progress(i: Int, given: Int, runs: Boolean = true, atOnce: Int = 1000) =
+            row(280, timeOf(i) - 30) { putShort(7); put(if (runs) 1 else 0); put(2); put(0); put(7); shorts(atOnce, 2000, 0, 20, given) }
         val extended = forecasts { i ->
             if (i == 40) bolus(timeOf(i) - 30, id = 7, carbs = 30, delivered = 1f, requested = 1f)
             if (i in 40..43) progress(i, 1000 + 500 * (i - 40))
@@ -268,6 +268,13 @@ class PumpForecastRecordTest {
         }
         val apart = forecasts { i -> if (i in 40..44) bolus(timeOf(i) - 30, id = i, carbs = if (i == 40) 30 else 0, delivered = if (i == 40) 1f else 0.5f, requested = 1f) }
         extended.zip(apart).forEachIndexed { i, (one, other) -> assertEquals("cycle $i", other, one, 1e-6) }
+        // With nothing at once, and an end of that nothing: its carbs come with its first piece.
+        val allLater = forecasts { i ->
+            if (i == 40) bolus(timeOf(i) - 30, id = 7, carbs = 30, delivered = 0f, requested = 0f)
+            if (i in 40..44) progress(i, 500 * (i - 39), runs = i < 44, atOnce = 0)
+        }
+        val pieces = forecasts { i -> if (i in 40..44) bolus(timeOf(i) - 30, id = i, carbs = if (i == 40) 30 else 0, delivered = 0.5f, requested = 0.5f) }
+        allLater.zip(pieces).forEachIndexed { i, (one, other) -> assertEquals("cycle $i", other, one, 1e-6) }
         assertTrue("it is counted", extended.last() < forecasts { i -> if (i == 40) bolus(timeOf(i) - 30, id = 7, carbs = 30, delivered = 1f, requested = 1f) }.last())
     }
 

@@ -180,7 +180,11 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
                     val share = if (requested > 0) delivered / requested else 0.0
                     boluses += Bolus(time, delivered, (carbsAsked[row.short(2)] ?: 0) * share)
                 }
-                PROGRESS -> if (row.short(8) > 0) boluses += Bolus(time, later.progress(row.short(0), row.short(14) / 1000.0, row.short(6) / 1000.0), 0.0)
+                PROGRESS -> if (row.short(8) > 0) {
+                    // With nothing at once, its carbs come with the first of these.
+                    val carbs = if (row.short(6) == 0) carbsAsked.remove(row.short(0)) ?: 0 else 0
+                    boluses += Bolus(time, later.progress(row.short(0), row.short(14) / 1000.0, row.short(6) / 1000.0), carbs.toDouble())
+                }
                 LATER_COMPLETED -> boluses += Bolus(time, later.end(row.short(2), row.float(8).toDouble()), 0.0)
             }
         }

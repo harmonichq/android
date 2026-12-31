@@ -126,13 +126,14 @@ object AdvisorHistory {
         val records = runBlocking { items.first() }.sortedBy { it.seqId }.map { it to it.parse() }
         val progress = records.mapNotNull { it.second as? BolusDeliveryHistoryLog }.filter { it.requestedLater > 0 }.associateBy { it.bolusID }
         val ends = records.mapNotNull { it.second as? BolexCompletedHistoryLog }.associateBy { it.bolusId }
+        val begun = records.mapNotNull { (_, log) -> (log as? BolusCompletedHistoryLog)?.bolusId ?: (log as? BolexActivatedHistoryLog)?.bolusId?.takeIf { progress[it]?.requestedNow == 0 } }.toHashSet()
         val grams = HashMap<Int, Double>() // By the bolus's id. A bolus is asked for before it is over.
         val parts = LaterParts()
-        fun bolus(at: Long, id: Int, units: Double, requested: Double): PumpRecord {
+        fun bolus(at: Long, id: Int, units: Double, requested: Double, atOnce: Double = units): PumpRecord {
             val last = progress[id]
             val end = ends[id]
             val whole = last?.let { (it.requestedNow + it.requestedLater) / 1000.0 } ?: (requested + (end?.insulinRequested ?: 0f))
-            val given = end?.let { units + it.insulinDelivered } ?: last?.let { max(units, it.deliveredTotal / 1000.0) }
+            val given = end?.let { atOnce + it.insulinDelivered } ?: last?.let { max(units, it.deliveredTotal / 1000.0) }
             val toCome = if (end == null && last?.bolusDeliveryStatus == BolusDeliveryHistoryLog.BolusDeliveryStatus.STARTED) max(0.0, whole - given!!) else 0.0
             return PumpRecord(PumpRecord.Kind.BOLUS, at, units, requested = whole, carbs = grams[id], bolusId = id, extended = given?.let { PumpRecord.Extended(it, toCome) })
         }
@@ -143,7 +144,12 @@ object AdvisorHistory {
                 is BolusCompletedHistoryLog -> if (progress[log.bolusId]?.requestedNow == 0) null else bolus(item.pumpTimeSec, log.bolusId, log.insulinDelivered.toDouble(), log.insulinRequested.toDouble())
                 // One with nothing at once is known by the start of its later part, as in Harmonic's store (PumpRows).
                 is BolexActivatedHistoryLog -> if (progress[log.bolusId]?.requestedNow == 0) bolus(item.pumpTimeSec, log.bolusId, 0.0, 0.0) else null
-                is BolusDeliveryHistoryLog -> if (log.requestedLater > 0) later(item.pumpTimeSec, log.bolusID, parts.progress(log.bolusID, log.deliveredTotal / 1000.0, log.requestedNow / 1000.0)) else null
+                is BolusDeliveryHistoryLog -> if (log.requestedLater == 0) null else {
+                    val total = log.deliveredTotal / 1000.0
+                    val more = parts.progress(log.bolusID, total, log.requestedNow / 1000.0)
+                    // The newest records come first after an outage: until its start is here, all it has given counts at the first of these.
+                    if (begun.add(log.bolusID)) bolus(item.pumpTimeSec, log.bolusID, total, 0.0, log.requestedNow / 1000.0) else later(item.pumpTimeSec, log.bolusID, more)
+                }
                 is BolexCompletedHistoryLog -> later(item.pumpTimeSec, log.bolusId, parts.end(log.bolusId, log.insulinDelivered.toDouble()))
                 is BasalDeliveryHistoryLog -> PumpRecord(PumpRecord.Kind.BASAL, item.pumpTimeSec, log.commandedRate / 1000.0, programmedRate(log.profileBasalRate))
                 else -> null

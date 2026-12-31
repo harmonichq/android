@@ -159,6 +159,14 @@ class AdvisorHistoryTest {
         assertEquals(mapOf(520L to start, 522L to PumpRecord(PumpRecord.Kind.LATER, wall(min(-5)), 0.083, bolusId = 78)), log())
     }
 
+    /** After an outage the pump's newest records are fetched first. */
+    @Test
+    fun anExtendedBolusWhoseStartIsNotFetchedYetCountsFromItsFirstRecord() {
+        keep(progress(513, min(-50), 2000, 3000, 2250), progress(514, min(-45), 2000, 3000, 2375))
+        val first = PumpRecord(PumpRecord.Kind.BOLUS, wall(min(-50)), 2.25, requested = 5.0, bolusId = 78, extended = PumpRecord.Extended(2.375, 2.625))
+        assertEquals(mapOf(513L to first, 514L to PumpRecord(PumpRecord.Kind.LATER, wall(min(-45)), 0.125, bolusId = 78)), log())
+    }
+
     private fun inputs() = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true, carbs = true), clock())
 
     /** The pump's clock as the phone last saved it, read in the zone the phone is in now. */

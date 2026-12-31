@@ -299,4 +299,4 @@ It waits until piece 21 has been in daily use for two weeks, with no difference 
 
 ## Decision
 
-**Changes to the analysis are on hold until piece 21, except a fix that affects safety.** The coordinator decided this on 2026-12-23. Connor was told, and can call it off. The two open problems above, #311 and #324, wait. The alternative was to keep fixing, write each fix in both languages, and accept a longer port.
+**Changes to the analysis are on hold until piece 21, except a fix that affects safety.** The coordinator decided this on 2026-12-23. Connor was told, and can call it off. The open problem above, #311, waits. #324 affects suggested doses and is fixed in Kotlin alone. The alternative was to keep fixing, write each fix in both languages, and accept a longer port.

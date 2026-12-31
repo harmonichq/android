@@ -12,9 +12,12 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistor
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -22,6 +25,8 @@ import java.time.ZoneId
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class)
 class PumpRowsTest {
+    @get:Rule val folder = TemporaryFolder()
+
     private val clock = PumpClock.unmeasured(ZoneId.of("America/Phoenix"))
     private val start = 600_000_000L
     private val log = mutableListOf<HistoryLogItem>()
@@ -109,6 +114,32 @@ class PumpRowsTest {
         progress(77, 0, 2000, 0, 0)
         progress(77, 1, 2000, 0, 2000, running = false)
         assertEquals(listOf(2.0, 2.0, "Completed", 0L), rows().single().whole())
+    }
+
+    /** What the builds before #324 stored of boluses that are still on the phone is put right once, whole or cut off and done over. */
+    @Test
+    fun earlierOnesArePutRightInTheStore() {
+        fortySixty()
+        finish()
+        started(78, 90, 2.0)
+        progress(78, 90, 0, 2000, 0)
+        first(78, 91, 0.0)
+        progress(78, 210, 0, 2000, 2000, running = false)
+        ended(78, 210, 2.0, 2.0)
+        first(79, 300, 1.0)
+        val events = log.mapNotNull { PumpEvents.record(it.parse(), clock) }
+        val file = File(folder.root, "history.sqlite")
+        fun rows() = StoreFile.open(file).use { it.rows("SELECT insulin, requested_insulin, extended, completion FROM bolus_events ORDER BY t") }
+        StoreWriter.open(file).use { store ->
+            // Those builds read only the end of the part at once.
+            store.pumpHistory(events.filter { it["name"] == "LidBolusCompleted" }, emptyList(), emptyList())
+            val old = listOf(1.0, 1.0, 0L, "Completed")
+            assertEquals(listOf(listOf(2.0, 2.0, 0L, "Completed"), listOf(0.0, 0.0, 0L, "Completed"), old), rows())
+            repeat(2) {
+                store.extendedBoluses(events, emptyList(), emptyList())
+                assertEquals(listOf(listOf(5.0, 5.0, 1L, "Completed"), listOf(2.0, 2.0, 1L, "Completed"), old), rows())
+            }
+        }
     }
 
     /** #170's edge: each pass writes the day before its first new record again, and cuts through what ran a day ago. */

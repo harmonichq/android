@@ -708,14 +708,16 @@ class SuggestionsTest {
     /** An extended bolus the history has by its number is never a second one, whether the pump tells of its start or its end (#324). */
     @Test fun anExtendedBolusIsCountedOnce() {
         val first = Bolus(now.minusSeconds(3600), 2.4, pumpId = 77)
-        val history = listOf(first) + (11 downTo 0).map { Bolus(now.minusSeconds(it * 300L), 0.15, pumpId = 77, later = true) }
-        fun counted(last: Bolus, toCome: Double): Double {
+        val pieces = listOf(first) + (11 downTo 0).map { Bolus(now.minusSeconds(it * 300L), 0.15, pumpId = 77, later = true) }
+        fun counted(last: Bolus, toCome: Double, history: List<Bolus> = pieces): Double {
             at(moment(lastBolus = LastBolus.Delivered(last), inputs = inputs.copy(boluses = history, toCome = toCome)))
             return readWith!!.boluses.sumOf { it.units }
         }
         for (last in listOf(first, first.copy(units = 4.2), Bolus(now, 4.2, 77), Bolus(now, 1.8, 77))) assertEquals("$last", 4.2, counted(last, 1.8), 1e-9)
         assertEquals("ended, with its last piece not read yet", 4.2, counted(Bolus(now, 6.0, 77), 1.8), 1e-9)
         assertEquals("the pump gave more than the history can say", 10.2, counted(Bolus(now, 6.0, 77), 0.0), 1e-9)
+        assertEquals("all of it later, and none of it yet", 0.0, counted(Bolus(now, 6.0, 77), 6.0, listOf(first.copy(units = 0.0))), 1e-9)
+        assertEquals("only its end is here: what it gave at once still counts", 4.2, counted(first, 0.0, pieces.drop(1)), 1e-9)
         assertEquals("another bolus beside a piece of it", 5.2, counted(Bolus(now, 1.0, null), 1.8), 1e-9)
     }
 
