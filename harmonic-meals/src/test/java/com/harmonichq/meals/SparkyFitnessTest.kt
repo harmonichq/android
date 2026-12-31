@@ -919,7 +919,7 @@ class SparkyFitnessTest {
         assertEquals(Triple("1/8 of the recipe", 0.125, "recipe"), Triple(share.portion, share.amount, share.unit))
     }
 
-    @Test fun `a share of a recipe with an estimated food is saved as an estimate`() {
+    @Test fun `a share of a recipe is saved as an estimate, since a recipe does not say what its foods are`() {
         val share = recipes(recipe("Potato Soup", soup)).single().of(0.25)!!
         answer = { 201 to "{}" }
         sparky().add(Meal("Lunch", listOf(share)), noon, Mealtime.Lunch)
