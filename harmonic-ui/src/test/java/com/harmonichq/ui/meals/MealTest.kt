@@ -460,6 +460,22 @@ class MealTest {
     }
 
     @Test
+    fun undoIsGoneOnceHeSaves() {
+        val meals = eaten()
+        meal(meals)
+        had("Milk Coffee")
+        val (off, left) = FakeMeals.LATTE.ingredients
+        swipeOff(off.name)
+        assertTrue(shows("Undo"))
+        meals.hold = CompletableDeferred()
+        tap("Save, use ${left.macros.carbs} g")
+        assertTrue(shows("Saving") && !shows("Undo") && !has("removed"))
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        rule.waitForIdle()
+        assertEquals(listOf(left), meals.saved.single().first.ingredients)
+    }
+
+    @Test
     fun aBarcodeNotFoundIsSwipedOffToo() {
         val meals = eaten().apply { hold = CompletableDeferred() }
         meal(meals)

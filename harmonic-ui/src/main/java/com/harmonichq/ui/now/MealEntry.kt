@@ -1234,6 +1234,8 @@ internal class MealEntry(
     private fun begin(now: Attempt) {
         if (attempt == null) link.record(MealLine.Approved(now.id, now.savedMs, now.at, now.meal.name, now.mealtime.type, rows.map { it.recorded() }))
         attempt = now
+        // What is saved is the meal without it.
+        removed = null
         noLows = false
         asking = Asking.Saving
     }
