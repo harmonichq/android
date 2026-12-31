@@ -148,6 +148,8 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun estimate(words: String, brand: String?): Meal = asking { it.estimate(words, brand) }
 
+    override suspend fun listed(words: String) = asking { it.listed(words) }
+
     override suspend fun past(nowMs: Long, kept: List<PastMeal>) = asking { it.past(eaten(nowMs).toLocalDate(), kept) }
 
     override suspend fun foods(words: String) = asking { it.foods(words) }

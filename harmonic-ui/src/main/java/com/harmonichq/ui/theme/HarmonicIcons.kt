@@ -24,6 +24,8 @@ object HarmonicIcons {
     )
     val Back = line("M20 12H5M11 6l-6 6 6 6")
     val Next = line("M9 5l7 7-7 7", width = 2f)
+    /** At the end of a line that opens the browser. */
+    val Away = line("M8 16L18 6M9 6h9v9", width = 2f)
     val Down = line("M6 9l6 6 6-6", width = 2f)
     /** Beside a name he can change. */
     val Pencil = line("M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.500z", width = 2f)

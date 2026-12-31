@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +78,7 @@ import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.Order
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipe
 import com.harmonichq.meals.amount
@@ -95,6 +97,7 @@ import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import java.net.URI
 
 private const val MEAL = "Meal"
 
@@ -353,8 +356,8 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
                 }
             }
             HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-            entry.work(said)?.let {
-                Row(Modifier.fillMaxWidth().height(48.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Working(it, HarmonicType.Secondary, kind.container) }
+            entry.work(said).forEach { work ->
+                Row(Modifier.fillMaxWidth().height(if (work.under == null) 48.dp else 62.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Working(work.words, HarmonicType.Secondary, kind.container, work.under) }
                 HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
             }
         }
@@ -573,7 +576,9 @@ private fun MealEntry.Row.source(food: Ingredient) = when (from) {
     null -> null
     MealEntry.From.Estimated -> "estimated"
     MealEntry.From.Scanned -> "scanned"
-    MealEntry.From.SavedFood -> "saved food"
+    MealEntry.From.SavedFood -> if (food.estimated) "saved estimate" else "saved food"
+    is MealEntry.From.Database -> "from ${from.name}"
+    is MealEntry.From.Web -> "estimated from the web"
     is MealEntry.From.Eaten -> {
         // Of what he had then.
         val by = food.amount / (then ?: food.amount)
@@ -694,8 +699,9 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     if (row?.estimable == true) {
         if (row.again) Failed(row.failure!!.words) { entry.retry(row.id) }
         else Text(buildAnnotatedString {
-            withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append("Not found in your meals or recipes.") }
-            append(" Fill in the numbers, or have it estimated.")
+            val nothing = row.failure == MealFailure.NothingFound
+            withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(if (nothing) "${MealFailure.NothingFound.words}." else "Not found in your meals or recipes.") }
+            append(if (nothing) " Fill in the numbers, or get a rough estimate with no sources." else " Fill in the numbers, or have it estimated.")
         }, style = Under.copy(lineHeight = 20.sp))
         HarmonicButton("Estimate", onClick = { if (settled()) entry.estimate() }, kind = kind, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp).fillMaxWidth())
     } else row?.failure?.let { if (row.again) Failed(it.words) { entry.retry(row.id) } else Text(it.words, style = Warning, modifier = Modifier.padding(top = 4.dp)) }
@@ -710,7 +716,9 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     if (given != null) {
         // Amount says it when it is one.
         val portion = food.portion.takeIf { it.isNotBlank() && it != Ingredient.portion(food.amount, food.unit, food.weighs) }
-        val from = listOfNotNull(portion, row?.source(food)).joinToString(", ").ifEmpty { null }?.replaceFirstChar(Char::uppercase)
+        // Amount says how much of it there is, and nothing else says whose it is.
+        val whose = food.brand.takeIf { row?.from.let { it == MealEntry.From.SavedFood || it is MealEntry.From.Database || it is MealEntry.From.Web } }
+        val from = listOfNotNull(whose ?: portion, row?.source(food)).joinToString(", ").ifEmpty { null }?.replaceFirstChar(Char::uppercase)
         Text(listOfNotNull(from, if (food.amount > 0) "The amount changes the rest" else null).joinToString("") { "$it. " }.trim(), style = Under)
     }
     var name by remember { mutableStateOf(called) }
@@ -774,6 +782,8 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
                 }
             }, if (i == 0) null else "g", Modifier.starts(i), digits = if (i == 0) 4 else 3, accent = kind.container)
         }
+        // It says nothing of a figure of his own.
+        (row?.from as? MealEntry.From.Web)?.takeIf { typed == now().macros.all.map(Int::toString) && corrected.estimated }?.let { MadeUp(it.order, whole = at == it.order.amount) }
     }
     val figures = typed.map { it.toIntOrNull() }
     val much = amount.toDoubleOrNull() ?: 0.0
@@ -789,6 +799,25 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
             },
             kind = kind, enabled = null !in figures && measured && name.isNotBlank(), modifier = Modifier.weight(1f),
         )
+    }
+}
+
+/** What the carbs of one [order] come from, and the pages that say so. He may have less or more than the [whole] of it. */
+@Composable
+private fun MadeUp(order: Order, whole: Boolean) {
+    val browser = LocalUriHandler.current
+    Heading("What makes up the ${order.carbs} g" + if (whole) "" else " in ${order.words}")
+    if (order.makes.isNotEmpty()) Text(order.makes, style = HarmonicType.Body.copy(fontSize = 15.sp, lineHeight = 20.sp), modifier = Modifier.padding(bottom = 10.dp))
+    order.sources.forEach { source ->
+        HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+        // A phone with no browser opens nothing.
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { runCatching { browser.openUri(source.address) } }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(top = 6.dp, bottom = 6.dp, end = 12.dp)) {
+                Text(source.title, style = HarmonicType.Body.copy(fontSize = 15.sp, lineHeight = 20.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(source.gave, URI(source.address).host.removePrefix("www.")).filter(String::isNotEmpty).joinToString(" · "), style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(HarmonicIcons.Away, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -815,11 +844,14 @@ internal fun Failed(words: String, onAgain: () -> Unit) {
     }
 }
 
-/** A turning ring and what it waits for. */
+/** A turning ring and what it waits for, with what to know about that [under] it. */
 @Composable
-private fun Working(word: String, style: TextStyle, color: Color) {
+private fun Working(word: String, style: TextStyle, color: Color, under: String? = null) {
     CircularProgressIndicator(Modifier.padding(end = 4.dp).size(16.dp), color = color, trackColor = HarmonicColors.Rule, strokeWidth = 2.5.dp)
-    Text(word, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column {
+        Text(word, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (under != null) Text(under, style = Small)
+    }
 }
 
 /** In the button's place while SparkyFitness works. */

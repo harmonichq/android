@@ -194,6 +194,33 @@ class SparkyFitness(private val address: String, private val key: String, privat
             .mapNotNull { o -> food(o)?.ingredients?.single()?.takeIf { it.exact.carbs > 0 || byHand(o) || o.text("provider_type") == ESTIMATED } }
     }
 
+    /**
+     * The first [LISTED] foods that each of the [DATABASES] he has on there finds for [words], in their order (#456): every serving of one on its own. A database that fails is passed over.
+     * SparkyFitness has 0 for a figure a database does not have, so a serving with no carbs or no calories is left out. Nothing is kept there. Its answer about the databases can have his keys for them, which are not read.
+     */
+    fun listed(words: String): List<Listed> = parsed {
+        val on = call("GET", "/api/external-providers", null, timeoutMs).asJsonArray.map { it.asJsonObject }.filter { it.get("is_active") == JsonPrimitive(true) }
+        val there = DATABASES.mapNotNull { (type, name) -> on.find { it.text("provider_type") == type }?.text("id")?.let { Triple(type, name, it) } }
+        sideBySide(there) { (type, name, id) ->
+            try {
+                parsed {
+                    call("GET", "/api/v2/foods/search/$type?query=${URLEncoder.encode(words.trim(), "UTF-8")}&providerId=${URLEncoder.encode(id, "UTF-8")}&pageSize=$LISTED", null, timeoutMs)
+                        .asJsonObject.getAsJsonArray("foods").take(LISTED).flatMap { servings(it.asJsonObject) }.map { Listed(it, name) }
+                }
+            } catch (e: MealException) {
+                emptyList()
+            }
+        }.first.flatten()
+    }
+
+    private fun servings(food: JsonObject): List<Ingredient> =
+        (listOfNotNull(food.child("default_variant")) + food.get("variants")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it as? JsonObject }.orEmpty()).mapNotNull { serving ->
+            runCatching {
+                val size = serving.servingSize()
+                serving.portion(food.text("name")!!, size, serving.text("serving_unit")!!, known = null).copy(brand = food.text("brand")?.trim()?.ifEmpty { null }, whole = size)
+            }.getOrNull()?.takeIf { it.exact.carbs > 0 && it.exact.calories > 0 }
+        }.distinctBy { it.portion }
+
     /** His foods with all of [words] in their brand and name, those with a figure missing too. */
     fun search(words: String): List<Found> = parsed { searched(words).mapNotNull(::found) }
 
@@ -430,17 +457,20 @@ class SparkyFitness(private val address: String, private val key: String, privat
             known = known.takeIf { scaled != null },
             exact = exact,
             brand = brand ?: match?.text("brand")?.trim()?.ifEmpty { null }.takeIf { scaled != null },
+            // Also of a food of his: how much of it he has is the model's, and under another name it is saved anew.
+            estimated = true,
         )
     }
 
     /**
      * A diary entry as it was eaten, or a recipe's food, which has the same shape; null with a figure missing. Its figures are for a serving, which it carries. SparkyFitness can
      * keep an amount in another unit than the serving's, 2 cups by a serving of 100 g, and nothing there says how the two compare: null too.
+     * Nor does the entry say whether the food was an estimate, so it counts as one.
      */
     private fun eaten(entry: JsonObject): Ingredient? = runCatching {
         val unit = entry.text("serving_unit")!!
         require((entry.text("unit") ?: unit).equals(unit, ignoreCase = true))
-        entry.portion(entry.text("food_name")!!, entry.number("quantity"), unit, known(entry.text("food_id"), entry.text("variant_id")))
+        entry.portion(entry.text("food_name")!!, entry.number("quantity"), unit, known(entry.text("food_id"), entry.text("variant_id"))).copy(estimated = true)
     }.getOrNull()
 
     /** A recipe with all of its foods, or null when one of them has a figure missing or an amount in another unit or in none, or is a recipe itself. */
@@ -450,11 +480,11 @@ class SparkyFitness(private val address: String, private val key: String, privat
         Recipe(recipe.text("name")!!, foods.map { eaten(it)!! }, recipe.number("total_servings").also { require(it > 0) }, Instant.parse(recipe.text("created_at")!!))
     }.getOrNull()
 
-    /** A food from his own as one serving, or null with a figure missing. */
+    /** A food from his own as one serving, an estimate while SparkyFitness has it as one, or null with a figure missing. */
     private fun food(food: JsonObject): Meal? = runCatching {
         val serving = food.child("default_variant")!!
         val name = food.text("name")!!
-        Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id"))).copy(brand = food.text("brand")?.trim()?.ifEmpty { null })))
+        Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id"))).copy(brand = food.text("brand")?.trim()?.ifEmpty { null }, estimated = serving.text("ai_confidence") != null)))
     }.getOrNull()
 
     private fun found(food: JsonObject): Found? = runCatching {
@@ -516,7 +546,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
     }
 
     private fun item(i: Ingredient) = JsonObject().apply {
-        // SparkyFitness takes a new food per 100 g. One with no weight is kept as 100 g of itself, and one in another unit per amount eaten.
+        // SparkyFitness takes a new food per 100 g. One with no weight is kept as 100 g of itself, and one in another unit per serving of it, or else per amount eaten.
         val amount = if (i.amount > 0) i.amount else 100.0
         addProperty("quantity", amount)
         addProperty("unit", i.unit)
@@ -527,7 +557,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         } else {
             addProperty("source", "new")
             add("food", JsonObject().apply {
-                val size = if (i.unit == Ingredient.GRAMS) 100.0 else amount
+                val size = if (i.unit == Ingredient.GRAMS) 100.0 else i.whole ?: amount
                 fun perServing(name: String, eaten: Double) = addProperty(name, eaten * size / amount)
                 addProperty("name", kept(i.name))
                 i.brand?.let { addProperty("brand", kept(it)) }
@@ -538,7 +568,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
                 perServing("protein", i.macros.protein.toDouble())
                 perServing("fat", i.macros.fat.toDouble())
                 i.others.forEach { (name, amount) -> perServing(name, amount) }
-                addProperty("ai_confidence", if (i.unsure) "low" else "medium")
+                // With it SparkyFitness marks the food as an estimate.
+                if (i.estimated) addProperty("ai_confidence", if (i.unsure) "low" else "medium")
             })
         }
     }
@@ -563,6 +594,10 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
         /** More foods than he has: SparkyFitness gives all of them in one call. */
         private const val MAX_LIBRARY = 1000
+
+        /** The food databases [listed] asks, by SparkyFitness's name and by their own. */
+        private val DATABASES = listOf("fatsecret" to "FatSecret", "usda" to "USDA", "openfoodfacts" to "Open Food Facts")
+        private const val LISTED = 10
 
         /** What SparkyFitness says of a food that was made as a meal was saved, as the app's own are. */
         private const val ESTIMATED = "food_photo_estimate"

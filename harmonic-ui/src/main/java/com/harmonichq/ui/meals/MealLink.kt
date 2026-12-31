@@ -8,6 +8,7 @@ import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Listed
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
@@ -40,6 +41,9 @@ interface MealLink {
 
     /** The meal [words] say, as SparkyFitness estimates it, of the restaurant or maker [brand] if he named one, or a [MealException]. It keeps nothing there. */
     suspend fun estimate(words: String, brand: String?): Meal
+
+    /** What the food databases he has on in SparkyFitness list for [words], such as a restaurant and a dish, or a [MealException]. It asks no model and keeps nothing there. */
+    suspend fun listed(words: String): List<Listed>
 
     /** What he has eaten in the days up to [nowMs], the last first, or a [MealException]. It asks no model. [kept] is its last answer, which saves it calls. */
     suspend fun past(nowMs: Long, kept: List<PastMeal>): Past
@@ -122,6 +126,7 @@ interface MealLink {
         override fun connect(address: String, key: String) = Unit
         override fun disconnect() = Unit
         override suspend fun estimate(words: String, brand: String?): Meal = throw MealException(MealFailure.CantReach)
+        override suspend fun listed(words: String): List<Listed> = throw MealException(MealFailure.CantReach)
         override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past = throw MealException(MealFailure.CantReach)
         override suspend fun foods(words: String): List<Meal> = throw MealException(MealFailure.CantReach)
         override suspend fun library(): List<Ingredient> = throw MealException(MealFailure.CantReach)

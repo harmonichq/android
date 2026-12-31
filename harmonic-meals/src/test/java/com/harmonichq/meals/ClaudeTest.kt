@@ -21,6 +21,8 @@ class ClaudeTest {
 
     private val asked = mutableListOf<Asked>()
     private var answer: Pair<Int, String> = 200 to "{}"
+    /** Those before [answer]. */
+    private val first = mutableListOf<Pair<Int, String>>()
     private var slowMs = 0L
     private var location: String? = null
 
@@ -30,7 +32,7 @@ class ClaudeTest {
             if (session.method == Method.POST) session.parseBody(body)
             asked += Asked("${session.method} ${session.uri}", session.headers, body["postData"].orEmpty())
             Thread.sleep(slowMs)
-            val (status, text) = answer
+            val (status, text) = first.removeFirstOrNull() ?: answer
             val code = object : Response.IStatus { override fun getDescription() = "$status made-up"; override fun getRequestStatus() = status }
             return newFixedLengthResponse(code, "application/json", text).also { r -> location?.let { r.addHeader("Location", it) } }
         }
@@ -55,6 +57,119 @@ class ClaudeTest {
     private fun swap(food: Int, words: String, kind: String = "food", vararg numbers: Int, amount: String = "null", name: String = "", brand: String = "", guessed: Boolean = false) =
         """{"food":$food,"words":"$words","name":"$name","brand":"$brand","kind":"$kind","numbers":${numbers.toList()},"amount":$amount,"guessed":$guessed}"""
     private fun parts(vararg parts: String, mealtime: String = "null") = says("""{"parts":[${parts.joinToString(",")}],"mealtime":$mealtime}""")
+
+    // Looking a dish up (#456)
+
+    private fun look(listed: List<Listed> = LISTED) = claude().look("Casa Luna fish tacos", "fish tacos", "Casa Luna", listed)
+    private fun source(address: String, title: String = "Casa Luna menu") = """{"title":"$title","address":"$address","gave":"What is in the dish"}"""
+    private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu"))) =
+        """{"found":"estimate","number":null,"amount":$amount,"estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":640,"carbs":$carbs,"protein":31,"fat":30,"makes_up":"3 corn tortillas 36 g, batter 15 g, slaw and sauce 7 g","sources":$sources}}"""
+    private fun there(number: String = "2", amount: String = "0.5") = """{"found":"listed","number":$number,"amount":$amount,"estimate":null}"""
+    private val nothing = """{"found":"nothing","number":null,"amount":0,"estimate":null}"""
+    private fun body(at: Int = asked.lastIndex) = JsonParser.parseString(asked[at].body).asJsonObject
+
+    @Test fun `a look has the web tools and what is listed, with no figure`() {
+        says(web())
+        look()
+        val one = asked.single()
+        assertEquals("claude-opus-5-6", body()["model"].asString)
+        assertEquals(listOf("web_search_20260318" to 5, "web_fetch_20260318" to 5), body().getAsJsonArray("tools").map { it.asJsonObject }.map { it["type"].asString to it["max_uses"].asInt })
+        assertFalse("not documented with web search", body().has("fallbacks") || "anthropic-beta" in one.headers)
+        val sent = body().getAsJsonArray("messages")[0].asJsonObject["content"].asString
+        assertEquals(
+            JsonParser.parseString("""{"typed":"Casa Luna fish tacos","name":"fish tacos","brand":"Casa Luna","listed":[
+                {"number":1,"database":"USDA","name":"Taco, fish","serving":"100 g"},{"number":2,"database":"FatSecret","name":"Fish Tacos","brand":"Casa Luna","serving":"1 plate"}]}"""),
+            JsonParser.parseString(sent),
+        )
+        for (figure in listOf("4111", "4222", "4333", "4444", "4555")) assertFalse(figure, figure in one.body)
+        assertFalse(KEY in one.body)
+    }
+
+    @Test fun `a listed food has the database's figures for what he has of it, under his name for it`() {
+        says(there())
+        val found = look() as Looked.There
+        assertEquals("FatSecret", found.database)
+        found.food.run {
+            assertEquals(listOf("Fish tacos", "Casa Luna", "0.5 plate"), listOf(name, brand, portion))
+            assertEquals(Macros(300, 25, 15, 14), macros)
+            assertFalse(estimated)
+        }
+    }
+
+    @Test fun `an estimate is for one order, with what makes it up and its sources`() {
+        says(web())
+        val found = look() as Looked.Web
+        assertEquals(Order("1 order of 3 tacos", 3.0, 58, "3 corn tortillas 36 g, batter 15 g, slaw and sauce 7 g", listOf(Source("Casa Luna menu", "https://casaluna.example/menu", "What is in the dish"))), found.order)
+        found.food.run {
+            assertEquals(listOf("Fish tacos", "Casa Luna", "1 order of 3 tacos", "tacos"), listOf(name, brand, portion, unit))
+            assertEquals(Macros(640, 58, 31, 30) to 3.0, macros to amount)
+            assertTrue(estimated)
+        }
+    }
+
+    @Test fun `half an order has half of its figures, and says so`() {
+        says(web(amount = "1.5"))
+        val found = look() as Looked.Web
+        assertEquals("1.5 tacos" to 29, found.food.portion to found.food.macros.carbs)
+        assertEquals("the order stays whole", 3.0 to 58, found.order.amount to found.order.carbs)
+    }
+
+    @Test fun `only an https source is kept, and three at most`() {
+        says(web(sources = listOf("http://a.example", "javascript:alert(1)", "https://", "not an address", "https://b.example/1", "https://b.example/2", "https://b.example/3", "https://b.example/4").map(::source)))
+        assertEquals(listOf("https://b.example/1", "https://b.example/2", "https://b.example/3"), (look() as Looked.Web).order.sources.map { it.address })
+    }
+
+    @Test fun `words that name no food find nothing`() {
+        says(nothing)
+        assertEquals(MealFailure.NothingFound, failure { look() })
+    }
+
+    @Test fun `a look's answer of another shape is a failed one`() {
+        for (bad in listOf(there("0"), there("3"), there("null"), there(amount = "0"), there(amount = "-1"), web(amount = "0"), web(count = "0"), web(carbs = "-1"), web(carbs = "null"), web(unit = " "), "{}", "no JSON")) {
+            says(bad)
+            assertEquals(bad, MealFailure.CantReachClaude, failure { look() })
+        }
+        for (stop in listOf("max_tokens", "refusal", "schema_enforcement_failed")) {
+            says(web(), stop)
+            assertEquals(stop, MealFailure.CantReachClaude, failure { look() })
+        }
+    }
+
+    private val paused = """[{"type":"thinking","thinking":"","signature":"s"},{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"casa luna menu"}}]"""
+    private fun pause() = 200 to """{"content":$paused,"stop_reason":"pause_turn","container":{"id":"container_1","expires_at":"2026-03-14T18:00:00Z"}}"""
+
+    @Test fun `a pause is sent back as it is, and the look goes on`() {
+        first += listOf(pause(), pause())
+        says(web())
+        assertEquals(58, look().food.macros.carbs)
+        assertEquals(3, asked.size)
+        val messages = body().getAsJsonArray("messages").map { it.asJsonObject }
+        assertEquals(listOf("user", "assistant", "assistant"), messages.map { it["role"].asString })
+        assertEquals(JsonParser.parseString(paused), messages[1]["content"])
+        assertEquals("container_1", body()["container"].asString)
+        assertEquals(body(0)["tools"], body()["tools"])
+    }
+
+    @Test fun `a look that keeps pausing is given up`() {
+        repeat(9) { first += pause() }
+        assertEquals(MealFailure.CantReachClaude, failure { look() })
+        assertEquals(4, asked.size)
+    }
+
+    @Test fun `a search that failed on the way is no failed look`() {
+        val text = JsonObject().apply { addProperty("type", "text"); addProperty("text", web()) }
+        answer = 200 to """{"content":[{"type":"text","text":"I will search."},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}},$text],"stop_reason":"end_turn"}"""
+        assertEquals(58, look().food.macros.carbs)
+    }
+
+    @Test fun `web search that is off says so, and other refusals are as before`() {
+        answer = 400 to """{"type":"error","error":{"type":"invalid_request_error","message":"Web search is not enabled for this organization."}}"""
+        assertEquals(MealFailure.NoWebSearch, failure { look() })
+        for ((status, why) in listOf(400 to MealFailure.CantReachClaude, 401 to MealFailure.ClaudeRefusedKey, 529 to MealFailure.CantReachClaude)) {
+            answer = status to """{"type":"error","error":{"type":"some_error","message":"made up"}}"""
+            assertEquals("$status", why, failure { look() })
+        }
+    }
 
     @Test fun `a sentence is a past meal and food to estimate`() {
         parts(part("same as lunch yesterday", "past_meal", 1), part("two eggs", "food"), mealtime = "\"dinner\"")
@@ -339,6 +454,10 @@ class ClaudeTest {
     }
 
     private companion object {
+        val LISTED = listOf(
+            Listed(Ingredient("Taco, fish", "100 g", 100.0, Macros(4111, 4222, 4333, 4444)), "USDA"),
+            Listed(Ingredient("Fish Tacos", "1 plate", 1.0, Macros(600, 50, 30, 28), others = mapOf("sodium" to 4555.0), unit = "plate", brand = "Casa Luna", whole = 1.0), "FatSecret"),
+        )
         const val KEY = "made-up-claude-key"
         const val WORDS = "same as lunch yesterday and two eggs"
         /** An answer with nothing wrong in it. */

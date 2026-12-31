@@ -1,6 +1,8 @@
 package com.harmonichq.ui.meals
 
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Listed
+import com.harmonichq.meals.Looked
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.PastMeal
@@ -8,7 +10,7 @@ import com.harmonichq.meals.Recipes
 import com.harmonichq.meals.Sorted
 
 /**
- * Claude as Harmonic's screens see it: whether his API key is set up, and which part of his words is a meal he has eaten before, a recipe of his or a food he has saved (#419, #456).
+ * Claude as Harmonic's screens see it: whether his API key is set up, and which part of his words is a meal he has eaten before, a recipe of his or a food he has saved, and what a dish of a restaurant he names has (#419, #456).
  * The app's implementation keeps the key encrypted; the screens never hold it once it is taken.
  * [account] and [connecting] are read during composition, so an implementation backs them with Compose state.
  */
@@ -27,6 +29,9 @@ interface ClaudeLink {
     /** His [words], typed at [nowMs], sorted by the [meals] of his diary, his [recipes] and the foods he has [saved], or a [MealException]. One request, and none of it is estimated. */
     suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long): Sorted
 
+    /** The food he calls [name] in his [words], of the restaurant or maker [brand]: one of those [listed], or an estimate from the web, which takes up to 3 minutes. Or a [MealException]. It costs him money each time. */
+    suspend fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked
+
     /** No key is set up: SparkyFitness estimates all he types. */
     object None : ClaudeLink {
         override val account = ClaudeAccount.NotConnected()
@@ -34,6 +39,7 @@ interface ClaudeLink {
         override fun connect(key: String) = Unit
         override fun disconnect() = Unit
         override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long): Sorted = throw MealException(MealFailure.CantReachClaude)
+        override suspend fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked = throw MealException(MealFailure.CantReachClaude)
     }
 }
 

@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Claude
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Listed
+import com.harmonichq.meals.Looked
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
@@ -37,6 +39,13 @@ class FakeClaude(account: ClaudeAccount = ClaudeAccount.Connected) : ClaudeLink 
     /** Its answer; without one all he typed is food to estimate. */
     var parts: ((List<PastMeal>) -> List<Said>)? = null
     var mealtime: Mealtime? = null
+    /** What it was asked to look up: his words, the food's name and its restaurant, and what was listed for it. */
+    val looks = mutableListOf<Triple<String, String, String>>()
+    var listed = emptyList<Listed>()
+    /** What it finds by the food's name, with none that there is nothing, and why it fails. */
+    val finds = mutableMapOf<String, Looked>()
+    var lookFailure: MealFailure? = null
+    var holdLook: CompletableDeferred<Unit>? = null
     /** What Claude itself would answer to the request it is given, as JSON. The app's own [Claude] then asks a server on this computer and reads that. */
     var answers: ((JSONObject) -> String)? = null
 
@@ -57,6 +66,14 @@ class FakeClaude(account: ClaudeAccount = ClaudeAccount.Connected) : ClaudeLink 
         failure?.let { throw MealException(it) }
         answers?.let { return over(it) { address -> Claude("made-up-key", address).sort(words, meals, recipes, saved, Instant.ofEpochMilli(nowMs).atZone(ZoneId.of("UTC"))) } }
         return Sorted(parts?.invoke(meals) ?: listOf(Said.Food(words)), mealtime)
+    }
+
+    override suspend fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked {
+        looks += Triple(words, name, brand)
+        this.listed = listed
+        if (name !in finds) holdLook?.await()
+        lookFailure?.let { throw MealException(it) }
+        return finds[name] ?: throw MealException(MealFailure.NothingFound)
     }
 
     /** [ask], with the address of a server that takes one request and answers it. */

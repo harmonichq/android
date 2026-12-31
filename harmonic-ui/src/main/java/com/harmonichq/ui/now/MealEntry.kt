@@ -44,6 +44,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
+import com.harmonichq.meals.Looked
+import com.harmonichq.meals.Order
 
 /**
  * Meal (#419), opened from Now, Bolus and Log carbs: the foods he puts together, each something he has eaten before, some of a recipe of his, words
@@ -98,6 +100,10 @@ internal class MealEntry(
         /** A past meal of [day], [id] in his diary. */
         data class Eaten(val day: String, val id: String) : From
         data class Cooked(val day: String) : From
+        /** The food database [name] lists it (#456). */
+        data class Database(val name: String) : From
+        /** Claude's estimate from the web, for one [order] (#456). */
+        data class Web(val order: Order) : From
     }
 
     /**
@@ -109,13 +115,14 @@ internal class MealEntry(
      * [then] is how much he had of it in the past meal.
      * New food, of the restaurant or maker [brand] if he named one, goes to SparkyFitness as [ask], or as his [words] when they are all there is to it, and is one row, named as he [called] it. An estimate of
      * several ingredients has them in [parts], each a row of its own, and [food] is all of them. They are for his [share] of it.
+     * One of a [brand] that Claude sorted out [looks], to Claude and the web in SparkyFitness's place (#456).
      * [from] is where the figures are from, and [part] the past meal it came with. Of a [recipe] he has [count], or has yet to say how much. A product is counted once, and is then a food like any other.
      * [past] is the past meal's id in his diary and [estimate] what the model said, whatever he changed since: for the record alone (#453).
      */
     data class Row(
         val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: From? = null, val part: Part? = null, val barcode: String = "", val product: Product? = null,
         val asked: LocalDate? = null, val mealtime: Mealtime? = null, val sentence: Sentence? = null, val pointed: Boolean = false, val then: Double? = null, val recipe: Recipe? = null, val count: Double? = null,
-        val ask: String = words, val called: String = words, val brand: String? = null, val parts: List<Row> = emptyList(), val share: Double = 1.0,
+        val ask: String = words, val called: String = words, val brand: String? = null, val looks: Boolean = false, val parts: List<Row> = emptyList(), val share: Double = 1.0,
         val past: String? = null, val estimate: Meal? = null,
     ) {
         val name get() = food?.name ?: product?.name ?: recipe?.name ?: if (barcode.isEmpty()) called else "Barcode $barcode"
@@ -125,9 +132,9 @@ internal class MealEntry(
         /** It waits for an answer about his words, which stand over it on Meal: it is not drawn. */
         val awaited get() = waiting && sentence != null
         /** Asking again could bring its figures. */
-        val again get() = failure != null && product == null && recipe == null && failure != MealFailure.NotFound
-        /** Its words point at a meal that was not found, or may point at one since Claude has not said, and can be estimated all the same. */
-        val estimable get() = failure == MealFailure.NotFound && barcode.isEmpty() || failure != null && asked != null
+        val again get() = failure != null && product == null && recipe == null && failure != MealFailure.NotFound && failure != MealFailure.NothingFound
+        /** Its words point at a meal that was not found, or may point at one since Claude has not said, or could not be looked up, and can be estimated all the same. */
+        val estimable get() = failure == MealFailure.NotFound && barcode.isEmpty() || failure != null && (asked != null || looks)
         /** What a count says how much of: a recipe, and a product until he has said. */
         val counted: Countable? get() = recipe ?: product?.takeIf { food == null && it.lacks == null }
         /** This food, made of these [parts], and no estimate once each of them has his own figures. The amount of the last one left is not the food's. */
@@ -144,6 +151,8 @@ internal class MealEntry(
                     From.SavedFood -> MealLine.Food.SAVED_FOOD
                     is From.Eaten -> MealLine.Food.PAST_MEAL
                     is From.Cooked -> MealLine.Food.RECIPE
+                    is From.Database -> MealLine.Food.DATABASE
+                    is From.Web -> MealLine.Food.WEB
                     null -> MealLine.Food.OWN
                 },
                 barcode.ifEmpty { null }, recipe?.name, past, parts.map { it.recorded() }.ifEmpty { null },
@@ -219,6 +228,9 @@ internal class MealEntry(
         /** The answers for this meal, by the words they are for: the estimates, with the restaurant or maker too, and what Claude [sorted]. Those asked for and not yet answered, and those paid for. */
         val asked = mutableSetOf<Pair<String, String?>>()
         val paid = mutableMapOf<Pair<String, String?>, Meal>()
+        /** The same for the dishes looked up. */
+        val looking = mutableSetOf<Pair<String, String?>>()
+        val looked = mutableMapOf<Pair<String, String?>, Looked>()
         val sorting = mutableSetOf<Pair<String, LocalDate>>()
         val sorted = mutableMapOf<Asked, Sorted>()
 
@@ -424,14 +436,19 @@ internal class MealEntry(
     /** The sentences his rows came from, in their order. */
     val sentences get() = rows.mapNotNull { it.sentence }.distinct()
 
-    /** What [sentence] waits for, or null when all of it is answered. It names the foods only beside others that have their figures. */
-    fun work(sentence: Sentence): String? {
-        val awaited = rows.filter { it.awaited && it.sentence == sentence }.ifEmpty { return null }
-        return when {
-            awaited.any { it.asked != null } -> "Looking in your diary…"
-            rows.none { it.food != null } -> "Estimating…"
-            else -> "Estimating ${awaited.joinToString(", ") { it.name.within() }}…"
-        }
+    /** What is being done, and [under] it what to know about that. */
+    data class Work(val words: String, val under: String? = null)
+
+    /** What [sentence] waits for, none when all of it is answered. It names the foods estimated only beside others, and those looked up always. */
+    fun work(sentence: Sentence): List<Work> {
+        val awaited = rows.filter { it.awaited && it.sentence == sentence }
+        if (awaited.any { it.asked != null }) return listOf(Work("Looking in your diary…"))
+        val (looked, estimated) = awaited.partition { it.looks }
+        fun List<Row>.names() = joinToString(", ") { it.name.within() }
+        return listOfNotNull(
+            if (looked.isEmpty()) null else Work("Looking up ${looked.names()} on the web…", "Only the first time. Up to a minute."),
+            if (estimated.isEmpty()) null else Work(if (looked.isEmpty() && rows.none { it.food != null }) "Estimating…" else "Estimating ${estimated.names()}…"),
+        )
     }
 
     /** The row [id], or the ingredient of one. */
@@ -496,7 +513,7 @@ internal class MealEntry(
         val eaten = past.filter { key(it.meal) !in there }.mapNotNull { p -> p.having(typed, today)?.let { p to Offered.Eaten(p.meal.name, it, listOf(p.meal to p.from(today))) } }
             .distinctBy { (p, _) -> key(p.meal) }.sortedByDescending { (p, _) -> often[key(p.meal)] ?: 0 }.map { it.second }
         val names = eaten.map { it.name.lowercase() }.toSet()
-        val others = foods.filter { it.name.lowercase() !in names && has(typed, listOfNotNull(it.name, it.ingredients.first().brand)) }.distinctBy { Triple(it.name.lowercase(), it.ingredients.first().portion, it.total.carbs) }.map { Offered.Eaten(it.name, "Saved food, ${it.ingredients.first().portion}", listOf(it to From.SavedFood)) }
+        val others = foods.filter { it.name.lowercase() !in names && has(typed, listOfNotNull(it.name, it.ingredients.first().brand)) }.distinctBy { Triple(it.name.lowercase(), it.ingredients.first().portion, it.total.carbs) }.map { Offered.Eaten(it.name, "${if (it.ingredients.first().estimated) "Saved estimate" else "Saved food"}, ${it.ingredients.first().portion}", listOf(it to From.SavedFood)) }
         made + yesterday.map { it.second } + eaten + others
     }
 
@@ -876,16 +893,17 @@ internal class MealEntry(
     fun retry(id: Int) {
         val at = rows.find { it.id == id && it.again } ?: return
         // He may have taken Claude's key out since.
-        val row = at.copy(failure = null).asking(at.asked != null && claude.account is ClaudeAccount.Connected)
+        val claude = claude.account is ClaudeAccount.Connected
+        val row = at.copy(failure = null, looks = at.looks && claude).asking(at.asked != null && claude)
         draft.rows = rows.map { if (it.id == id) row else it }
         stage = Stage.Table
         if (row.barcode.isNotEmpty()) look(row) else ask(draft, row)
     }
 
-    /** Estimate, on a row whose words point at a meal that was not found, or that Claude gave no answer for. Its words are asked about once for each tap. */
+    /** Estimate, on a row whose words point at a meal that was not found, or that Claude gave no answer for, or could not look up. Its words are asked about once for each tap. */
     fun estimate() {
         val at = (stage as? Stage.Fix)?.let { s -> rows.find { it.id == s.id && it.estimable } } ?: return
-        draft.rows = rows.map { if (it.id == at.id) it.copy(failure = null, asked = null, pointed = true) else it }
+        draft.rows = rows.map { if (it.id == at.id) it.copy(failure = null, asked = null, looks = false, pointed = !it.looks) else it }
         stage = Stage.Table
         estimate(draft, at.ask to at.brand)
     }
@@ -893,7 +911,7 @@ internal class MealEntry(
     /** This row for Claude, as of now, or for the estimate. */
     private fun Row.asking(claude: Boolean) = copy(asked = if (claude) local(nowMs()).toLocalDate() else null)
 
-    private fun ask(mine: Draft, row: Row) = if (row.asked != null) sort(mine, row.words, row.asked) else estimate(mine, row.ask to row.brand)
+    private fun ask(mine: Draft, row: Row) = if (row.asked != null) sort(mine, row.words, row.asked) else if (row.looks) look(mine, row.ask, row.called, row.brand!!) else estimate(mine, row.ask to row.brand)
 
     /**
      * Asks Claude what [typed], asked on [day], is, with the meals of his diary, his recipes and the foods he has saved. When one of them was not read it is read again, and when it still is
@@ -924,7 +942,7 @@ internal class MealEntry(
 
     /**
      * The rows of [typed] become what [sorted], asked on [day], says: past meals with the diary's figures, recipes and the foods he has saved with their own, and one row for each food to
-     * estimate, all of them asked for at once. What he left out or swapped is kept by its name.
+     * estimate, or to look up when he named its restaurant or maker, all of them asked for at once. What he left out or swapped is kept by its name.
      */
     private fun place(mine: Draft, typed: String, day: LocalDate, sorted: Sorted) {
         val foods = sorted.parts.flatMap { part -> if (part is Said.Eaten) part.swaps.map { it.new } else listOf(part) }.filterIsInstance<Said.Food>()
@@ -951,7 +969,7 @@ internal class MealEntry(
                 listOf(if (said.now == null) row.lacking(said.food) else row)
             }
             is Said.NotFound -> listOf(Row(++lastId, said.words, failure = MealFailure.NotFound))
-            is Said.Food -> listOf(Row(++lastId, if (all) typed else said.words, ask = ask(said), called = said.name, brand = said.brand))
+            is Said.Food -> listOf(Row(++lastId, if (all) typed else said.words, ask = ask(said), called = said.name, brand = said.brand, looks = said.brand != null))
             is Said.Other -> emptyList()
         }
         var placed = false
@@ -964,7 +982,7 @@ internal class MealEntry(
         if (!placed) return
         // His words can have named no food.
         if (mine === draft) emptied()
-        foods.map { ask(it) to it.brand }.distinct().forEach { estimate(mine, it) }
+        foods.distinctBy { ask(it) to it.brand }.forEach { food -> food.brand.let { if (it != null) look(mine, ask(food), food.name, it) else estimate(mine, ask(food) to null) } }
     }
 
     /** The foods of a past meal as rows, with the diary's figures. */
@@ -981,7 +999,7 @@ internal class MealEntry(
 
     /** This row of [food], with no figures until he says how much. */
     private fun Row.lacking(food: Ingredient) =
-        copy(failure = MealFailure.NoAmount, product = food.exact.run { Product(food.name, food.amount, food.unit, serving = null, listOf(calories, carbs, protein, fat), food.others, food.known) })
+        copy(failure = MealFailure.NoAmount, product = food.exact.run { Product(food.name, food.amount, food.unit, serving = null, listOf(calories, carbs, protein, fat), food.others, food.known, estimated = food.estimated) })
 
     /** Every row waiting for [of], words and the restaurant or maker he named, gets the answer: one estimate for the same. */
     private fun estimate(mine: Draft, of: Pair<String, String?>) {
@@ -995,7 +1013,33 @@ internal class MealEntry(
         }
     }
 
-    private fun Row.estimates(of: Pair<String, String?>) = waiting && asked == null && ask to brand == of
+    private fun Row.estimates(of: Pair<String, String?>) = waiting && asked == null && !looks && ask to brand == of
+
+    /** Every row waiting for [words] of the restaurant or maker [brand], which he calls [name], gets the answer: the food databases are asked first, and Claude with what they list. Once for the same. */
+    private fun look(mine: Draft, words: String, name: String, brand: String) {
+        val of = words to brand
+        mine.looked[of]?.let { return found(mine, of, it) }
+        if (!mine.looking.add(of)) return
+        scope.launch {
+            val why = failing { mine.looked[of] = claude.look(words, name, brand, link.listed("$brand $name")) }
+            mine.looking -= of
+            if (why == null) found(mine, of, mine.looked.getValue(of))
+            else mine.rows = mine.rows.map { if (it.looksUp(of)) it.copy(failure = why) else it }
+        }
+    }
+
+    private fun Row.looksUp(of: Pair<String, String?>) = waiting && asked == null && looks && ask to brand == of
+
+    private fun found(mine: Draft, of: Pair<String, String?>, looked: Looked) {
+        val from = when (looked) {
+            is Looked.There -> From.Database(looked.database)
+            is Looked.Web -> From.Web(looked.order)
+        }
+        mine.rows = mine.rows.map { row ->
+            if (!row.looksUp(of)) row
+            else Row(++lastId, row.words, looked.food, from = from, mealtime = row.mealtime, sentence = row.sentence, called = row.called, brand = row.brand, estimate = if (looked is Looked.Web) Meal(looked.food.name, listOf(looked.food)) else null)
+        }
+    }
 
     private fun answered(mine: Draft, of: Pair<String, String?>, meal: Meal) {
         mine.rows = mine.rows.map { row ->

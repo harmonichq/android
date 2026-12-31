@@ -29,7 +29,7 @@ data class Recipe(override val name: String, val foods: List<Ingredient>, val se
     /** All of it as one food. A nutrient that not every food lists is not known of the whole. */
     private val whole: Ingredient get() {
         val exact = foods.map { it.exact }.reduce(Exact::plus)
-        return Ingredient(name, Ingredient.portion(servings, counts), servings, exact.shown, others = foods.othersOfAll(), unit = counts, exact = exact)
+        return Ingredient(name, Ingredient.portion(servings, counts), servings, exact.shown, others = foods.othersOfAll(), unit = counts, exact = exact, estimated = foods.any { it.estimated })
     }
 }
 
