@@ -1778,6 +1778,35 @@ class MealTest {
         assertEquals("the figures he left are as exact as they were", 552.0, food.exact.calories, 1e-9)
     }
 
+    /** The diary has [food] as a meal of two days ago, and the saved food has 55 g in 230 g. */
+    private fun again(meals: FakeMeals, food: Ingredient): Ingredient {
+        val entry = food.copy(known = food.known!!.copy(earlier = true, corrected = false))
+        meals.past = listOf(PastMeal("p deluxe", Meal("Deluxe lunch", listOf(entry)), today.minusDays(2), "lunch", LocalTime.of(12, 40)))
+        meals.library = listOf(FakeMeals.DELUXE)
+        meals.saved.clear()
+        reopen()
+        had("Deluxe lunch")
+        return approved(meals, food.macros.carbs).ingredients.single().also { assertEquals("it corrects nothing", entry.known, it.known) }
+    }
+
+    @Test
+    fun aMealAddedAgainFromTheDiaryHasTheCorrectedCarbs() {
+        val meals = kitchen { Said.Saved("a spicy deluxe", FakeMeals.DELUXE, Much(230.0, Counts.Measure, "g")) }
+        add("a spicy deluxe")
+        pick("230 g, saved food")
+        field("Carbs").performTextReplacement("60")
+        tap("Done")
+        assertEquals(60, again(meals, approved(meals, 60).ingredients.single()).macros.carbs)
+    }
+
+    @Test
+    fun aDiaryEntryHeCorrectedOnFoodKeepsItsOwnFigures() {
+        val meals = FakeMeals()
+        meal(meals)
+        val entry = FakeMeals.DELUXE.scaled(230.0).let { it.copy(macros = it.macros.copy(carbs = 48), exact = it.exact.copy(carbs = 48.0)) }
+        assertEquals(48, again(meals, entry).macros.carbs)
+    }
+
     @Test
     fun anotherAmountOfASavedFoodCorrectsNothing() =
         assertEquals(FakeMeals.DELUXE.known, fixed { field("Amount").performTextReplacement("250") }.ingredients.single().known)
