@@ -79,9 +79,9 @@ import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
-import com.harmonichq.meals.Order
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipe
+import com.harmonichq.meals.Source
 import com.harmonichq.meals.amount
 import com.harmonichq.meals.counted
 import com.harmonichq.meals.fraction
@@ -592,7 +592,7 @@ private fun MealEntry.Row.source(food: Ingredient) = when (from) {
     MealEntry.From.Scanned -> "scanned"
     MealEntry.From.SavedFood -> if (food.estimated) "saved estimate" else "saved food"
     is MealEntry.From.Database -> "from ${from.name}"
-    is MealEntry.From.Web -> "estimated from the web"
+    is MealEntry.From.Web -> "web estimate"
     is MealEntry.From.Eaten -> {
         // Of what he had then.
         val by = food.amount / (then ?: food.amount)
@@ -731,9 +731,11 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
         // Amount says it when it is one.
         val portion = food.portion.takeIf { it.isNotBlank() && it != Ingredient.portion(food.amount, food.unit, food.weighs) }
         // Amount says how much of it there is, and nothing else says whose it is.
-        val whose = food.brand.takeIf { row?.from.let { it == MealEntry.From.SavedFood || it is MealEntry.From.Database || it is MealEntry.From.Web } }
-        val from = listOfNotNull(whose ?: portion, row?.source(food)).joinToString(", ").replaceFirstChar(Char::uppercase)
-        if (from.isNotEmpty()) Text("$from.", style = Under)
+        val whose = food.brand.takeIf { row?.from.let { it == MealEntry.From.SavedFood || it is MealEntry.From.Database } }
+        // Of one from the web the sources say the rest.
+        val from = if (row?.from is MealEntry.From.Web) food.brand.orEmpty()
+        else listOfNotNull(whose ?: portion, row?.source(food)).joinToString(", ").ifEmpty { null }?.let { it.replaceFirstChar(Char::uppercase) + "." }.orEmpty()
+        if (from.isNotEmpty()) Text(from, style = Under)
     }
     var name by remember { mutableStateOf(called) }
     val had = remember { if (food.amount > 0 && (product == null || product.serving != null)) Ingredient.number(food.amount) else "" }
@@ -797,7 +799,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
             }, if (i == 0) null else "g", Modifier.starts(i), digits = if (i == 0) 4 else 3, accent = kind.container)
         }
         // It says nothing of a figure of his own.
-        (row?.from as? MealEntry.From.Web)?.takeIf { typed == now().macros.all.map(Int::toString) && corrected.estimated }?.let { MadeUp(it.order, whole = at == it.order.amount) }
+        (row?.from as? MealEntry.From.Web)?.takeIf { typed == now().macros.all.map(Int::toString) && corrected.estimated }?.let { Sources(it.sources) }
     }
     val figures = typed.map { it.toIntOrNull() }
     val much = amount.toDoubleOrNull() ?: 0.0
@@ -816,13 +818,13 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     }
 }
 
-/** What the carbs of one [order] come from, and the pages that say so. He may have less or more than the [whole] of it. */
+/** The pages an estimate went by. */
 @Composable
-private fun MadeUp(order: Order, whole: Boolean) {
+private fun Sources(sources: List<Source>) {
+    if (sources.isEmpty()) return
     val browser = LocalUriHandler.current
-    Heading("What makes up the ${order.carbs} g" + if (whole) "" else " in ${order.words}")
-    if (order.makes.isNotEmpty()) Text(order.makes, style = HarmonicType.Body.copy(fontSize = 15.sp, lineHeight = 20.sp), modifier = Modifier.padding(bottom = 10.dp))
-    order.sources.forEach { source ->
+    Heading("Sources")
+    sources.forEach { source ->
         HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
         // A phone with no browser opens nothing.
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { runCatching { browser.openUri(source.address) } }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -21,6 +21,7 @@ import com.harmonichq.meals.Recipe
 import com.harmonichq.meals.Recipes
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Sorted
+import com.harmonichq.meals.Source
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.meals.counted
 import com.harmonichq.meals.several
@@ -45,7 +46,6 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 import com.harmonichq.meals.Looked
-import com.harmonichq.meals.Order
 
 /**
  * Meal (#419), opened from Now, Bolus and Log carbs: the foods he puts together, each something he has eaten before, some of a recipe of his, words
@@ -102,8 +102,8 @@ internal class MealEntry(
         data class Cooked(val day: String) : From
         /** The food database [name] lists it (#456). */
         data class Database(val name: String) : From
-        /** Claude's estimate from the web, for one [order] (#456). */
-        data class Web(val order: Order) : From
+        /** Claude's estimate from the web, by these [sources] (#456). */
+        data class Web(val sources: List<Source>) : From
     }
 
     /**
@@ -1044,7 +1044,7 @@ internal class MealEntry(
     private fun found(mine: Draft, of: Pair<String, String?>, looked: Looked) {
         val from = when (looked) {
             is Looked.There -> From.Database(looked.database)
-            is Looked.Web -> From.Web(looked.order)
+            is Looked.Web -> From.Web(looked.sources)
         }
         mine.rows = mine.rows.map { row ->
             if (!row.looksUp(of)) row

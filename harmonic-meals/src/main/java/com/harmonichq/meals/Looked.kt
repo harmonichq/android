@@ -13,9 +13,6 @@ sealed interface Looked {
     /** [database] lists it, and the figures are the database's. */
     data class There(override val food: Ingredient, val database: String) : Looked
 
-    /** The figures are Claude's estimate for one [order] of it, from the web. */
-    data class Web(override val food: Ingredient, val order: Order) : Looked
+    /** The figures are Claude's estimate from the web, and [sources] the pages it went by. */
+    data class Web(override val food: Ingredient, val sources: List<Source>) : Looked
 }
-
-/** One order of a dish as it is served: [words] say it, "1 order of 3 tacos", which is [amount] of the food's unit and has [carbs]. [makes] says what makes those up, and [sources] where from. */
-data class Order(val words: String, val amount: Double, val carbs: Int, val makes: String, val sources: List<Source>)

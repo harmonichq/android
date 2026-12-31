@@ -162,7 +162,7 @@ class SpokenMealTest {
         claude.finds["fish tacos"] = FakeMeals.FISH_TACOS
         open()
         val heard = speak("Casa Luna fish tacos")
-        assertEquals(listOf(Triple("Fish tacos", "1 order of 3 tacos, estimated from the web", 58)), heard.foods.map { Triple(it.name, it.under, it.carbs) })
+        assertEquals(listOf(Triple("Fish tacos", "1 order of 3 tacos, web estimate", 58)), heard.foods.map { Triple(it.name, it.under, it.carbs) })
         save()
         assertEquals(listOf(FakeMeals.FISH_TACOS.food), meals.saved.single().first.ingredients)
         assertEquals(1, claude.looks.size)

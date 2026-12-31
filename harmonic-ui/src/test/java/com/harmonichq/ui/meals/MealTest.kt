@@ -1397,7 +1397,7 @@ class MealTest {
             if (i == 1) assertTrue("one is still an estimate", shows("1 tbsp, estimated"))
         }
         tap("Done")
-        assertTrue(shows("3 ingredients") && !has("estimated"))
+        assertTrue(shows("3 ingredients") && !has("estimate"))
     }
 
     @Test
@@ -1418,7 +1418,7 @@ class MealTest {
         tap("Turkey sandwich")
         pick("Mayonnaise")
         tap("Remove")
-        assertTrue(!has("Save") && !has("estimated"))
+        assertTrue(!has("Save") && !has("estimate"))
     }
 
     @Test
@@ -1969,17 +1969,18 @@ class MealTest {
         assertEquals("Claude has what the databases list", listOf(Listed(FakeMeals.FRY.food, "FatSecret")), claude!!.listed)
         assertTrue(shows("1 plate, from FatSecret") && meals.asked.isEmpty())
         pick("from FatSecret")
-        assertTrue(shows("Casa Luna, from FatSecret.") && !has("What makes up"))
+        assertTrue(shows("Casa Luna, from FatSecret.") && !shows("Sources"))
         tap("Done")
         assertFalse(approved(meals, 58).ingredients.single().estimated)
     }
 
     @Test
-    fun aDishFromTheWebSaysSoWithWhatMakesItUpAndItsSources() {
+    fun aDishFromTheWebSaysSoAndItsPanelListsTheSources() {
         val meals = tacos()
-        assertTrue(shows("1 order of 3 tacos, estimated from the web"))
-        pick("estimated from the web")
-        assertTrue(shows("Casa Luna, estimated from the web.") && shows("What makes up the 58 g") && shows(FakeMeals.TACO_ORDER.makes))
+        assertTrue(shows("1 order of 3 tacos, web estimate"))
+        pick("web estimate")
+        assertTrue(shows("Casa Luna") && shows("Sources"))
+        rule.onNode(hasText("web estimate", substring = true)).assertDoesNotExist()
         assertTrue(has("What is in the dish · casaluna.example"))
         rule.onNode(hasText("Baja fish taco", substring = true) and hasClickAction()).performScrollTo().performClick()
         assertEquals("https://tacofacts.example/baja", shadowOf(rule.activity).nextStartedActivity.dataString)
@@ -1991,22 +1992,21 @@ class MealTest {
     @Test
     fun anotherAmountOfADishFromTheWebTakesItsFiguresAlong() {
         val meals = tacos()
-        pick("estimated from the web")
+        pick("web estimate")
         field("Amount").performTextReplacement("1.5")
-        assertTrue("what makes it up is for the whole order", shows("What makes up the 58 g in 1 order of 3 tacos"))
         tap("Done")
-        assertTrue(shows("1.5 tacos, estimated from the web"))
+        assertTrue(shows("1.5 tacos, web estimate"))
         assertTrue(approved(meals, 29).ingredients.single().estimated)
     }
 
     @Test
     fun aFigureHeCorrectsOfADishFromTheWebIsHisOwn() {
         val meals = tacos()
-        pick("estimated from the web")
+        pick("web estimate")
         field("Carbs").performTextReplacement("50")
-        assertFalse(has("What makes up"))
+        assertFalse(shows("Sources"))
         tap("Done")
-        assertTrue(shows("1 order of 3 tacos") && !has("estimated"))
+        assertTrue(shows("1 order of 3 tacos") && !has("estimate"))
         assertFalse(approved(meals, 50).ingredients.single().estimated)
     }
 

@@ -63,7 +63,7 @@ class ClaudeTest {
     private fun look(listed: List<Listed> = LISTED) = claude().look("Casa Luna fish tacos", "fish tacos", "Casa Luna", listed)
     private fun source(address: String, title: String = "Casa Luna menu") = """{"title":"$title","address":"$address","gave":"What is in the dish"}"""
     private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu"))) =
-        """{"found":"estimate","number":null,"amount":$amount,"estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":640,"carbs":$carbs,"protein":31,"fat":30,"makes_up":"3 corn tortillas 36 g, batter 15 g, slaw and sauce 7 g","sources":$sources}}"""
+        """{"found":"estimate","number":null,"amount":$amount,"estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":640,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
     private fun there(number: String = "2", amount: String = "0.5") = """{"found":"listed","number":$number,"amount":$amount,"estimate":null}"""
     private val nothing = """{"found":"nothing","number":null,"amount":0,"estimate":null}"""
     private fun body(at: Int = asked.lastIndex) = JsonParser.parseString(asked[at].body).asJsonObject
@@ -96,10 +96,10 @@ class ClaudeTest {
         }
     }
 
-    @Test fun `an estimate is for one order, with what makes it up and its sources`() {
+    @Test fun `an estimate is for one order, with its sources`() {
         says(web())
         val found = look() as Looked.Web
-        assertEquals(Order("1 order of 3 tacos", 3.0, 58, "3 corn tortillas 36 g, batter 15 g, slaw and sauce 7 g", listOf(Source("Casa Luna menu", "https://casaluna.example/menu", "What is in the dish"))), found.order)
+        assertEquals(listOf(Source("Casa Luna menu", "https://casaluna.example/menu", "What is in the dish")), found.sources)
         found.food.run {
             assertEquals(listOf("Fish tacos", "Casa Luna", "1 order of 3 tacos", "tacos"), listOf(name, brand, portion, unit))
             assertEquals(Macros(640, 58, 31, 30) to 3.0, macros to amount)
@@ -111,12 +111,11 @@ class ClaudeTest {
         says(web(amount = "1.5"))
         val found = look() as Looked.Web
         assertEquals("1.5 tacos" to 29, found.food.portion to found.food.macros.carbs)
-        assertEquals("the order stays whole", 3.0 to 58, found.order.amount to found.order.carbs)
     }
 
     @Test fun `only an https source is kept, and three at most`() {
         says(web(sources = listOf("http://a.example", "javascript:alert(1)", "https://", "not an address", "https://b.example/1", "https://b.example/2", "https://b.example/3", "https://b.example/4").map(::source)))
-        assertEquals(listOf("https://b.example/1", "https://b.example/2", "https://b.example/3"), (look() as Looked.Web).order.sources.map { it.address })
+        assertEquals(listOf("https://b.example/1", "https://b.example/2", "https://b.example/3"), (look() as Looked.Web).sources.map { it.address })
     }
 
     @Test fun `words that name no food find nothing`() {

@@ -108,7 +108,7 @@ class MealPictureTests {
 
     @Test fun mv1() = page("mv1-wait") { claude!!.holdLook = CompletableDeferred(); fryAndTacos(found = null) }
     @Test fun mv2() = page("mv2-done") { fryAndTacos() }
-    @Test fun mv3() = page("mv3-from-web") { fryAndTacos(); pick("estimated from the web"); rule.onNode(hasText("Baja fish taco", substring = true)).performScrollTo() }
+    @Test fun mv3() = page("mv3-from-web") { fryAndTacos(); pick("web estimate"); rule.onNode(hasText("Baja fish taco", substring = true)).performScrollTo() }
     @Test fun mv4() = page("mv4-listed") { fryAndTacos(); pick("from FatSecret") }
     @Test fun mv5() = page("mv5-next-time") { claude!!.parts = { listOf(Said.Saved(TACOS, FakeMeals.FISH_TACOS.food.copy(portion = "3 tacos"), Much(3.0, Much.Counts.Measure, "tacos"))) }; add(TACOS) }
     @Test fun mv6() = page("mv6-nothing") { noTacos() }
@@ -398,7 +398,7 @@ class MealPictureTests {
         const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
         /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
-        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Only the first time\\. Up to a minute\\.|(?i:([^.]+, )?(estimated|estimated from the web|from FatSecret|saved food|as yesterday|scanned)\\.)|“?" + Regex.escape(SWAP) + "”?")
+        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Only the first time\\. Up to a minute\\.|(?i:([^.]+, )?(estimated|from FatSecret|saved food|as yesterday|scanned)\\.)|“?" + Regex.escape(SWAP) + "”?")
         /** Of several foods nobody can tell which it is of. */
         val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"
