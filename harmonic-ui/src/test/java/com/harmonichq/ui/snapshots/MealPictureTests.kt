@@ -1,6 +1,7 @@
 package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.FoodOf
@@ -64,6 +67,8 @@ class MealPictureTests {
     @Test fun mp3() = page("mp3-result") { swap() }
     @Test fun mp4() = page("mp4-share") { tap("Roasted sweet potatoes"); tap("1/4") }
     @Test fun mp4Again() = page("mp4-again") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add"); pick("1/4 of the recipe") }
+    @Test fun swiping() = page("swiping") { swap(); rule.onNodeWithText("Brown rice").performTouchInput { down(centerRight); moveBy(Offset(-220f, 0f)) } }
+    @Test fun swipedOff() = page("swiped-off") { swap(); rule.onNodeWithText("Brown rice").performTouchInput { swipeLeft() } }
     @Test fun shared() = page("shared") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
     @Test fun mp5() = page("mp5-scan") {
         scan(Scan.Code(FakeMeals.BREAD_CODE)); tap("2"); tap("Add")
@@ -339,7 +344,7 @@ class MealPictureTests {
 
     /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude; one the page draws at 12:24. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name.startsWith("mv") || name in setOf("shared", "sentences")
+        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name.startsWith("mv") || name in setOf("shared", "sentences", "swiping", "swiped-off")
         claude = FakeClaude().takeIf { name in WITH_CLAUDE || drawn }
         if (panel == null || drawn) now.state = now.state.let { s -> (s.nowMs - (if (drawn) at(12, 24) else if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
@@ -393,7 +398,7 @@ class MealPictureTests {
         const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
         /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
-        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Only the first time\\. Up to a minute\\.|([^.]+\\. )?The amount changes the rest\\.|“?" + Regex.escape(SWAP) + "”?")
+        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Only the first time\\. Up to a minute\\.|(?i:([^.]+, )?(estimated|estimated from the web|from FatSecret|saved food|as yesterday|scanned)\\.)|“?" + Regex.escape(SWAP) + "”?")
         /** Of several foods nobody can tell which it is of. */
         val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"

@@ -24,15 +24,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxDefaults
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
 import com.harmonichq.ui.components.BackTopBar
 import com.harmonichq.ui.components.CardRow
 import com.harmonichq.ui.components.HarmonicCard
@@ -68,6 +61,7 @@ import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.Failed
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.NOT_SAVED
+import com.harmonichq.ui.components.SwipeAway
 import com.harmonichq.ui.components.TabSwitch
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.components.Working
@@ -159,7 +153,7 @@ fun InsightsPage(
                             Column {
                                 // One whose snooze was not saved is not swiped any more.
                                 key(link.unsaved[p.subject]) {
-                                    SnoozeSwipe(onSnooze = { snooze(p) }) {
+                                    SwipeAway("Snooze", HarmonicColors.Amber, OnAmber, HarmonicColors.Canvas, Snooze, onSwiped = { snooze(p) }) {
                                         if (p.subject == open) PatternCard(p, onCause = { onPattern(p.subject, it) }) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
                                     }
                                 }
@@ -227,35 +221,6 @@ internal fun done(s: SettingSuggestion, link: InsightsLink, tuning: TuningLink) 
 
 /** How long the snooze bar stays. */
 private const val BAR_MS = 6_000L
-
-/** The amber reveal a suggestion slides left over; a screen reader offers Snooze as an action. */
-@Composable
-private fun SnoozeSwipe(onSnooze: () -> Unit, content: @Composable () -> Unit) {
-    // Not saved as the list does it: a suggestion that comes back would be swiped still.
-    val positional = SwipeToDismissBoxDefaults.positionalThreshold
-    val density = LocalDensity.current
-    val state = remember {
-        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, density, { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) onSnooze()
-            value == SwipeToDismissBoxValue.EndToStart
-        }, positional)
-    }
-    SwipeToDismissBox(
-        state,
-        enableDismissFromStartToEnd = false,
-        modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction("Snooze") { onSnooze(); true }) },
-        backgroundContent = {
-            Row(
-                Modifier.fillMaxSize().background(HarmonicColors.Amber).padding(end = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Snooze, contentDescription = null, tint = OnAmber, modifier = Modifier.size(22.dp))
-                Text("Snooze", style = HarmonicType.Secondary.copy(color = OnAmber, fontWeight = FontWeight.SemiBold))
-            }
-        },
-    ) { Box(Modifier.background(HarmonicColors.Canvas)) { content() } }
-}
 
 /** "Snoozed until Dec 31" with Undo, above the tab bar; that Undo could not be saved, once it [failed]. */
 @Composable

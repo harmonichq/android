@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -91,6 +92,7 @@ import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.PillButton
 import com.harmonichq.ui.components.TimeDialog
 import com.harmonichq.ui.components.noAutofill
+import com.harmonichq.ui.components.SwipeAway
 import com.harmonichq.ui.meals.LocalBarcodeScanner
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
@@ -204,7 +206,7 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
     // So has each row of the lists: they move when more are found, or when a line says why they were not.
-    val settled = settled(listOf(entry.stage, entry.adding, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), entry.unsaved?.let(entry::offers), panels.left == null))
+    val settled = settled(listOf(entry.stage, entry.adding, entry.removed, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), entry.unsaved?.let(entry::offers), panels.left == null))
     entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f, fill = entry.isTall)) {
         if (entry.stage == MealEntry.Stage.Table) {
@@ -231,7 +233,7 @@ private fun ColumnScope.Opening(panels: NowPanels, kind: ButtonKind, settled: Se
     Words(entry, kind, settled)
     val typing = entry.words.isNotBlank()
     if (!typing && entry.rows.isNotEmpty()) return Spacer(Modifier.weight(1f))
-    LazyColumn(Modifier.weight(1f)) {
+    OverRemoved(entry) { LazyColumn(Modifier.fillMaxSize()) {
         fun part(title: String, rows: List<MealEntry.Offered>) {
             if (rows.isEmpty()) return
             item { Heading(title) }
@@ -254,7 +256,14 @@ private fun ColumnScope.Opening(panels: NowPanels, kind: ButtonKind, settled: Se
             }
         }
         part(if (entry.mealtime == Mealtime.BloodSugar) "Had before" else "${entry.mealtime.words} again", entry.again)
-    }
+    } }
+}
+
+/** [list], and at its foot the food he swiped off the meal, with Undo, until its time is up. */
+@Composable
+private fun ColumnScope.OverRemoved(entry: MealEntry, list: @Composable () -> Unit) = Box(Modifier.weight(1f)) {
+    list()
+    entry.removed?.let { Box(Modifier.align(Alignment.BottomCenter)) { UndoBar("${it.row.title} removed", it, entry::undoRemoved, entry::removedOver) } }
 }
 
 /** What stands over a part of the lists, and over what a panel asks. */
@@ -346,7 +355,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     }, Modifier.padding(top = 6.dp)) { Ate(panels) }
     val list = rememberLazyListState()
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-    LazyColumn(Modifier.weight(1f).fadesDown { list.canScrollForward }, list) {
+    OverRemoved(entry) { LazyColumn(Modifier.fillMaxSize().fadesDown { list.canScrollForward }, list) {
         val sentences = entry.sentences
         items(sentences, key = { "sentence ${it.id}" }) { said ->
             Row(Modifier.heightIn(min = 48.dp)) {
@@ -361,10 +370,15 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
                 HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
             }
         }
-        items(entry.listed, key = { it.id }) { FoodRow(it, !stands) { entry.fix(it.id) } }
+        items(entry.listed, key = { it.id }) { row ->
+            // One still looked up has Remove on its panel: its answer would find it gone, and Undo bring it back with none to come.
+            SwipeAway("Remove", HarmonicColors.Rule, HarmonicColors.Ink, HarmonicColors.Surface, bothWays = true, enabled = !stands && !row.waiting, onSwiped = { entry.swipeOff(row) }) {
+                Column { FoodRow(row, !stands) { entry.fix(row.id) } }
+            }
+        }
         // Each name on one line.
         if (entry.leftOut.isNotEmpty()) item { Text("Left out: ${entry.leftOut.joinToString(", ") { it.within().replace(' ', '\u00a0') }}", style = Under.copy(lineHeight = 20.sp), modifier = Modifier.padding(vertical = 10.dp)) }
-    }
+    } }
     if (!stands) {
         NotReady(entry)
         Row(
@@ -718,8 +732,8 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
         val portion = food.portion.takeIf { it.isNotBlank() && it != Ingredient.portion(food.amount, food.unit, food.weighs) }
         // Amount says how much of it there is, and nothing else says whose it is.
         val whose = food.brand.takeIf { row?.from.let { it == MealEntry.From.SavedFood || it is MealEntry.From.Database || it is MealEntry.From.Web } }
-        val from = listOfNotNull(whose ?: portion, row?.source(food)).joinToString(", ").ifEmpty { null }?.replaceFirstChar(Char::uppercase)
-        Text(listOfNotNull(from, if (food.amount > 0) "The amount changes the rest" else null).joinToString("") { "$it. " }.trim(), style = Under)
+        val from = listOfNotNull(whose ?: portion, row?.source(food)).joinToString(", ").replaceFirstChar(Char::uppercase)
+        if (from.isNotEmpty()) Text("$from.", style = Under)
     }
     var name by remember { mutableStateOf(called) }
     val had = remember { if (food.amount > 0 && (product == null || product.serving != null)) Ingredient.number(food.amount) else "" }

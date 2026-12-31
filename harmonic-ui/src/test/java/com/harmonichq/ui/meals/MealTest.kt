@@ -27,6 +27,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -57,6 +59,7 @@ import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.now.suggested
+import com.harmonichq.ui.now.NowPanels
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
 import java.time.Duration
@@ -413,6 +416,61 @@ class MealTest {
         pick("Saved food")
         tap("Done")
         dark("Save, use 727 g")
+    }
+
+    // A food swiped off (#456)
+
+    private fun swipeOff(name: String, left: Boolean = true) {
+        // The meal can be named as its only food is.
+        rule.onNode(hasText(name) and hasClickAction() and hasText("g")).performTouchInput { if (left) swipeLeft() else swipeRight() }
+        stand()
+    }
+
+    @Test
+    fun aFoodSwipedOffIsGoneAndUndoBringsItBackAsItWas() {
+        val meals = eaten()
+        meal(meals)
+        had("Milk Coffee")
+        val foods = FakeMeals.LATTE.ingredients
+        val all = foods.sumOf { it.macros.carbs }
+        for ((food, left) in listOf(foods.first() to true, foods.last() to false)) {
+            swipeOff(food.name, left)
+            assertTrue(!shows(food.name) && shows("${food.name} removed") && shows("Save, use ${all - food.macros.carbs} g"))
+            tap("Undo")
+            assertTrue(shows(food.name) && !has("removed") && shows("Save, use $all g"))
+        }
+        tap("Save, use $all g")
+        assertEquals("in its place, as it was", foods, meals.saved.single().first.ingredients)
+    }
+
+    @Test
+    fun undoIsOfferedForAWhileAlsoOnceTheMealIsEmpty() {
+        val meals = eaten().apply { meal = FakeMeals.COOKIE }
+        meal(meals)
+        add("a cookie")
+        val left = "Save, use ${FakeMeals.COOKIE.total.carbs} g"
+        swipeOff("A cookie")
+        assertTrue(!shows(left) && shows("A cookie removed"))
+        tap("Undo")
+        assertTrue(shows(left) && shows("“a cookie”"))
+        swipeOff("A cookie")
+        rule.mainClock.advanceTimeBy(NowPanels.UNDO_FOR_MS)
+        rule.waitForIdle()
+        assertTrue(!shows("Undo") && !has("removed"))
+    }
+
+    @Test
+    fun aBarcodeNotFoundIsSwipedOffToo() {
+        val meals = eaten().apply { hold = CompletableDeferred() }
+        meal(meals)
+        scan(FakeMeals.NOBODYS_CODE)
+        val row = "Barcode ${FakeMeals.NOBODYS_CODE}"
+        assertTrue(shows(row))
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        swipeOff(row)
+        assertTrue(!shows(row) && shows("$row removed"))
+        tap("Undo")
+        assertTrue(shows(row))
     }
 
     // Rows with no figures
@@ -1911,7 +1969,7 @@ class MealTest {
         assertEquals("Claude has what the databases list", listOf(Listed(FakeMeals.FRY.food, "FatSecret")), claude!!.listed)
         assertTrue(shows("1 plate, from FatSecret") && meals.asked.isEmpty())
         pick("from FatSecret")
-        assertTrue(shows("Casa Luna, from FatSecret. The amount changes the rest.") && !has("What makes up"))
+        assertTrue(shows("Casa Luna, from FatSecret.") && !has("What makes up"))
         tap("Done")
         assertFalse(approved(meals, 58).ingredients.single().estimated)
     }
@@ -1921,7 +1979,7 @@ class MealTest {
         val meals = tacos()
         assertTrue(shows("1 order of 3 tacos, estimated from the web"))
         pick("estimated from the web")
-        assertTrue(shows("Casa Luna, estimated from the web. The amount changes the rest.") && shows("What makes up the 58 g") && shows(FakeMeals.TACO_ORDER.makes))
+        assertTrue(shows("Casa Luna, estimated from the web.") && shows("What makes up the 58 g") && shows(FakeMeals.TACO_ORDER.makes))
         assertTrue(has("What is in the dish · casaluna.example"))
         rule.onNode(hasText("Baja fish taco", substring = true) and hasClickAction()).performScrollTo().performClick()
         assertEquals("https://tacofacts.example/baja", shadowOf(rule.activity).nextStartedActivity.dataString)
@@ -1989,7 +2047,7 @@ class MealTest {
         assertTrue(shows("3 tacos, saved estimate"))
         assertEquals(1, claude!!.looks.size)
         pick("saved estimate")
-        assertTrue(shows("Casa Luna, saved estimate. The amount changes the rest."))
+        assertTrue(shows("Casa Luna, saved estimate."))
     }
 
     @Test
