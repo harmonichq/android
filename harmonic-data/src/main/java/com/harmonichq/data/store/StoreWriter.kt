@@ -39,7 +39,7 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         filled.restore(rows.bolus, asked)
         parts.restore(rows.bolus)
         var changed = put("basal_events", rows.basal) + put("bolus_events", rows.bolus) + put("cgm_readings", rows.cgm, "t") +
-            put("iob_events", rows.iob) + put("pump_events", rows.pump)
+            put("iob_events", rows.iob) + put("pump_events", rows.pump) + deleteReplaced(events, rows.bolus)
         changed += deletePhoneReadings(store.rows("SELECT t FROM cgm_readings WHERE type = '$PHONE' AND ${pumpHas("cgm_readings.t")}").map { it[0] as String })
         val dated = (rows.basal + rows.bolus + rows.pump).mapTo(HashSet()) { it["seq_num"] }
         changed += moments(zones) { lived ->
@@ -56,6 +56,12 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         // Each of these comes from one of the three requests, and is empty only without it.
         val lost = store.rows("SELECT seq_num FROM bolus_events WHERE pump_iob IS NULL OR bolus_options IS NULL OR food_insulin IS NULL").mapTo(HashSet()) { it[0] }
         put("bolus_events", PumpRows.of(events).bolus.filter { it["seq_num"] in whole && it["seq_num"] in lost })
+    }
+
+    /** Writes the extended boluses among [events] again, whole (#324). The others stay as they are. */
+    fun extendedBoluses(events: List<Map<String, Any?>>, zones: List<Pair<Instant, ZoneOffset>>, sent: List<SentBoluses.Sent>): Written {
+        val extended = events.filter { it["name"] == "LidBolexCompleted" || it["name"] == "LidBolusDelivery" && it.whole("requestedLater")!! > 0 }.mapTo(HashSet()) { it.whole("bolusId") }
+        return pumpHistory(events.filter { it.whole("bolusId") in extended }, zones, sent)
     }
 
     /**
@@ -206,6 +212,15 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
 
     private fun put(table: String, rows: List<Map<String, Any?>>, key: String = "seq_num"): Int =
         rows.count { store.put(table, listOf(key), it) }.also { if (it > 0) store.advanceRevision() }
+
+    /** An extended bolus with nothing at once has the row of its later part's start (#324). Takes out one that an earlier build, or a write without that part, made of its end. */
+    private fun deleteReplaced(events: List<Map<String, Any?>>, boluses: List<Map<String, Any?>>): Int {
+        val rows = boluses.mapTo(HashSet()) { it["seq_num"] }
+        val started = events.filter { it["name"] == "LidBolexActivated" && it.whole("seqNum") in rows }.mapTo(HashSet()) { it.whole("bolusId") }
+        return events.filter { it["name"] == "LidBolusCompleted" && it.whole("bolusId") in started }.sumOf { e ->
+            store.change("DELETE FROM bolus_events WHERE seq_num = ?", e.whole("seqNum")).also { if (it > 0) store.touch(PumpRows.wallOfPump(e.whole("pumpTimeSec")!!)) }
+        }.also { if (it > 0) store.advanceRevision() }
+    }
 
     private fun deletePhoneReadings(times: Collection<String>): Int = times.sumOf { t ->
         store.change("DELETE FROM cgm_readings WHERE type = '$PHONE' AND t = ?", t).also { if (it > 0) store.touch(t) }

@@ -27,11 +27,12 @@ class History(private val store: Rows, private val since: WallTime?, private val
     private val everyBolus by lazy {
         store.rows(
             "SELECT t, completion, insulin, requested_insulin, carbs, bg, user_override, extended, bolus_options, correction_insulin, food_insulin, " +
-                "pump_iob, standard_percent, extended_duration, isf, carb_ratio, target_bg, seq_num FROM bolus_events ${during()} ORDER BY t, seq_num", *edges
+                "pump_iob, standard_percent, extended_duration, isf, carb_ratio, target_bg, seq_num, completion_t FROM bolus_events ${during()} ORDER BY t, seq_num", *edges
         ).map {
             BolusEvent(
                 it.time(0), it[1] as String?, it.number(2), it.number(3), it.number(4), it.number(5), it.whole(6), it.whole(7), it.whole(8),
                 it.number(9), it.number(10), it.number(11), it.whole(12), it.whole(13), it.number(14), it.number(15), it.number(16), it[17] as Long?,
+                (it[18] as String?)?.let(WallTime::parse),
             )
         }
     }

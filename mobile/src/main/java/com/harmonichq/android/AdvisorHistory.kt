@@ -23,7 +23,10 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.ControlIQUserModeChangeHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.PumpingSuspendedHistoryLog
@@ -34,6 +37,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -115,15 +119,38 @@ object AdvisorHistory {
 
     private fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING
 
-    /** The connected pump's bolus and basal records, a bolus with the carbs entered with it. It reads a database: call it off the main thread. */
+    /** The connected pump's bolus and basal records, a bolus with the carbs entered with it and an extended one with its later part (#324). It reads a database: call it off the main thread. */
     fun log(app: Context) = PumpLog { wall ->
         val from = wall.toEpochSecond(ZoneOffset.UTC) - Dates.JANUARY_1_2008_UNIX_EPOCH
-        val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(BOLUS, BASAL, REQUESTED), from)
+        val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(BOLUS, BASAL, REQUESTED, LATER_STARTED, PROGRESS, LATER_ENDED), from)
+        val records = runBlocking { items.first() }.sortedBy { it.seqId }.map { it to it.parse() }
+        val progress = records.mapNotNull { it.second as? BolusDeliveryHistoryLog }.filter { it.requestedLater > 0 }.associateBy { it.bolusID }
+        val ends = records.mapNotNull { it.second as? BolexCompletedHistoryLog }.associateBy { it.bolusId }
+        val begun = records.mapNotNull { (_, log) -> (log as? BolusCompletedHistoryLog)?.bolusId?.takeIf { progress[it]?.requestedNow != 0 } ?: (log as? BolexActivatedHistoryLog)?.bolusId?.takeIf { progress[it]?.requestedNow == 0 } }.toHashSet()
         val grams = HashMap<Int, Double>() // By the bolus's id. A bolus is asked for before it is over.
-        runBlocking { items.first() }.sortedBy { it.seqId }.mapNotNull { item ->
-            when (val log = item.parse()) {
+        val parts = LaterParts()
+        fun bolus(at: Long, id: Int, units: Double, requested: Double, atOnce: Double = units): PumpRecord {
+            val last = progress[id]
+            val end = ends[id]
+            val whole = last?.let { (it.requestedNow + it.requestedLater) / 1000.0 } ?: (requested + (end?.insulinRequested ?: 0f))
+            val given = end?.let { atOnce + it.insulinDelivered } ?: last?.let { max(units, it.deliveredTotal / 1000.0) }
+            val toCome = if (end == null && last?.bolusDeliveryStatus == BolusDeliveryHistoryLog.BolusDeliveryStatus.STARTED) max(0.0, whole - given!!) else 0.0
+            return PumpRecord(PumpRecord.Kind.BOLUS, at, units, requested = whole, carbs = grams[id], bolusId = id, extended = given?.let { PumpRecord.Extended(it, toCome) })
+        }
+        fun later(at: Long, id: Int, units: Double) = if (units > 0) PumpRecord(PumpRecord.Kind.LATER, at, units, bolusId = id) else null
+        records.mapNotNull { (item, log) ->
+            when (log) {
                 is BolusRequestedMsg1HistoryLog -> null.also { grams[log.bolusId] = log.carbAmount.toDouble() }
-                is BolusCompletedHistoryLog -> PumpRecord(PumpRecord.Kind.BOLUS, item.pumpTimeSec, log.insulinDelivered.toDouble(), requested = log.insulinRequested.toDouble(), carbs = grams[log.bolusId], bolusId = log.bolusId)
+                is BolusCompletedHistoryLog -> if (progress[log.bolusId]?.requestedNow == 0) null else bolus(item.pumpTimeSec, log.bolusId, log.insulinDelivered.toDouble(), log.insulinRequested.toDouble())
+                // One with nothing at once is known by the start of its later part, as in Harmonic's store (PumpRows).
+                is BolexActivatedHistoryLog -> if (progress[log.bolusId]?.requestedNow == 0) bolus(item.pumpTimeSec, log.bolusId, 0.0, 0.0) else null
+                is BolusDeliveryHistoryLog -> if (log.requestedLater == 0) null else {
+                    val atOnce = log.requestedNow / 1000.0
+                    val more = parts.progress(log.bolusID, log.deliveredTotal / 1000.0, atOnce)
+                    // The newest records come first after an outage: until its start is here, all it had given by the first of these counts there.
+                    if (begun.add(log.bolusID)) bolus(item.pumpTimeSec, log.bolusID, atOnce + more, 0.0, atOnce) else later(item.pumpTimeSec, log.bolusID, more)
+                }
+                is BolexCompletedHistoryLog -> later(item.pumpTimeSec, log.bolusId, parts.end(log.bolusId, log.insulinDelivered.toDouble()))
                 is BasalDeliveryHistoryLog -> PumpRecord(PumpRecord.Kind.BASAL, item.pumpTimeSec, log.commandedRate / 1000.0, programmedRate(log.profileBasalRate))
                 else -> null
             }?.let { item.seqId to it }
@@ -163,6 +190,11 @@ object AdvisorHistory {
     private const val BOLUS = 20
     private const val BASAL = 279
     private const val REQUESTED = 64
+
+    /** Of an extended bolus's later part: its start, how far it is, and its end. */
+    private const val LATER_STARTED = 59
+    private const val PROGRESS = 280
+    private const val LATER_ENDED = 21
     private const val SUSPENDED = 11
     private const val RESUMED = 12
     private const val MODE = 229

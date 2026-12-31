@@ -143,6 +143,7 @@ object HarmonicData {
                 }
                 step("bolus repair") { pumpSid()?.let { repairBoluses(app, historyLogRepo, it) } }
                 step("bolus settings") { pumpSid()?.let { fillBoluses(app, historyLogRepo, it) } }
+                step("extended boluses") { pumpSid()?.let { wholeExtendedBoluses(app, historyLogRepo, it) } }
                 // After the pump's readings, which Dexcom's give way to.
                 step("glucose") { syncGlucose(app) }
                 // Last: with the pump away the read waits a minute for it, then fails.
@@ -280,6 +281,12 @@ object HarmonicData {
         fun fill(records: List<Map<String, Any?>>, others: Boolean) = write(context) { it.fillBoluses(records, SentBoluses.read(context), others) }.rows
         onceOverBoluses(context, repo, pumpSid, BOLUSES_FILLED, last = { fill(emptyList(), others = true) }) { fill(it, others = false) }
     }
+
+    /** Once: extended boluses stored before their later part was read (#324) get it from ControlX2's history log, where it still is. */
+    private suspend fun wholeExtendedBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) =
+        onceOverBoluses(context, repo, pumpSid, EXTENDED_WHOLE) { records ->
+            write(context) { it.extendedBoluses(records, zones(context), SentBoluses.read(context)) }.rows
+        }
 
     /**
      * Hands every bolus in ControlX2's history log to [change], then runs [last], and marks it [done]; both return
@@ -419,6 +426,7 @@ object HarmonicData {
     private const val PUMP_ADDED_THROUGH = "pumpAddedThroughMs"
     private const val DEXCOM_APART = "dexcomApart"
     private const val BOLUSES_REPAIRED = "bolusesRepaired"
+    private const val EXTENDED_WHOLE = "extendedBolusesWhole"
     private const val BOLUSES_FILLED = "bolusesFilledWithParts" // "bolusesFilled" was without them (#330)
 
     /** The engine has been handed what [Glucose.after] gave up to this mark. */

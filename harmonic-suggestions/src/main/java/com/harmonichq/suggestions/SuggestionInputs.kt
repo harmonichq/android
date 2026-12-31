@@ -29,6 +29,8 @@ data class SuggestionInputs(
     val stop: BasalStop? = null,
     /** The pre-bolus that is pending, whose target a suggested bolus aims at (#399); null with none. */
     val preBolus: PreBolusAim? = null,
+    /** The units an extended bolus that runs is still to give: asked for, and not yet in [boluses] (#324). */
+    val toCome: Double = 0.0,
 )
 
 /** A pending pre-bolus's own [target], in mg/dL, and when its 30 minutes are [until]. */
@@ -37,8 +39,8 @@ data class PreBolusAim(val target: Int, val until: Instant)
 /** [accepted] is false for a reading the pump rejected. */
 data class Glucose(val time: Instant, val mgdl: Double, val accepted: Boolean = true)
 
-/** [pumpId] is the number the pump gave it; null where that was not read. */
-data class Bolus(val time: Instant, val units: Double, val pumpId: Int? = null)
+/** [pumpId] is the number the pump gave it; null where that was not read. [later] is for a piece of an extended bolus's later part, some five minutes of it. */
+data class Bolus(val time: Instant, val units: Double, val pumpId: Int? = null, val later: Boolean = false)
 
 /**
  * [unitsPerHour] ran from [start] for [minutes]. [profileUnitsPerHour] is the profile's rate recorded

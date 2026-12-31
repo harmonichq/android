@@ -98,7 +98,7 @@ class BasalTest {
         fun nights(boluses: List<List<Any?>>) = atOne(history(1..4, given = { 0.9 }, boluses = boluses), days = 3).nights.map { it.day - midnight.day }
         // Three days back from 02:00 on the fourth night is 02:00 on the first.
         assertEquals(listOf(2L, 3L, 4L), nights(emptyList()))
-        val columns = arrayOfNulls<Any?>(18).toMutableList<Any?>()
+        val columns = arrayOfNulls<Any?>(19).toMutableList<Any?>()
         fun bolus(night: Int, minute: Int) = listOf(columns.also { it[0] = "${at(night, minute)}"; it[2] = 6.0 }.toList())
         assertEquals(listOf(3L, 4L), nights(bolus(2, -30)))
     }

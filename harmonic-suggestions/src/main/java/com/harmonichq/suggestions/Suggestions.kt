@@ -631,13 +631,17 @@ class Suggestions(
 
     /**
      * These inputs with the pump's last bolus, unless the history already has it: one within [SAME_BOLUS] of it.
-     * Two with different pump numbers are two boluses, however close (#326). One number over [SAME_BOLUS] apart counts twice:
-     * it can be the later part of an extended bolus (#324), and too much insulin counted is the safe way to be wrong.
+     * Two with different pump numbers are two boluses, however close (#326). An extended bolus the history has by its number is that bolus,
+     * whenever the pump says it was, once what was given and what is to come make all the pump says it gave (#324). Any other with
+     * one number over [SAME_BOLUS] apart counts twice: too much insulin counted is the safe way to be wrong.
      */
     private fun SuggestionInputs.counting(last: LastBolus): SuggestionInputs {
         val b = (last as? LastBolus.Delivered)?.bolus?.takeIf { it.time <= now } ?: return this
         fun another(it: Bolus) = it.pumpId != null && b.pumpId != null && it.pumpId != b.pumpId
-        if (boluses.any { Duration.between(it.time, b.time).abs() <= SAME_BOLUS && !another(it) }) return this
+        if (boluses.any { !it.later && Duration.between(it.time, b.time).abs() <= SAME_BOLUS && !another(it) }) return this
+        val same = boluses.filter { it.pumpId != null && it.pumpId == b.pumpId }
+        val extended = same.any { !it.later } && (same.any { it.later } || toCome > 0)
+        if (extended && same.sumOf { it.units } + toCome > b.units - SAME_AMOUNT) return this
         return copy(boluses = (boluses + b).sortedBy { it.time })
     }
 
@@ -656,6 +660,9 @@ class Suggestions(
 
         /** How long after one [look] the next is wanted. */
         private val LOOK_EVERY: Duration = Duration.ofSeconds(30)
+
+        /** Two readings of one bolus's units differ by less. */
+        private const val SAME_AMOUNT = 0.005
 
         /** The pump's last bolus and a history row this close together are the same bolus, unless their pump numbers differ. */
         private val SAME_BOLUS: Duration = Duration.ofSeconds(120)

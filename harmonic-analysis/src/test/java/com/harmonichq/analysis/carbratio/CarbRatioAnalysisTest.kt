@@ -30,7 +30,7 @@ class CarbRatioAnalysisTest {
             "cgm_readings" -> meals.map { it.day }.distinct().flatMap { day -> (0..720 step 5).map { listOf("${at(day, it)}", glucose(day, it)) } }
             "profile_settings" -> listOf(listOf("${at(-200)}", 0L, "", 0L, ratios, null, null, null, null))
             "bolus_events" -> meals.map { meal ->
-                arrayOfNulls<Any?>(18).also { it[0] = "${at(meal.day, meal.minute)}"; it[1] = "Completed"; it[2] = meal.units; it[4] = meal.carbs; it[5] = 120.0; it[15] = meal.set }.toList()
+                arrayOfNulls<Any?>(19).also { it[0] = "${at(meal.day, meal.minute)}"; it[1] = "Completed"; it[2] = meal.units; it[4] = meal.carbs; it[5] = 120.0; it[15] = meal.set }.toList()
             }
             "carb_entries" -> entries
             "prompt_responses" -> answers

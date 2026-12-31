@@ -36,7 +36,7 @@ DAYS = {
     "2026-11-13": "the day after one with no reading",
     "2026-11-15": "neither reading nor delivery",
     "2026-11-17": "five hours with no delivery recorded, a suspend with no rate of its own",
-    "2026-11-19": "an extended bolus, one cut short, one from before the pump gave settings and parts",
+    "2026-11-19": "a bolus cut short, one from before the pump gave settings and parts",
     "2026-11-20": "a low that runs over midnight",
     "2026-11-21": "the other half of it",
     "2026-11-25": "a move three hours east",
@@ -210,10 +210,10 @@ def _lived_day(store: str, iso: str, cgm: list, basal: list) -> None:
 
 
 def _pumps_own_boluses(store: str) -> None:
-    """The kinds of bolus the pump gives that the base history has none of."""
+    """The kinds of bolus the pump gives that the base history has none of. None is extended: Python counts only the part at once (#324)."""
     records = (
-        _bolus(20_000_000, _at("2026-11-19 12:30:00"), 5.2, 60, options=1, food=5.2, ratio=10000, isf=40, target=110, percent=60, minutes=120, override=0)
-        + _bolus(20_000_010, _at("2026-11-26 19:10:00"), 6.4, 64, options=1, food=6.4, ratio=10000, isf=40, target=110, percent=50, minutes=180, override=0)
+        _bolus(20_000_000, _at("2026-11-19 12:30:00"), 5.2, 60, options=0, food=5.2, ratio=10000, isf=40, target=110, override=0)
+        + _bolus(20_000_010, _at("2026-11-26 19:10:00"), 6.4, 64, options=0, food=6.4, ratio=10000, isf=40, target=110, override=0)
         + _bolus(20_000_020, _at("2026-11-19 16:00:00"), 3.0, 30, options=0, food=3.0, ratio=10000, isf=40, target=110, delivered=1.15, override=0)
         + _bolus(20_000_030, _at("2026-11-22 15:00:00"), 2.0, options=2, isf=40, target=110, override=0)
         + _bolus(20_000_040, _at("2026-11-23 13:20:00"), 6.0, 45, options=0, food=4.5, correction=0.4, ratio=10000, isf=40, target=110, iob=1.3)
@@ -226,8 +226,8 @@ def _pumps_own_boluses(store: str) -> None:
                               "description": "Standard", "completion": "Completed", "insulin": 1.8, "requested_insulin": 1.8, "carbs": 18.0,
                               "extended_bolus": "0"},
                              {"seq_num": 20_000_051, "request_time": "2026-11-20 13:00:00", "bolex_start_time": "2026-11-20 13:05:00",
-                              "description": "Extended", "completion": "Completed", "insulin": 2.5, "requested_insulin": 2.5, "carbs": 50.0,
-                              "extended_bolus": "1", "bolus_options": 1, "standard_percent": 50, "extended_duration": 90}])
+                              "description": "Standard", "completion": "Completed", "insulin": 2.5, "requested_insulin": 2.5, "carbs": 50.0,
+                              "extended_bolus": "0"}])
 
 
 def _app_boluses(store: str, boluses: list) -> None:

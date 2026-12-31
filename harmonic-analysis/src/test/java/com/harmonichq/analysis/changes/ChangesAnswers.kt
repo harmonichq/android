@@ -86,7 +86,7 @@ private class Restless(private val seed: Int) {
             "bolus_events" -> List(100) { day -> listOf(420, 750, 1110, 1300).map { day * 1440 + it } }.flatten().map { m ->
                 val of = programmed(m)
                 val bolus = mapOf(0 to "${start + m.minutes}", 1 to "Completed", 2 to 4.0, 4 to 40.0, 14 to of[Parameter.CORRECTION_FACTOR], 15 to of[Parameter.CARB_RATIO], 16 to of[Parameter.TARGET], 17 to m.toLong())
-                List(18) { bolus[it] }
+                List(19) { bolus[it] }
             }
             "profile_settings" -> (55 * 1440 until 144000 step 180).map { m ->
                 val segments = at(m).mapIndexed { i, of -> "[${i * 360}, ${of[Parameter.BASAL_RATE]}, ${of[Parameter.CORRECTION_FACTOR]!!.toInt()}, ${of[Parameter.CARB_RATIO]}, ${of[Parameter.TARGET]!!.toInt()}]" }
@@ -180,7 +180,7 @@ private fun steady(better: Boolean): List<Any?> {
             "bolus_events" -> (0 until 80).map { day ->
                 val bolus = mapOf(0 to "${start + day.days + 720.minutes}", 1 to "Completed", 2 to 4.0, 4 to 40.0, 5 to if (day % 2 == 1) 100.0 + day else null,
                     14 to if (day < 40) 50.0 else 45.0, 15 to if (day < 40) 10.0 else 9.0, 17 to day.toLong())
-                List(18) { bolus[it] }
+                List(19) { bolus[it] }
             }
             "profile_settings" -> listOf(settings(start - 1.days, 0.8, 50, 10.0, 110), settings(read, 0.7, 45, 9.0, 100), settings(start + 60.days, 0.7, 45, 9.0, 110))
             else -> emptyList()

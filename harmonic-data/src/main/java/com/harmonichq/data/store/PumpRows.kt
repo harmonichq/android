@@ -27,6 +27,9 @@ internal class PumpRows private constructor(
         private val COMPLETION = mapOf(0L to "User Aborted", 1L to "Terminated by Alarm", 2L to "Terminated by Malfunction", 3L to "Completed",
             5L to "Bolus rejected", 6L to "Aborted by PLGS")
 
+        /** The pump's word for a bolus that still runs. */
+        private const val RUNNING = 1L
+
         /** The pump writes its basal every five minutes. A longer gap is time it told nothing of, so no rate counts for over twice that. */
         private const val BASAL_EVERY = 5.0
         private const val BASAL_AT_MOST = 10.0
@@ -39,7 +42,7 @@ internal class PumpRows private constructor(
             val (first, second, third) = (1..3).map(::requests)
             return PumpRows(
                 basal(events.filter { it["name"] == "LidBasalDelivery" }),
-                events.filter { it["name"] == "LidBolusCompleted" }.map { e -> e.whole("bolusId").let { bolus(e, first[it], second[it], third[it]) } },
+                boluses(events) { e -> e.whole("bolusId").let { bolus(e, first[it], second[it], third[it]) } },
                 events.filter { it["name"] in READINGS }.map(::reading),
                 events.filter { it["name"] == "LidBgReadingTaken" }
                     .map { mapOf("seq_num" to it.whole("seqNum")!!, "t" to time(it), "iob" to it.number("iob"), "event_id" to "81") },
@@ -81,6 +84,31 @@ internal class PumpRows private constructor(
             "type" to "EGV",
         )
 
+        /**
+         * A row for each bolus. The pump writes the end of what it gave at once, and an extended bolus's later part goes with it (#324): while
+         * it runs the row has what was given so far, up to the pump's last word of it, and no completion. One with nothing at once is stored under
+         * the one record of its later part's start, so that events cut off in the middle of it make no second row.
+         */
+        private fun boluses(events: List<Map<String, Any?>>, row: (Map<String, Any?>) -> MutableMap<String, Any?>): List<MutableMap<String, Any?>> {
+            fun named(name: String) = events.filter { it["name"] == name }
+            val progress = named("LidBolusDelivery").filter { it.whole("requestedLater")!! > 0 }.sortedBy { it.whole("seqNum") }.associateBy { it.whole("bolusId") }
+            val ends = named("LidBolexCompleted").associateBy { it.whole("bolusId") }
+            fun allLater(e: Map<String, Any?>) = progress[e.whole("bolusId")]?.whole("requestedNow") == 0L
+            return (named("LidBolusCompleted").filterNot(::allLater) + named("LidBolexActivated").filter(::allLater)).map { e -> row(e).also { whole(it, progress[e.whole("bolusId")], ends[e.whole("bolusId")]) } }
+        }
+
+        /** Adds an extended bolus's later part to its [row], from the pump's last word on its [progress] and its [end]. */
+        private fun whole(row: MutableMap<String, Any?>, progress: Map<String, Any?>?, end: Map<String, Any?>?) {
+            val last = end ?: progress ?: return
+            val atOnce = row["insulin"] as Double? ?: 0.0
+            row["insulin"] = if (end != null) atOnce + end.number("insulinDelivered")!! else maxOf(atOnce, progress!!.number("deliveredTotal")!! / 1000)
+            row["requested_insulin"] = if (progress != null) (progress.whole("requestedNow")!! + progress.whole("requestedLater")!!) / 1000.0
+            else (row["requested_insulin"] as Double? ?: 0.0) + end!!.number("insulinRequested")!!
+            if (end != null) row["completion"] = COMPLETION[end.whole("completionStatusRaw")] else if (progress!!.whole("statusRaw") == RUNNING) row["completion"] = null
+            row["completion_t"] = time(last)
+            row["extended"] = 1L
+        }
+
         private fun bolus(end: Map<String, Any?>, first: Map<String, Any?>?, second: Map<String, Any?>?, third: Map<String, Any?>?): MutableMap<String, Any?> {
             val carbs = first?.number("carbAmount")?.takeIf { it > 0 }
             return linkedMapOf(
@@ -93,7 +121,7 @@ internal class PumpRows private constructor(
                 "carbs" to carbs,
                 "bg" to first?.number("bg")?.takeIf { it > 0 },
                 "user_override" to second?.whole("userOverrideRaw"),
-                "extended" to 0L, // The engine never sets it from pump events; [bolus_options] says so.
+                "extended" to 0L, // 1 once its later part is in it ([whole]). With [bolus_options] of an extended one, 0 says that part is not known.
                 "completion_t" to time(end),
                 "bolus_options" to second?.whole("optionsRaw"),
                 "correction_insulin" to third?.number("correctionBolusSize"),

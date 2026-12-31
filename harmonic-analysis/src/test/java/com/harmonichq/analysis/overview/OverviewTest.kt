@@ -117,7 +117,7 @@ class OverviewTest {
             .bolus("2026-12-20 10:00:00", 5.0, "food_insulin" to 1.0, "user_override" to 1, "bolus_options" to 2, "carbs" to 10.0)
             // Control-IQ's own is its own whatever its mark says.
             .bolus("2026-12-21 10:00:00", 2.0, "user_override" to 1, "bolus_options" to 3)
-            .bolus("2026-12-21 11:00:00", 1.0, "food_insulin" to 1.0, "bolus_options" to 1)
+            .bolus("2026-12-21 11:00:00", 1.0, "food_insulin" to 1.0, "bolus_options" to 5)
             .add("carb_entries", "t" to "2026-12-22 08:00:00", "grams" to 7.0, "certainty" to "exact", "source" to "manual", "created_at" to "2026-12-22 08:00:00")
             .add("carb_entries", "t" to "2026-12-17 08:00:00", "grams" to 9.0, "certainty" to "exact", "source" to "manual", "created_at" to "2026-12-17 08:00:00")
             .insulin()
@@ -131,7 +131,7 @@ class OverviewTest {
     @Test
     fun aBolusFromTheAppIsStandardAndNotAChangedOneAndACodeUnknownIsInNoRow() {
         val insulin = store().bolus("2026-12-20 09:00:00", 4.0, "food_insulin" to 4.0, "user_override" to 1, "bolus_options" to 4)
-            .bolus("2026-12-20 10:00:00", 1.0, "bolus_options" to 6).bolus("2026-12-20 11:00:00", 3.0, "bolus_options" to 5).insulin()
+            .bolus("2026-12-20 10:00:00", 1.0, "bolus_options" to 6).bolus("2026-12-20 11:00:00", 3.0, "bolus_options" to 7).insulin()
         assertEquals(listOf(4.0, 0.0, 0.0, 1.0), units(insulin, "by_method", "standard", "extended", "quick", "control_iq"))
         assertEquals(listOf(4.0, 3.0, 0.0, 1.0), units(insulin, "by_type", "food", "correction", "override", "control_iq"))
         assertEquals(8.0, insulin.at("bolus.units"))

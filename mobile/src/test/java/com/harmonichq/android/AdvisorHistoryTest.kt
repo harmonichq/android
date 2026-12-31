@@ -29,7 +29,10 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogTable
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse.EGVStatus
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -126,6 +129,52 @@ class AdvisorHistoryTest {
         repeat(2) { b[16 + it] = (mgdl shr (8 * it)).toByte() }
         repeat(4) { b[18 + it] = (sensor shr (8 * it)).toByte() }
         item(sid, seq, 428, min(0), b)
+    }
+
+    /** Of extended bolus 78, in thousandths of a unit, [now] of it at once and [later] of it over two hours: all it has given by [at]. */
+    private fun progress(seq: Long, at: Instant, now: Int, later: Int, given: Int, running: Boolean = true) =
+        item(7, seq, 280, at, BolusDeliveryHistoryLog.buildCargo(wall(at), seq, 78, if (running) 1 else 0, 2, 0, 78, now, later, 0, 120, given))
+
+    private fun log() = AdvisorHistory.log(app).since(LocalDateTime.ofInstant(min(-300), pumpOffset))
+
+    /** #324: what it gave at once and each piece of the rest at its own time, with what it is still to give. */
+    @Test
+    fun anExtendedBolusIsReadAsItIsGiven() {
+        fun first(units: Float) = item(7, 510, 20, min(-60), BolusCompletedHistoryLog(wall(min(-60)), 510, 3, 78, units, units, units).cargo)
+        val asked = item(7, 509, 64, min(-61), BolusRequestedMsg1HistoryLog(wall(min(-61)), 509, 78, 1, true, 45, 142, 0.5f, 9_000L).cargo)
+        fun bolus(given: Double, toCome: Double) = PumpRecord(PumpRecord.Kind.BOLUS, wall(min(-60)), 2.0, requested = 5.0, carbs = 45.0, bolusId = 78, extended = PumpRecord.Extended(given, toCome))
+        fun later(minute: Long, units: Double) = PumpRecord(PumpRecord.Kind.LATER, wall(min(minute)), units, bolusId = 78)
+        keep(asked, first(2f), progress(511, min(-60), 2000, 3000, 2000), progress(512, min(-55), 2000, 3000, 2125), progress(513, min(-50), 2000, 3000, 2250))
+        assertEquals(mapOf(510L to bolus(2.25, 2.75), 512L to later(-55, 0.125), 513L to later(-50, 0.125)), log())
+
+        // Stopped: its end and the pump's last word are in the same second, and count once.
+        keep(item(7, 514, 21, min(-48), BolexCompletedHistoryLog(wall(min(-48)), 514, 0, 78, 0f, 0.5f, 3f).cargo), progress(515, min(-48), 2000, 3000, 2500, running = false))
+        assertEquals(mapOf(510L to bolus(2.5, 0.0), 512L to later(-55, 0.125), 513L to later(-50, 0.125), 514L to later(-48, 0.25)), log())
+    }
+
+    @Test
+    fun anExtendedBolusWithNothingAtOnceIsKnownByTheStartOfItsLaterPart() {
+        keep(item(7, 520, 59, min(-10), BolexActivatedHistoryLog(wall(min(-10)), 520, 78, 0, 0f, 2f).cargo), progress(521, min(-10), 0, 2000, 0), progress(522, min(-5), 0, 2000, 83))
+        val start = PumpRecord(PumpRecord.Kind.BOLUS, wall(min(-10)), 0.0, requested = 2.0, bolusId = 78, extended = PumpRecord.Extended(0.083, 2 - 0.083))
+        assertEquals(mapOf(520L to start, 522L to PumpRecord(PumpRecord.Kind.LATER, wall(min(-5)), 0.083, bolusId = 78)), log())
+    }
+
+    /** After an outage the pump's newest records are fetched first. */
+    @Test
+    fun anExtendedBolusWhoseStartIsNotFetchedYetCountsFromItsFirstRecord() {
+        keep(progress(513, min(-50), 2000, 3000, 2250), progress(514, min(-45), 2000, 3000, 2375))
+        val first = PumpRecord(PumpRecord.Kind.BOLUS, wall(min(-50)), 2.25, requested = 5.0, bolusId = 78, extended = PumpRecord.Extended(2.375, 2.625))
+        assertEquals(mapOf(513L to first, 514L to PumpRecord(PumpRecord.Kind.LATER, wall(min(-45)), 0.125, bolusId = 78)), log())
+
+        // Only its last two records: the end of the later part, then the whole of it.
+        runBlocking(Dispatchers.IO) { HistoryLogDatabase.getDatabase(app).clearAllTables() }
+        keep(item(7, 540, 21, min(-20), BolexCompletedHistoryLog(wall(min(-20)), 540, 3, 78, 0f, 3f, 3f).cargo), progress(541, min(-20), 2000, 3000, 5000, running = false))
+        assertEquals(5.0, log().values.sumOf { it.amount }, 1e-9)
+
+        // Nothing at once, and only the end of that nothing.
+        runBlocking(Dispatchers.IO) { HistoryLogDatabase.getDatabase(app).clearAllTables() }
+        keep(item(7, 550, 20, min(-15), BolusCompletedHistoryLog(wall(min(-15)), 550, 3, 78, 0f, 0f, 0f).cargo), progress(552, min(-5), 0, 2000, 250))
+        assertEquals(listOf(0.25 to PumpRecord.Extended(0.25, 1.75)), log().values.map { it.amount to it.extended })
     }
 
     private fun inputs() = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true, carbs = true), clock())

@@ -51,9 +51,7 @@ PREFS = "shared_prefs/harmonic-data.xml"
 GLUCOSE_MARK = "shared_prefs/harmonic-glucose-mark.xml"
 
 # The gaps that have an issue, by the kind's name below.
-KNOWN = {
-    "extended boluses, whole": 324,
-}
+KNOWN = {}
 
 _2008 = datetime(2008, 1, 1)
 _1970 = datetime(1970, 1, 1)
@@ -190,11 +188,23 @@ class Copy:
 
 
 def boluses(copy):
-    """The pump's completed boluses, each with what its request records say, by sequence number."""
-    asked, done = {}, {}
-    for seq, kind, cargo, at, added in copy.records(20, 55, 64, 65, 66):
-        if kind == 20:
-            done[seq] = dict(id=u16(cargo, 12), delivered=f32(cargo, 18), at=at, added=added)
+    """The pump's completed boluses, each with what its request records say, by sequence number. An extended one has all
+    that it gave so far, and one with nothing at once goes by the start of its later part (#324)."""
+    asked, done, later, progress, ended = {}, {}, {}, {}, {}
+    for seq, kind, cargo, at, added in copy.records(20, 21, 55, 59, 64, 65, 66, 280):
+        if kind in (20, 21):
+            of = dict(id=u16(cargo, 12), delivered=f32(cargo, 18), at=at, added=added)
+            if kind == 20:
+                done[seq] = of
+            else:
+                ended[of["id"]] = of
+            continue
+        if kind == 59:
+            later[seq] = dict(id=u16(cargo, 10), delivered=0, at=at, added=added)
+            continue
+        if kind == 280:
+            if u16(cargo, 18):
+                progress[u16(cargo, 10)] = dict(at_once=u16(cargo, 16), given=u16(cargo, 24) / 1000, added=added)
             continue
         of = asked.setdefault(u16(cargo, 10), {})
         if kind == 55:
@@ -205,6 +215,13 @@ def boluses(copy):
             of["options"] = cargo[12]
         else:
             of["split"] = True
+    all_later = {id for id, p in progress.items() if not p["at_once"]}
+    done = {seq: b for seq, b in done.items() if b["id"] not in all_later} | {seq: b for seq, b in later.items() if b["id"] in all_later}
+    for b in done.values():
+        end, so_far = ended.get(b["id"]), progress.get(b["id"])
+        if end or so_far:
+            b.update(delivered=b["delivered"] + end["delivered"] if end else max(b["delivered"], so_far["given"]),
+                     added=max(r["added"] for r in (b, end, so_far) if r), extended=True)
     return {seq: {**asked.get(b["id"], {}), **b} for seq, b in done.items()}
 
 
@@ -251,11 +268,12 @@ def checks(copy, reached_before):
     known = [s for s in whole if pump[s].get("on_board") is not None]
     out.append(kind("boluses with their on board", added(known), lambda s: close(stored[s]["pump_iob"], pump[s]["on_board"], 0.1)))
 
-    extended = {r["seq_num"]: r for r in stored.values() if (r["standard_percent"] or 100) < 100 and r["completion"] == "Completed"}
-    out.append(kind("extended boluses, whole", dict.fromkeys(extended), lambda s: (extended[s]["insulin"] or 0) >= (extended[s]["food_insulin"] or 0) + (extended[s]["correction_insulin"] or 0) - 0.05))
+    # Whether their later part is in them. How much they gave is compared with the rest's.
+    extended = [s for s in pump if s in stored and pump[s].get("extended")]
+    out.append(kind("extended boluses, whole", added(extended), lambda s: stored[s]["extended"] == 1, synced))
 
     given = [s for s in pump if s in stored and pump[s]["delivered"] > 0]
-    out.append(kind("boluses Overview can file", added(given), lambda s: stored[s]["bolus_options"] in (0, 1, 2, 3, 4, 6)))
+    out.append(kind("boluses Overview can file", added(given), lambda s: stored[s]["bolus_options"] in (0, 1, 2, 3, 4, 5, 6)))
 
     # A pre-bolus has no carbs either, and is for food; so is a suggestion that all went below the usual target after one (#399). One he typed where the panel worked out none corrects nothing.
     starts = {r["id"] for r in copy.json_lines(PRE_BOLUSES) if r.get("kind") == "start"}

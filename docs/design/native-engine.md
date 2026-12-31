@@ -193,7 +193,7 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 **Histories**
 
-* **Made up, in the repo.** `made_up_history.py` already makes a history at real volume. It grows to cover clock changes, missing data, extended boluses, false lows, a setting change with its follow-up, and each phone fix. The Python answers are saved beside it, so the check outlives Python. `made_up_cases.py` writes it and says which day has what. `./gradlew :harmonic-data:saveAnswers` saves it with Python's answers for three moments, in `harmonic-analysis/src/test/resources/saved`. A test fails when Python no longer gives the saved answers.
+* **Made up, in the repo.** `made_up_history.py` already makes a history at real volume. It grows to cover clock changes, missing data, false lows, a setting change with its follow-up, and each phone fix. The Python answers are saved beside it, so the check outlives Python. `made_up_cases.py` writes it and says which day has what. `./gradlew :harmonic-data:saveAnswers` saves it with Python's answers for three moments, in `harmonic-analysis/src/test/resources/saved`. A test fails when Python no longer gives the saved answers.
 * **Connor's own, on this Mac only.** It is compared at the latest day and at earlier cut-off days, so that one history gives many cases. The tool prints which fields differ and never prints values. Nothing from it is committed.
 
 **Not in the made-up history yet.** Each is added by the piece that first needs it:
@@ -228,10 +228,11 @@ Kotlin's writer differs from Python's in five ways, all on purpose:
 
   No answer that the app reads differs in the made-up history. Two of the pieces do: `causes` for 14 lows and `detectors` for two rows. `OnPurpose.kt` names them one by one, and the test fails on any other difference. `compareEngines` knows none of them, so on another history it can end with an error where these rules matter.
 
+**An extended bolus counts whole, on purpose.** Python counted only the part given at once, spread over the whole time ([ADR 324](../adr/adr-324-extended-boluses.md)). So the made-up history has none, and `compareEngines` finds differences on a history that does.
+
 **Known problems, copied as they are**
 
 * A carb ratio change never gets Better or Worse ([#311](https://github.com/harmonichq/android/issues/311)). The figure it is judged by is in no comparison.
-* An extended bolus counts only its immediate part ([#324](https://github.com/harmonichq/android/issues/324)).
 * Carbs and answers entered after the newest reading are ignored until the next reading.
 * An answered question can come back until the next write.
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
@@ -298,4 +299,4 @@ It waits until piece 21 has been in daily use for two weeks, with no difference 
 
 ## Decision
 
-**Changes to the analysis are on hold until piece 21, except a fix that affects safety.** The coordinator decided this on 2026-12-23. Connor was told, and can call it off. The two open problems above, #311 and #324, wait. The alternative was to keep fixing, write each fix in both languages, and accept a longer port.
+**Changes to the analysis are on hold until piece 21, except a fix that affects safety.** The coordinator decided this on 2026-12-23. Connor was told, and can call it off. The open problem above, #311, waits. #324 affects suggested doses and is fixed in Kotlin alone. The alternative was to keep fixing, write each fix in both languages, and accept a longer port.

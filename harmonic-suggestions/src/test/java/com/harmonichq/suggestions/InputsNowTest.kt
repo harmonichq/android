@@ -136,6 +136,59 @@ class InputsNowTest {
         assertEquals(both, pump.inputs(winter).getOrThrow().carbs)
     }
 
+    /** Ten units asked for with 60 g, four at once and the rest over two hours, a twenty-fourth of it every five minutes, as the log has it [minutes] in (#324). */
+    private fun Pump.extended(began: Instant, minutes: Long, runs: Boolean): Long {
+        val given = 4.0 + minutes / 5 * 0.25
+        val first = 2000L
+        log[first] = PumpRecord(PumpRecord.Kind.BOLUS, wall(began), 4.0, requested = 10.0, carbs = 60.0, bolusId = 77, extended = PumpRecord.Extended(given, if (runs) 10.0 - given else 0.0))
+        for (i in 1..minutes / 5) log[first + i] = PumpRecord(PumpRecord.Kind.LATER, wall(began.min(5 * i)), 0.25, bolusId = 77)
+        return first
+    }
+
+    @Test
+    fun anExtendedBolusCountsWhenItWasGivenAndTheRestAsStillToCome() {
+        val pump = pump(winter)
+        val began = winter.min(-60)
+        val seq = pump.extended(began, 60, runs = true)
+        val running = pump.inputs(winter).getOrThrow()
+        assertEquals(listOf(Bolus(began, 4.0, 77)) + (1L..12L).map { Bolus(began.min(5 * it), 0.25, 77, later = true) }, running.boluses)
+        assertEquals(3.0, running.toCome, 1e-9)
+        assertEquals("all of its carbs, as all of its insulin counts", listOf(Carbs(began, 60.0, CarbSource.WITH_BOLUS)), running.carbs)
+        // The store was written ten minutes ago, or now, or not since the part at once.
+        for (units in listOf(6.5, 7.0, 4.0)) {
+            run("insert or replace into bolus_events values ($seq, '2026-12-21 14:00:00', $units, 60.0, 10.0)")
+            assertEquals(running, pump.inputs(winter).getOrThrow())
+        }
+        run("insert or replace into bolus_events values ($seq, '2026-12-21 14:00:00', 7.1, 60.0, 10.0)")
+        assertEquals("more than the pump gave", "Could not read the pump's history", pump.inputs(winter).why())
+        run("delete from bolus_events")
+
+        // Stopped halfway.
+        pump.extended(began, 60, runs = false)
+        val stopped = pump.inputs(winter).getOrThrow()
+        assertEquals(running.boluses to 0.0, stopped.boluses to stopped.toCome)
+        assertEquals(listOf(Carbs(began, 60.0, CarbSource.WITH_BOLUS, 0.7)), stopped.carbs)
+
+        // All of it later, and none of it yet.
+        pump.log.clear()
+        pump.log[seq] = PumpRecord(PumpRecord.Kind.BOLUS, pump.wall(winter.min(-3)), 0.0, requested = 2.0, carbs = 20.0, bolusId = 78, extended = PumpRecord.Extended(0.0, 2.0))
+        val justBegun = pump.inputs(winter).getOrThrow()
+        assertEquals(listOf(Bolus(winter.min(-3), 0.0, 78)) to 2.0, justBegun.boluses to justBegun.toCome)
+        assertEquals("its carbs with its insulin", listOf(Carbs(winter.min(-3), 20.0, CarbSource.WITH_BOLUS)), justBegun.carbs)
+    }
+
+    /** The pump may tell of its start or its end, and of any part of its units: its number says which it is. */
+    @Test
+    fun thePumpsLastBolusIsTheExtendedOneWithItsNumber() {
+        val pump = pump(winter)
+        val began = winter.min(-60)
+        pump.extended(began, 60, runs = true)
+        for ((at, units) in listOf(began to 4.0, began to 10.0, winter to 7.0, winter to 3.0)) {
+            assertEquals(LastBolus.Delivered(Bolus(began, units, 77)), SuggestionHistory.lastBolus(pump.wall(at), units, { pump.log }, pump.clock, winter, 77))
+        }
+        assertEquals(LastBolus.Delivered(Bolus(winter.min(-1), 1.0, 78)), SuggestionHistory.lastBolus(pump.wall(winter.min(-1)), 1.0, { pump.log }, pump.clock, winter, 78))
+    }
+
     /** What Harmonic's forecast is defined on. */
     @Test
     fun aStoppedBolusAndTheProfilesRateComeWithTheirRecords() {

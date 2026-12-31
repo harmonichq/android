@@ -56,7 +56,7 @@ class Phone:
         self.store = sqlite3.connect(self.path(check_records.STORE))
         self.store.executescript("""
             CREATE TABLE bolus_events (seq_num, t, completion, insulin, carbs, bolus_options, food_insulin, correction_insulin,
-                                       pump_iob, standard_percent, isf, target_bg, carb_ratio);
+                                       pump_iob, standard_percent, isf, target_bg, carb_ratio, extended);
             CREATE TABLE basal_events (seq_num, t, basal_rate, profile_basal_rate);
             CREATE TABLE pump_events (seq_num, t);
             CREATE TABLE cgm_readings (t, bg);
@@ -106,8 +106,21 @@ class Phone:
         self.record(66, at - 20, h10=id_, f14=3)
         self.record(55, at - 10, h10=id_, f14=1.5, f18=3)
         seq = self.record(20, at, h12=id_, f14=4.5, f18=3, f22=3)
-        self.store.execute("INSERT INTO bolus_events VALUES (?,?,'Completed',3,?,?,3,0,1.5,100,40,110,10)", (seq, wall(at), carbs, options))
+        self.store.execute("INSERT INTO bolus_events VALUES (?,?,'Completed',3,?,?,3,0,1.5,100,40,110,10,0)", (seq, wall(at), carbs, options))
         return seq
+
+    def extended(self, id_, at, now, later, minutes, runs=False):
+        """An extended bolus with a later part of an hour, [minutes] of it given, as the store should have it."""
+        given = later * minutes / 60
+        seq = self.record(20, at, h12=id_, f18=now, f22=now) if now else None
+        start = self.record(59, at, h10=id_, f18=later)
+        for minute in range(0, minutes + 1, 5):
+            done = minute == minutes and not runs
+            if done:
+                self.record(21, at + 60 * minute, h12=id_, f18=given, f22=later)
+            self.record(280, at + 60 * minute, h10=id_, b12=0 if done else 1, h16=int(now * 1000), h18=int(later * 1000), h24=round((now + later * minute / 60) * 1000))
+        self.store.execute("INSERT INTO bolus_events VALUES (?,?,?,?,NULL,1,3,0,1.5,40,40,110,10,1)", (seq or start, wall(at), None if runs else "Completed", now + given))
+        return seq or start
 
     def request(self, id_, kind, at, outcome, pump_bolus="", delivered=""):
         self.requests.append("\t".join(["3", id_, kind, str(epoch(at)), outcome, "300", "12", "", pump_bolus, "true", delivered, "false", "", "false"]))
@@ -199,12 +212,20 @@ class CheckRecords(unittest.TestCase):
         self.phone.store.execute("UPDATE bolus_events SET carb_ratio = NULL WHERE carbs = 40")
         self.assertEqual(self.phone.check(), 1, self.phone.said)
 
+    def test_324_an_extended_bolus_without_its_later_part(self):
+        seqs = [self.phone.extended(11, START + 600, 2, 3, 60), self.phone.extended(12, START + 1500, 0, 2, 30), self.phone.extended(13, START + 3000, 1, 1, 20, runs=True)]
+        self.assertEqual(self.phone.check(), 0, self.phone.said)
+        self.assertEqual(["3", "3"], self.phone.line("extended boluses, whole").split()[3:5])
+        self.phone.store.execute("UPDATE bolus_events SET extended = 0, insulin = 2 WHERE seq_num = ?", seqs[:1])
+        self.assertEqual(self.phone.check(), 1, self.phone.said)
+        for kind in ("boluses", "extended boluses, whole"):
+            self.assertIn("NEW GAP", self.phone.line(kind))
+
     def test_every_other_gap(self):
         for kind, issue, spoil in (
             ("boluses", None, "DELETE FROM bolus_events WHERE carbs = 40"),
             ("boluses", None, "UPDATE bolus_events SET insulin = 2 WHERE carbs = 40"),
             ("boluses", None, "UPDATE bolus_events SET t = datetime(t, '+1 hour') WHERE carbs = 40"),
-            ("extended boluses, whole", 324, "UPDATE bolus_events SET standard_percent = 50, insulin = insulin, food_insulin = 6 WHERE carbs = 40"),
             ("boluses with their on board", None, "UPDATE bolus_events SET pump_iob = 0 WHERE carbs = 40"),
             ("programmed basal rates", None, "UPDATE basal_events SET profile_basal_rate = NULL WHERE seq_num = 1001"),
             ("settings that name a real profile", None, "UPDATE profile_settings SET active_idp = 2562"),
@@ -230,7 +251,7 @@ class CheckRecords(unittest.TestCase):
         self.phone.bolus(3, START + 3000, 25, options=4)
         self.phone.check()
         self.assertNotIn("NEW GAP", self.phone.line("boluses Overview can file"))
-        self.phone.bolus(4, START + 3500, 25, options=5)
+        self.phone.bolus(4, START + 3500, 25, options=7)
         self.assertGap("boluses Overview can file")
 
     def test_a_bolus_the_app_sent_that_is_not_in_the_pumps_history(self):

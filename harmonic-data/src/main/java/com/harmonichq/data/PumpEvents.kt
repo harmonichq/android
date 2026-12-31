@@ -3,8 +3,11 @@ package com.harmonichq.data
 import com.harmonichq.clock.PumpClock
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BGHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusActivatedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg2HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg3HistoryLog
@@ -39,13 +42,13 @@ import java.util.IdentityHashMap
  */
 object PumpEvents {
     /** The pump history types the engine reads, by pumpX2's (and the pump's) type id. */
-    val TYPE_IDS: List<Int> = listOf(279, 256, 399, 372, 16, 20, 64, 65, 66, 55, 33, 61, 63, 11, 229)
+    val TYPE_IDS: List<Int> = listOf(279, 256, 399, 372, 16, 20, 64, 65, 66, 55, 59, 280, 21, 33, 61, 63, 11, 229)
 
     /** Of those, a bolus's three request records and its start. They are read only together with its completion. */
     val BOLUS_REQUEST_TYPE_IDS: List<Int> = listOf(64, 65, 66, 55)
 
-    /** A bolus's requests, its start and its completion. */
-    val BOLUS_TYPE_IDS: List<Int> = BOLUS_REQUEST_TYPE_IDS + 20
+    /** A bolus's requests, its start and its completion, and what an extended one's later part adds: its start, how far it is and its end (#324). */
+    val BOLUS_TYPE_IDS: List<Int> = BOLUS_REQUEST_TYPE_IDS + listOf(20, 59, 280, 21)
 
     /**
      * The record for one pump event: `name`, `seqNum`, `pumpTimeSec` (seconds since 2008 on
@@ -122,6 +125,21 @@ object PumpEvents {
             is BolusActivatedHistoryLog -> "LidBolusActivated" to mapOf(
                 "bolusId" to log.bolusId,
                 "iob" to exact(log.iob),
+            )
+            // These three are not the engine's either: `PumpRows` makes an extended bolus whole of them (#324).
+            is BolexActivatedHistoryLog -> "LidBolexActivated" to mapOf("bolusId" to log.bolusId)
+            is BolusDeliveryHistoryLog -> "LidBolusDelivery" to mapOf(
+                "bolusId" to log.bolusID,
+                "statusRaw" to log.bolusDeliveryStatusId,
+                "requestedNow" to log.requestedNow,
+                "requestedLater" to log.requestedLater,
+                "deliveredTotal" to log.deliveredTotal,
+            )
+            is BolexCompletedHistoryLog -> "LidBolexCompleted" to mapOf(
+                "bolusId" to log.bolusId,
+                "completionStatusRaw" to log.completionStatusId,
+                "insulinDelivered" to exact(log.insulinDelivered),
+                "insulinRequested" to exact(log.insulinRequested),
             )
             is CartridgeFilledHistoryLog -> "LidCartridgeFilled" to emptyMap()
             is CannulaFilledHistoryLog -> "LidCannulaFilled" to emptyMap()

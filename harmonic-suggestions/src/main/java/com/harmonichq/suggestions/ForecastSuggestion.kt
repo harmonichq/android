@@ -16,7 +16,7 @@ sealed interface ForecastAnswer {
         val lowest: Double,
         /** The insulin [lowest] calls for less [bolusInsulinActing], plus [missedBasal], in units: under zero when more is acting than that. */
         val needed: Double,
-        /** In units. */
+        /** In units, with what an extended bolus is still to give. */
         val bolusInsulinActing: Double,
         /** The forecasts 5, 10 and so on to 120 minutes ahead, in mg/dL. */
         val line: List<Double>,
@@ -26,7 +26,7 @@ sealed interface ForecastAnswer {
         val target: Double,
         /** As used, in mg/dL per unit. */
         val correctionFactor: Double,
-        /** The pump's On board is at or over Max on board. */
+        /** The pump's On board, with what an extended bolus is still to give, is at or over Max on board. */
         val atMaxOnBoard: Boolean,
         /** The newest bolus was 3 minutes ago or less. */
         val bolusWait: Boolean,
@@ -123,22 +123,24 @@ object ForecastSuggestion {
 
         val maxOnBoard = inputs.settings.maxOnBoard
         val lowest = basis.line.min()
-        val acting = inputs.boluses.sumOf { acting(it, inputs.now) }
+        // What an extended bolus is still to give is his already: it counts in full, here and against Max on board (docs/adr/adr-324-extended-boluses.md).
+        val acting = inputs.boluses.sumOf { acting(it, inputs.now) } + inputs.toCome
+        val committed = onBoard + inputs.toCome
         val missedBasal = if (carbsAsked) 0.0 else MissedBasal.units(inputs, status.glucose, scheduled, lowest)
         val withoutMissed = (lowest - target) / correctionFactor - acting
         val needed = withoutMissed + missedBasal
         val neededToUsual = if (target < scheduled.target) (lowest - scheduled.target) / correctionFactor - acting + missedBasal else null
         fun hundredths(needed: Double, largestMinutes: Int): Int {
             // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
-            val capped = round(min(needed, maxOnBoard - onBoard), 1000)
+            val capped = round(min(needed, maxOnBoard - committed), 1000)
             return floor(min(capped / 2, largest(scheduled.basalRate, largestMinutes)) * 20).toInt() * 5
         }
         val normal = hundredths(withoutMissed, inputs.settings.largestMinutes)
         // Missed basal makes a bolus no larger than 30 minutes of basal, whatever Largest is set to, and never a smaller one.
         val hundredths = if (missedBasal > 0) max(normal, hundredths(needed, min(inputs.settings.largestMinutes, MissedBasal.LARGEST_MINUTES))) else normal
 
-        val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
-        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait, missedBasal, neededToUsual)
+        val bolusWait = inputs.boluses.any { !it.later && round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
+        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, committed >= maxOnBoard, bolusWait, missedBasal, neededToUsual)
             .takeUnless { lowest.isNaN() }
 
         val glucose = status.glucose
@@ -154,7 +156,7 @@ object ForecastSuggestion {
             // In place of lines 862 and 930. No figures: the lowest is not a number.
             figures == null || lowest < scheduled.lowThreshold -> ForecastAnswer.Stop.FORECAST_LOW
             // Line 1045.
-            onBoard > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
+            committed > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
             bolusWait -> ForecastAnswer.Stop.JUST_BOLUSED
             hundredths < Suggestions.MIN_HUNDREDTHS -> ForecastAnswer.Stop.TOO_SMALL
             else -> null
