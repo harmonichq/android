@@ -284,7 +284,8 @@ class SpokenMealTest {
         assertTrue(shows("Not finished"))
         tap("Clear")
         add(sentence)
-        for (name in meal.foods.map { it.name } + "74") assertTrue(name, shows(name))
+        for (name in meal.foods.map { it.name }) assertTrue(name, shows(name))
+        rule.onNodeWithContentDescription("74 g carbs").assertExists()
         assertTrue(has("steamed\u00a0broccoli"))
         for (under in meal.foods.map { it.under }) assertTrue(under, has(under))
     }
@@ -305,7 +306,7 @@ class SpokenMealTest {
         assertEquals(SpokenMeals.Save.Saved, save())
         tap("Meal")
         typed(words, meal)
-        assertTrue(shows("82"))
+        rule.onNodeWithContentDescription("82 g carbs").assertExists()
         tap("Save")
         assertEquals("the same is saved", meals.saved[0].first, meals.saved[1].first)
         assertEquals(listOf("Rice bowl", "Cookie"), meals.saved[0].first.ingredients.map { it.name })

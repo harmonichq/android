@@ -140,7 +140,7 @@ private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Me
                 }
             } else {
                 o.foods.forEachIndexed { i, food ->
-                    FoodRow(food.name, food.had, food.figures, height = 55.dp, enabled = o.opens) { if (settled()) o.open(o.row.foods[i]) }
+                    FoodRow(food.name, food.had, food.figures, enabled = o.opens) { if (settled()) o.open(o.row.foods[i]) }
                     Rule()
                 }
                 Share(o)
