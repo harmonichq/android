@@ -56,7 +56,7 @@ class HarmonicWatchTest {
         val began = now.minusSeconds(1200)
         val dao = HistoryLogDummyDao((0L..3).map { i ->
             HistoryLogItem(BolusDeliveryHistoryLog(
-                pump(began.plusSeconds(300 * i)), 100L + i, 6, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.GUI, 0, 1_000, 2_000, 0, 60, 1_000 + 100 * i.toInt(),
+                pump(began.plusSeconds(300 * i)), 200L + i, 6, 1, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), BolusDeliveryHistoryLog.BolusSource.GUI, 0, 1_000, 2_000, 0, 60, 1_000 + 100 * i.toInt(),
             ))
         }.toMutableList())
         ControlX2PumpLink.attach(ApplicationProvider.getApplicationContext<Context>(), { true }, {}, {}, { 0 })

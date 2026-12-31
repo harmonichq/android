@@ -64,6 +64,7 @@ private val Bolus.laterPart: String?
         !extended -> null
         running -> "Extended, so far"
         laterMinutes == null -> "Extended, part missing"
+        laterMinutes < 0 -> "Extended" // The clock was set back while it ran.
         else -> "Extended, ${listOfNotNull((laterMinutes / 60).takeIf { it > 0 }?.let { "$it h" }, (laterMinutes % 60).takeIf { it > 0 || laterMinutes == 0 }?.let { "$it min" }).joinToString(" ")}"
     }
 

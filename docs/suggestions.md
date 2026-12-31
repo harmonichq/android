@@ -161,8 +161,8 @@ runs them while CommService runs.
 - There is no bolus without the pump's own On board asked for at this reading. Carbs needed does not use it (#214). There is
   neither while the forecast is not warmed up: about 7.5 hours after a gap of over three hours in the readings. When Carbs needed
   cannot be worked out, for this or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
-- While an extended bolus runs, what it is still to give comes off what is needed in full, and off the room under Max on board. So it is in the bolus insulin
-  acting too. Carbs needed counts it only as it goes in. A piece of it is not a bolus that was just given (#324, `docs/adr/adr-324-extended-boluses.md`).
+- While an extended bolus runs, what it is still to give comes off what is needed in full, and off the room under Max on board. So the record's `bolusInsulinActing`
+  has it too, while the Forecast page shows it as a row of its own. Carbs needed counts it only as it goes in. A piece of it is not a bolus that was just given (#324, `docs/adr/adr-324-extended-boluses.md`).
 - While insulin is stopped on the pump no bolus is suggested, and Carbs needed goes on (#379; "A stopped pump", below).
 - While Control-IQ's Exercise is on no bolus is suggested, and Carbs needed goes on (#376; "Exercise", below).
 - While a pre-bolus is pending a suggested bolus aims at that one's own target, and Carbs needed is silent, until its Finish or another bolus is sent (#399; "After a pre-bolus", below).
@@ -205,14 +205,14 @@ runs them while CommService runs.
 - Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with the
   forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
-  points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
+  points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used. While an extended bolus runs, `extendedToCome` is the part of `bolusInsulinActing` it is still to give (#324).
 - Home's chart marks Lowest (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead), which opens the Forecast page. Carbs on
   board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus pauses the forecast (#238),
   and again as soon as carbs are logged or taken out on the phone, connected or not, or the pump's history is fetched, if the pump
   has answered in the last ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
 - The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
-  the bolus insulin acting, any missed basal (#378) and the carbs on board. While that bolus or those carbs are current, dismissed or not, Deliver or Log
+  the bolus insulin acting, what an extended bolus is still to give (#324), any missed basal (#378) and the carbs on board. While that bolus or those carbs are current, dismissed or not, Deliver or Log
   stands under the amount (#366). Log goes once carbs were logged for them, until that entry is taken out or lowered on Glucose.
 - With Forecast on chart on, Home's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
 - Carbs needed (#97, #190, #214) is worked out from Harmonic's forecast alone, a run of its own with the same

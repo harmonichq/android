@@ -85,6 +85,7 @@ class ForecastSuggestionTest {
         val before = amount(running.copy(toCome = 0.0))
         assertEquals(before.figures.needed - 1.8, figures.needed, 1e-9)
         assertEquals(before.figures.bolusInsulinActing + 1.8, figures.bolusInsulinActing, 1e-9)
+        assertEquals(1.8, figures.toCome, 0.0)
         assertEquals("a piece of five minutes is not a bolus he just had", false, figures.bolusWait)
         assertTrue(amount(running).hundredths <= before.hundredths)
         // No more than with the whole of it given at the start, by the same line.

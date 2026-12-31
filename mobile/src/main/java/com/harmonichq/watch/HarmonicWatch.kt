@@ -147,8 +147,8 @@ object HarmonicWatch {
         }
     }
 
-    /** Enough of the pump's bolus history for the watch's day, automatic boluses included. */
-    private const val BOLUSES = 80
+    /** Enough of the pump's bolus history for the watch's day, automatic boluses included, and the records of an extended one, 96 over 8 hours. */
+    private const val BOLUSES = 200
     /** Just under the watch link's 10 seconds during a bolus, so insulin on board keeps up with it. */
     private const val ASK_EVERY_MS = 9_000L
 }

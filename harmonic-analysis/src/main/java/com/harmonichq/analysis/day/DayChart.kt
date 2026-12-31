@@ -6,6 +6,7 @@ import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.SleepSchedule
 import com.harmonichq.analysis.rows.WallTime
 import com.harmonichq.analysis.rules.Span
+import com.harmonichq.analysis.rules.minutesSince
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
