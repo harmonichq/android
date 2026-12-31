@@ -64,6 +64,12 @@ val SUNDAY: LocalDate = LocalDate.of(2025, 5, 25)
 /** [sunday] with both causes on its 1:12 PM meal, which `Made`'s first pattern counts first. */
 fun counted(): DayAnswer = sunday().copy(findings = listOf(Finding(SUNDAY.atTime(13, 12), "meal", 96.0, listOf(Lever("carb_undercount", "Carb undercount"), Lever("late_bolus", "Late bolus")))))
 
+/** That Sunday with four of its boluses extended (#324): over, stopped early, without the part that came later, and still running. */
+fun extended(): DayAnswer = counted().let { d ->
+    val later = mapOf(13 to 120, 14 to 45, 16 to null, 21 to 15)
+    d.copy(timeline = d.timeline.copy(boluses = d.timeline.boluses.map { b -> if (b.t.hour in later) b.copy(extended = true, laterMinutes = later[b.t.hour], running = b.t.hour == 21) else b }))
+}
+
 /**
  * The pictures' Sun 25 May: in range overnight, a meal at 6:55, a gap in the sensor from 9:00
  * to 11:15, highs through the afternoon, a suspend at 11:06, a late bolus counted at 1:10 PM,

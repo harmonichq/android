@@ -125,6 +125,9 @@ object HarmonicWatch {
                 .mapNotNull { runCatching { it.parse() }.getOrNull() as? BolusDeliveryHistoryLog }
                 .sortedBy { it.sequenceNum }
                 .let { logs -> logs.zip(clock().moments(logs.map { it.pumpTimeSec }, Instant.now())) }
+                // An extended bolus has a record every five minutes: it is one, at the time it began (#324).
+                .groupBy { (log, _) -> log.bolusID.takeIf { log.requestedLater > 0 } ?: log }.values
+                .map { records -> records.last().first to records.first().second }
                 .filter { (log, _) -> log.deliveredTotal > 0 }
                 .map { (log, at) -> log.bolusID to PastBolus(at.epochSecond, log.deliveredTotal.toLong()) }
             val last = pumpLastBolus?.takeIf { (id, _) -> logged.none { it.first == id } }
@@ -144,8 +147,8 @@ object HarmonicWatch {
         }
     }
 
-    /** Enough of the pump's bolus history for the watch's day, automatic boluses included. */
-    private const val BOLUSES = 80
+    /** Enough of the pump's bolus history for the watch's day, automatic boluses included, and the records of an extended one, 96 over 8 hours. */
+    private const val BOLUSES = 200
     /** Just under the watch link's 10 seconds during a bolus, so insulin on board keeps up with it. */
     private const val ASK_EVERY_MS = 9_000L
 }

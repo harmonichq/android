@@ -147,6 +147,23 @@ class PumpRowsTest {
         }
     }
 
+    /** One with nothing at once whose start of the later part never came: nothing takes the place of the row it has, so that row stays. */
+    @Test
+    fun aRowWithNothingToReplaceItStays() {
+        first(78, 91, 0.0)
+        progress(78, 210, 0, 2000, 2000, running = false)
+        ended(78, 210, 2.0, 2.0)
+        val events = log.mapNotNull { PumpEvents.record(it.parse(), clock) }
+        val file = File(folder.root, "history.sqlite")
+        StoreWriter.open(file).use { store ->
+            // As the builds before #324 stored it, from the end of the part at once alone.
+            store.pumpHistory(events.filter { it["name"] == "LidBolusCompleted" }, emptyList(), emptyList())
+            store.pumpHistory(events, emptyList(), emptyList())
+            store.extendedBoluses(events, emptyList(), emptyList())
+        }
+        assertEquals(listOf(listOf(1L, wall(91))), StoreFile.open(file).use { it.rows("SELECT seq_num, t FROM bolus_events") })
+    }
+
     /** #170's edge: each pass writes the day before its first new record again, and cuts through what ran a day ago. */
     @Test
     fun thePassesADayLaterLeaveOneRowEach() = runBlocking {

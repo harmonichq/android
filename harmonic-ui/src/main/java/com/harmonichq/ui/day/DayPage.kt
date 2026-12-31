@@ -514,7 +514,7 @@ internal fun EventRow(e: DayEvent, marked: Boolean = false, onCarbs: (CarbEntry)
     val quiet = if (marked) HarmonicColors.InkBody else HarmonicColors.Meta
     Column(if (marked) Modifier.semantics { selected = true }.drawBehind { drawRoundRect(DayColors.Picked, Offset(-10.dp.toPx(), 0f), Size(size.width + 20.dp.toPx(), size.height), CornerRadius(12.dp.toPx())) } else Modifier) {
         // A pattern's first cause is its name.
-        val under = e.causes.drop(if (e is DayEvent.Pattern) 1 else 0)
+        val under = e.under.drop(if (e is DayEvent.Pattern) 1 else 0)
         val entry = (e as? DayEvent.Carbs)?.takeIf { it.changeable }?.entry
         Row(
             Modifier.fillMaxWidth().then(if (entry != null) Modifier.clickable(role = Role.Button, onClickLabel = "Change") { onCarbs(entry) } else Modifier).heightIn(min = (48 + 16 * maxOf(0, under.size - 1)).dp).padding(vertical = if (under.isEmpty()) 0.dp else 6.dp),

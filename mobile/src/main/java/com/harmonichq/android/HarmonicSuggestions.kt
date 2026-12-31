@@ -899,6 +899,7 @@ object HarmonicSuggestions {
         put("target", f.target)
         put("correctionFactor", f.correctionFactor)
         if (f.missedBasal > 0) put("missedBasal", f.missedBasal)
+        if (f.toCome > 0) put("extendedToCome", f.toCome)
         f.neededToUsualTarget?.let { put("neededToUsualTarget", it) }
     }
 

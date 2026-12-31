@@ -34,6 +34,8 @@ sealed interface ForecastAnswer {
         val missedBasal: Double = 0.0,
         /** [needed] to reach the profile's own target, where [target] is a pre-bolus's lower one (#399); null otherwise. */
         val neededToUsualTarget: Double? = null,
+        /** The part of [bolusInsulinActing] that an extended bolus is still to give, in units (#324). */
+        val toCome: Double = 0.0,
     ) {
         /** How much of a bolus of [hundredths] goes past what was needed to reach the profile's target, in hundredths, rounded down as a pre-bolus's own part is. */
         fun belowUsualTarget(hundredths: Int): Int =
@@ -140,7 +142,7 @@ object ForecastSuggestion {
         val hundredths = if (missedBasal > 0) max(normal, hundredths(needed, min(inputs.settings.largestMinutes, MissedBasal.LARGEST_MINUTES))) else normal
 
         val bolusWait = inputs.boluses.any { !it.later && round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
-        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, committed >= maxOnBoard, bolusWait, missedBasal, neededToUsual)
+        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, committed >= maxOnBoard, bolusWait, missedBasal, neededToUsual, inputs.toCome)
             .takeUnless { lowest.isNaN() }
 
         val glucose = status.glucose

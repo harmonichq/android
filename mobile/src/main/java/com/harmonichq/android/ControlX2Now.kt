@@ -377,10 +377,14 @@ class ControlX2Now(
         refresh()
     }
 
-    /** Each once: of two records of one bolus, the latest. */
+    /** Each once: of two records of one bolus, the latest. An extended one has some every five minutes, and stays where it began (#324). */
     private fun boluses(logs: List<Pair<HistoryLog, Long>>): List<DeliveredBolus> =
-        logs.mapNotNull { (log, at) -> (log as? BolusDeliveryHistoryLog)?.takeIf { it.deliveredTotal > 0 }?.let { DeliveredBolus(it.bolusID, it.deliveredTotal.toLong(), at) } }
-            .groupBy { it.id }.values.map { records -> records.maxBy { it.timeMs } }
+        logs.mapNotNull { (log, at) -> (log as? BolusDeliveryHistoryLog)?.let { it to at } }
+            .groupBy { (log, _) -> log.bolusID }.values.mapNotNull { records ->
+                records.filter { (log, _) -> log.deliveredTotal > 0 }.maxByOrNull { (_, at) -> at }?.let { (log, at) ->
+                    DeliveredBolus(log.bolusID, log.deliveredTotal.toLong(), if (log.requestedLater > 0) records.minOf { it.second } else at)
+                }
+            }
 
     /**
      * The rates the pump ran, from the one running a day ago. It records one every five minutes: this keeps a step

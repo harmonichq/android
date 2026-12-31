@@ -113,6 +113,8 @@ class ForecastOnNowPictureTests {
     @Test fun page_suggested() = page(dose.copy(currentSuggestion = suggested()))
     /** Some of it is basal missed while the pump was stopped (#378). */
     @Test fun page_suggested_missedBasal() = page(dose.copy(readings = day(148), forecast = suggesting().copy(suggested = 40, lowest = 122, lowestInMinutes = 95, stillNeeded = 114, missedBasal = 64, bolusInsulinActing = 5, bloodSugar = 148, carbsOnBoard = 0, line = bend(148, 122, at = 19, 126)), currentSuggestion = suggested(40)))
+    /** An extended bolus runs (#324). */
+    @Test fun page_suggested_extendedToCome() = page(dose.copy(readings = day(212), forecast = suggesting().copy(suggested = 15, lowest = 208, lowestInMinutes = 120, stillNeeded = 30, bolusInsulinActing = 120, extendedToCome = 120, bloodSugar = 212, correctionFactor = 40, carbsOnBoard = 22, line = bend(212, 236, at = 9, 208)), currentSuggestion = suggested(15)))
     @Test fun page_carbsNeeded() = page(low.copy(currentCarbs = carbsNeeded()))
     /** The widest amount beside Deliver, dark with insulin delivery off. */
     @Test fun page_suggested_deliveryOff() = page(dose.copy(forecast = suggesting().copy(suggested = 1250), currentSuggestion = suggested(1250), bolusAllowed = false))

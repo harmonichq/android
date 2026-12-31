@@ -1393,6 +1393,12 @@ class HarmonicSuggestionsTest {
         assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "insulinReq", "reason").none(line::has))
     }
 
+    @Test fun `an offer is kept with what an extended bolus was still to give`() {
+        forecast = { ForecastAnswer.Amount(45, figures.copy(bolusInsulinActing = 1.6, toCome = 1.2)) }
+        reading()
+        assertEquals(listOf(1.6, 1.2), listOf("bolusInsulinActing", "extendedToCome").map(lines().single()::getDouble))
+    }
+
     /** Those saved, once there are [count]: they are saved beside the rest. */
     private fun decisions(count: Int): List<Decision> {
         fun all() = buildList { assertEquals(0, DecisionRecord(HarmonicSuggestions.decisions(app)).read { add(it) }) }

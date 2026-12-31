@@ -24,7 +24,7 @@ class AppFieldsTest {
         }
         val listed = File(saved.parentFile, "app-fields.txt").readLines().map { it.removeSuffix("~").trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         // What holds other fields is asked for on the way to them.
-        val fields = asked.filter { one -> one != KOTLINS_ALONE && (asked + NOT_IN_THE_HISTORY).none { it.startsWith("$one.") || it.startsWith("$one[]") } }
+        val fields = asked.filter { one -> one !in KOTLINS_ALONE && (asked + NOT_IN_THE_HISTORY).none { it.startsWith("$one.") || it.startsWith("$one[]") } }
         assertEquals((listed - NOT_IN_THE_HISTORY).joinToString("\n"), fields.joinToString("\n"))
     }
 
@@ -64,8 +64,8 @@ class AppFieldsTest {
         /** What is held by a name of the data's rather than a field's: the windows, and the case files. */
         val BY_NAME = setOf("overview", "insights.cases")
 
-        /** What Python never had an answer for. */
-        const val KOTLINS_ALONE = "insights.behind"
+        /** What Python never had an answer for. The last two are an extended bolus's later part, which it left out (#324). */
+        val KOTLINS_ALONE = setOf("insights.behind", "day.timeline.boluses[].later_mins", "day.timeline.boluses[].running")
 
         /** Fields the app reads of something the made-up history has none of. */
         val NOT_IN_THE_HISTORY = setOf(

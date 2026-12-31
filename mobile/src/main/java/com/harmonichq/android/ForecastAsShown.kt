@@ -38,7 +38,9 @@ private fun answered(s: Standing.Answered, settings: SuggestionSettings): Foreca
         // The line's first value is five minutes ahead.
         lowestInMinutes = line?.let { (it.indexOf(lowest) + 1) * 5 },
         stillNeeded = used?.stillNeeded?.let(::hundredths),
-        bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
+        // The two add up to all that comes off what is needed.
+        bolusInsulinActing = used?.let { hundredths(it.bolusInsulinActing) - hundredths(it.toCome) },
+        extendedToCome = used?.toCome?.let(::hundredths)?.takeIf { it > 0 },
         missedBasal = used?.missedBasal?.let(::hundredths)?.takeIf { it > 0 },
         bloodSugar = (used?.bloodSugar ?: asks?.bloodSugar)?.roundToInt(),
         target = used?.target?.roundToInt(),
