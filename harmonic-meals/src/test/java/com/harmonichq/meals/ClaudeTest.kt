@@ -65,10 +65,10 @@ class ClaudeTest {
 
     private fun look(listed: List<Listed> = LISTED) = claude().look("Casa Luna fish tacos", "fish tacos", "Casa Luna", listed)
     private fun source(address: String, title: String = "Casa Luna menu", gave: String = "What is in the dish") = """{"title":"$title","address":"$address","gave":"$gave"}"""
-    private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu")), calories: String = "640") =
-        """{"found":"estimate","number":null,"amount":$amount,"estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":$calories,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
-    private fun there(number: String = "2", amount: String = "0.5") = """{"found":"listed","number":$number,"amount":$amount,"estimate":null}"""
-    private val nothing = """{"found":"nothing","number":null,"amount":0,"estimate":null}"""
+    private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu")), calories: String = "640", dish: String = "") =
+        """{"found":"estimate","number":null,"amount":$amount,"dish":"$dish","estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":$calories,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
+    private fun there(number: String = "2", amount: String = "0.5", dish: String = "") = """{"found":"listed","number":$number,"amount":$amount,"dish":"$dish","estimate":null}"""
+    private val nothing = """{"found":"nothing","number":null,"amount":0,"dish":"","estimate":null}"""
     private fun body(at: Int = asked.lastIndex) = JsonParser.parseString(asked[at].body).asJsonObject
 
     @Test fun `a look has the web tools and what is listed, with no figure`() {
@@ -128,12 +128,20 @@ class ClaudeTest {
 
     @Test fun `the bread he typed reaches Claude, which counts it when the menu lists it apart`() {
         // A made-up menu: the melt 500, its rye 200.
-        says("""{"found":"estimate","number":null,"amount":0.5,"estimate":{"order":"1 sandwich on rye","count":1,"unit":"sandwich","calories":700,"carbs":60,"protein":30,"fat":38,"sources":[]}}""")
+        says("""{"found":"estimate","number":null,"amount":0.5,"dish":"","estimate":{"order":"1 sandwich on rye","count":1,"unit":"sandwich","calories":700,"carbs":60,"protein":30,"fat":38,"sources":[]}}""")
         val found = claude().look("half a harbor melt on rye", "harbor melt", "Casa Luna", emptyList()) as Looked.Web
         assertEquals(350 to 30, found.food.macros.run { calories to carbs })
         val sent = JsonParser.parseString(body().getAsJsonArray("messages")[0].asJsonObject["content"].asString).asJsonObject
         assertEquals("half a harbor melt on rye", sent["typed"].asString)
         assertTrue("The dish's figure is then without it." in body()["system"].asString)
+    }
+
+    @Test fun `a dish his words only fit in part goes by the menu's own name for it`() {
+        for (answer in listOf(web(dish = "Baja Shrimp Tacos"), there(dish = "Baja Shrimp Tacos"))) {
+            says(answer)
+            assertEquals("Baja Shrimp Tacos" to "Casa Luna", look().food.run { name to brand })
+        }
+        assertTrue("whenever their words fit more than one of this restaurant's dishes, or none of them exactly" in body()["system"].asString)
     }
 
     @Test fun `a restaurant's own full figures are used as published`() {

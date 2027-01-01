@@ -141,6 +141,7 @@ class Claude(private val key: String, private val address: String = "https://api
 
     /**
      * Looks up one food he calls [name], of the restaurant or maker [brand], once (#456): one of the servings in [listed], when that is this item of theirs, else an estimate from the web, which can take a minute or two.
+     * It goes by [name], or by the menu's own name when his words fit more than one dish or none exactly, so that he sees which one was taken (#469).
      * Of the sources Claude gives, only the pages it fetched on the way are kept.
      * It is sent [words], which are his, the name, the brand, and of each serving its database, name, brand and size: no figure. It costs him money each time, also when it fails after a search.
      */
@@ -183,7 +184,8 @@ class Claude(private val key: String, private val address: String = "https://api
             answer.child("container")?.text("id")?.let { body.addProperty("container", it) }
             answer = ask()
         }
-        looked(said(answer), listed, fetched)?.named(name.replaceFirstChar(Char::uppercase), brand) ?: throw MealException(MealFailure.NothingFound)
+        val said = said(answer)
+        looked(said, listed, fetched)?.named(said.text("dish")!!.trim().ifEmpty { name.replaceFirstChar(Char::uppercase) }, brand) ?: throw MealException(MealFailure.NothingFound)
     }
 
     /** The pages that web fetch returned in [answer]. One it could not open has an error in place of the page. */
@@ -430,16 +432,19 @@ class Claude(private val key: String, private val address: String = "https://api
             - "amount" is how much they have, in that unit: 3 for the whole order, 1.5 for half of it.
             - "sources" are the pages you took figures from, 3 at most, the most telling first: the "title" in a few words, the full https "address" as you fetched it, and what it "gave" in a few words, such as "Its own figures", "Its own calories, carbs estimated" or "Carbs of a similar taco". List only pages you fetched for this: fetch a page that a search found before you go by it. Never list one that says it is gone, or one with no figures. The list can be empty.
 
+            "dish" is for both: the full name that the menu, or the listed serving, has for what you took, whenever their words fit more than one of this restaurant's dishes, or none of them exactly. They then see which one you took. Take the one that fits the most of their words. Else, when their words plainly mean that one dish, it is empty.
+
             Answer "found" with "$NOTHING" only when the words name no food that can be made out. Then "amount" is 0.
             "number" is null unless it is listed, and "estimate" is null unless you estimate.
         """.trimIndent()
 
         val LOOKED: JsonObject = JsonParser.parseString(
             """
-            {"type":"object","additionalProperties":false,"required":["found","number","amount","estimate"],"properties":{
+            {"type":"object","additionalProperties":false,"required":["found","number","amount","dish","estimate"],"properties":{
               "found":{"type":"string","enum":["$LISTED","$ESTIMATE","$NOTHING"]},
               "number":{"anyOf":[{"type":"integer"},{"type":"null"}]},
               "amount":{"type":"number"},
+              "dish":{"type":"string"},
               "estimate":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["order","count","unit","calories","carbs","protein","fat","sources"],"properties":{
                 "order":{"type":"string"},"count":{"type":"number"},"unit":{"type":"string"},
                 "calories":{"type":"number"},"carbs":{"type":"number"},"protein":{"type":"number"},"fat":{"type":"number"},
