@@ -69,8 +69,6 @@ internal class MealEntry(
     sealed interface Stage {
         /** The meal, the box he types in, or with no meal begun the box over what he may have again. */
         data object Table : Stage
-        /** All he cooked this week. */
-        data object Cooked : Stage
         /** The meal's own name, to change. */
         data object Name : Stage
         /** The ingredients of a food that has several, and how much of it he has: one of [PARTS], or another he is [typing]. */
@@ -84,7 +82,7 @@ internal class MealEntry(
          * How much of [what] he has: of the row with the id [row], or with none of a recipe he has not added. It [adds] that, or changes what he had.
          * He picks one of [choices], or is [typing] another. [from] is where Back goes.
          */
-        data class HowMuch(val what: Countable, val row: Int? = null, val adds: Boolean = true, val typing: Boolean = false, val from: Stage = Table) : Stage {
+        data class HowMuch(val what: Countable, val row: Int? = null, val adds: Boolean = true, val typing: Boolean = false) : Stage {
             val choices get() = if (what.counts == Ingredient.RECIPE) SHARES else COUNTS
         }
     }
@@ -465,13 +463,6 @@ internal class MealEntry(
 
     /** What his sentences left out of a past meal or swapped for others, by name. */
     val leftOut get() = sentences.flatMap { draft.leftOut[it.id].orEmpty() }
-
-    /** His recipes of the last 7 days, the last entered first. */
-    val cooked: List<Offered.Cooked> by derivedStateOf {
-        val today = local(openedMs).toLocalDate()
-        recipes.whole.sortedByDescending { it.entered }.filter { today.toEpochDay() - local(it.entered.toEpochMilli()).toLocalDate().toEpochDay() in 0 until 7 }
-            .map { Offered.Cooked(it, cookedOn(it).replaceFirstChar(Char::uppercase) + if (it.servings == 1.0) "" else ", ${counted(it.servings, it.counts)}") }
-    }
 
     /** The day he entered [recipe], as he would say it [today], such as "yesterday". */
     fun cookedOn(recipe: Recipe, today: LocalDate = local(openedMs).toLocalDate()) = day(local(recipe.entered.toEpochMilli()).toLocalDate(), today)
@@ -1064,9 +1055,9 @@ internal class MealEntry(
     /** He tapped [offered]: its foods are rows, with their own figures, or of a recipe he is asked how much. */
     fun add(offered: Offered) {
         // The list is gone after the first of two quick taps.
-        if (attempt != null || stage != Stage.Table && stage != Stage.Cooked || !adding && rows.isNotEmpty()) return
+        if (attempt != null || stage != Stage.Table || !adding && rows.isNotEmpty()) return
         when (offered) {
-            is Offered.Cooked -> stage = Stage.HowMuch(offered.recipe, from = stage)
+            is Offered.Cooked -> stage = Stage.HowMuch(offered.recipe)
             is Offered.Eaten -> {
                 val rows = offered.meals.flatMap { (meal, from) -> eaten(meal, from) }
                 put(rows)
@@ -1082,11 +1073,6 @@ internal class MealEntry(
         if (attempt != null) return
         put(eaten(meal, From.Eaten(day(day, local(openedMs).toLocalDate()), id)), again = true)
         draft.again = rows
-    }
-
-    /** The line under Cooked this week that opens the rest. */
-    fun showCooked() {
-        if (stage == Stage.Table) stage = Stage.Cooked
     }
 
     /** Other, on How much or a food's ingredients. */
@@ -1370,7 +1356,7 @@ internal class MealEntry(
             asking == Asking.Looking -> { stopLooking(); leave() }
             attempt?.failed != null -> look(here, leave)
             stage != Stage.Table -> stage = when (val s = stage) {
-                is Stage.HowMuch -> if (s.typing) s.copy(typing = false) else s.from
+                is Stage.HowMuch -> if (s.typing) s.copy(typing = false) else Stage.Table
                 is Stage.Parts -> if (s.typing) s.copy(typing = false) else Stage.Table
                 is Stage.Fix -> whole(s.id)?.let { Stage.Parts(it.id) } ?: Stage.Table
                 else -> Stage.Table

@@ -7,18 +7,16 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
 **What it is for.** Connor says what he is about to eat in a sentence, and decides whether its carbs are right before they reach his diary and his dose.
 
 ## Screens
-- **Meal, as it opens** owns saying what he eats: the box, then recipes cooked this week, then meals to have again. No carbs in these lists. (`mp1`)
+- **Meal, as it opens** owns saying what he eats: the box, then meals to have again. No carbs in these lists. (`mp1`)
 - **Typing** owns the words: the box with Add, the scanner and Enter numbers, and Matches under it. (`mp2`, `mp6`, `mp18`)
 - **The meal** owns the figures, as a table: Cal, Carbs, Protein and Fat, for the Total and then for each food, all the same size, the Total bold. Calories have no unit, and the others have g. When he ate stands over it, beside the calories left. With the table: his sentence with Edit, what was left out, Save. It sends nothing to the pump and shows no units. (`mp3`, `mp5`, `mp7`, `mp9`, `mp13`, `mp21`)
 - **How much** owns a recipe's share or a product's count. (`mp4`, `mp12`, `mp19`, `mp20`)
 - **A food's panel** owns its name, amount and four figures. (`mp8`, `mp10`)
 - **A food's ingredients** owns what an estimated food is made of: its carbs large, the other three on one line, each ingredient with its amount and carbs, how much of it he has, Remove for the whole food, and Done. (`mq1`, `mq2`)
-- **Cooked this week** owns all of the last 7 days' recipes. (`mp17`)
 - **Saved** owns what the carbs are for: Bolus, Log carbs, or Done. (`mp14`)
 
 ## Flow
 1. **Meal opens** on the box. Under it:
-   - **Cooked this week:** the two newest of his own recipes from the last 7 days, by the day he entered them in SparkyFitness. "5 more" opens the rest. With two or fewer that line is not there. (design)
    - **Lunch again,** or Breakfast, Dinner or Snack, after the meal at the top right: at most three, only from what the diary has under that meal. Yesterday's is first and is all he had then. The rest are what he has most often, then last. (design)
    - A part with nothing to show is not there.
 2. **He types a sentence** and taps Add, as often as he likes. Each part of it is one of these, and Claude says which:
@@ -60,7 +58,7 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **No Claude key:** words go to SparkyFitness to estimate, as shipped. Words that point at a past meal are then estimated too, and the row says so.
 
 ## Words
-Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How much of it?, of it, Eaten now, Eaten, For yesterday, started, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, of yesterday’s, times yesterday’s, under 1%, estimated, Estimating…, Looking in your diary…, ingredients, unsure, Not found. Tap to fix, Looking up … on the web…, Only the first time. Up to a minute., from FatSecret, web estimate, saved estimate, Sources, Nothing found on the web, or get a rough estimate with no sources, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, Meal not saved, Try again, Not in your diary, and the reasons in `MealFailure`.
+Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How much of it?, of it, Eaten now, Eaten, For yesterday, started, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, of yesterday’s, times yesterday’s, under 1%, estimated, Estimating…, Looking in your diary…, ingredients, unsure, Not found. Tap to fix, Looking up … on the web…, Only the first time. Up to a minute., from FatSecret, web estimate, saved estimate, Sources, Nothing found on the web, or get a rough estimate with no sources, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, Meal not saved, Try again, Not in your diary, and the reasons in `MealFailure`.
 
 On the message after a swipe: removed, Undo.
 
@@ -124,3 +122,4 @@ Gone: Add food, Enter figures, Saved in SparkyFitness, The amount changes the re
 - 2026-12-30 (#456) Connor, on the panel of a food from the web: "drop 'what makes up the 18g' and 'looked up from the web' is silly. just list the sources as 'Sources' or something". The heading, the line under it and "estimated from the web" are gone from that panel. The grey line is the maker alone, and the pages stand under Sources. Claude is no longer asked what makes up the carbs.
 - 2026-12-30 (#456) Connor, offered "web estimate" for "estimated from the web" on the rows: "yes change it to web estimate". `mv2` and `mv3` were drawn before these two.
 - 2026-12-30 (#456) Connor, on "0 g" beside a food he ate a serving of: "its confusing to see 0g next to a food that I ate a serving of with so many other macro gs flying around". Shown a table, he had the large total over it dropped, "the header is silly now giving that thet able exists", and wanted carbs no larger than the rest, "and I want to see calories". Of the third drawing: "yes build the third drawing". So the meal's foods are a table of four figures under a Total row, and the large carbs and the line under them are gone from it. A food's ingredients, How much and Saved keep the large carbs. A food's name has up to three lines. The older drawings show the meal as it was. (`over`, `mp3` and `mp13` in the picture tests)
+- 2027-01-01 (#472) Connor: "I hate 'cooked this week' in harmonic." Meal no longer opens with his recipes, and the page with the rest of them is gone. A recipe is found by typing its name, as before. Locked by the coordinator for Connor, who had said "I won't be locking your changes btw, just build them and lock them as you see fit" (both by the coordinator's word). The older drawings show the list.
