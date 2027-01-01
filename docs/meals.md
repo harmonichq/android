@@ -66,6 +66,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 - The same words, added again before the meal is saved, bring back the answer already paid for. Claude's is used again only on the same day and while his diary is the same.
 - A meal has 25 foods at most, SparkyFitness's own limit.
 - A saved food is found by its name or its brand.
+- Restaurants' published menus are kept in [`restaurants/`](../restaurants/README.md), and a script loads them into SparkyFitness as saved foods (#473).
 - A past meal is found by its name, its ingredients, those words, or when he ate it ("lunch yesterday"). Every word he types must start one of them. This is not a reading of the sentence: "same as lunch yesterday" finds nothing in Matches. Add gives it to Claude, below.
 - **A figure he corrects of a saved food** goes to that food, for its own serving, just before the meal is saved. It is then no estimate there any more. If that fails, the meal is not saved. A food that is gone, in another unit now or not his is saved as a new food with his figures, and so is one he gives another name. Changing only the amount corrects nothing (#456).
 - SparkyFitness logs a food with the figures it has now. When a food from the diary has changed or is gone, the figures he approved are saved as a new food.
