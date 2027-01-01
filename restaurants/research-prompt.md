@@ -24,6 +24,7 @@ Items:
 Never invent a figure:
 
 - Leave out an optional nutrient that is not published.
+- A figure printed only as a limit, such as "<1 g", is not a figure. Leave out that nutrient, or the item when it is its calories, protein, carbs or fat, and say so.
 - When calories are published without protein, carbs or fat, keep the calories as published, work the others out to fit them, and set `"estimate": true`.
 - When nothing is published for an item, you can estimate all four from its ingredients, also with `"estimate": true`. If you have no basis for that, leave the item out and say so.
 
