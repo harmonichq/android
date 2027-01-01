@@ -66,8 +66,8 @@ class MealPictureTests {
     @Test fun mp1() = page("mp1-open") {}
     @Test fun mp2() = page("mp2-type") { type(SWAP) }
     @Test fun mp3() = page("mp3-result") { swap() }
-    @Test fun mp4() = page("mp4-share") { tap("Roasted sweet potatoes"); tap("1/4") }
-    @Test fun mp4Again() = page("mp4-again") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add"); pick("1/4 of the recipe") }
+    @Test fun mp4() = page("mp4-share") { type("roasted"); tap("Roasted sweet potatoes"); tap("1/4") }
+    @Test fun mp4Again() = page("mp4-again") { type("roasted"); tap("Roasted sweet potatoes"); tap("1/4"); tap("Add"); pick("1/4 of the recipe") }
     /** With the day's calories over the table, beside when he ate. */
     @Test fun over() {
         meals.days[Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()] = FakeFood.OVER
@@ -75,7 +75,7 @@ class MealPictureTests {
     }
     @Test fun swiping() = page("swiping") { swap(); rule.onNodeWithText("Brown rice").performTouchInput { down(centerRight); moveBy(Offset(-220f, 0f)) } }
     @Test fun swipedOff() = page("swiped-off") { swap(); rule.onNodeWithText("Brown rice").performTouchInput { swipeLeft() } }
-    @Test fun shared() = page("shared") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
+    @Test fun shared() = page("shared") { type("roasted"); tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
     @Test fun mp5() = page("mp5-scan") {
         scan(Scan.Code(FakeMeals.BREAD_CODE)); tap("2"); tap("Add")
         addEach("12g mayo, 4oz turkey breast, 1oz cheddar", food("Turkey breast", "4 oz", 118, 2, 24, 1), food("Cheddar", "1 oz", 115, 1, 7, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9))
@@ -86,15 +86,14 @@ class MealPictureTests {
     @Test fun mp9() = page("mp9-waiting") { meals.hold = CompletableDeferred(); add(PLUS) }
     @Test fun mp10() = page("mp10-food") { swap(); pick("0.5 cup") }
     @Test fun mp11() = page("mp11-name") { swap(); pick(", grilled zucchini") }
-    @Test fun mp12() = page("mp12-servings") { tap("5 more"); tap("Lentil soup"); tap("1") }
+    @Test fun mp12() = page("mp12-servings") { type("lentil"); tap("Lentil soup"); tap("1") }
     @Test fun mp13() = page("mp13-long") { addEach("Tacos, beans, rice, chips and guac, and a beer", *FakeMeals.TACOS.ingredients.toTypedArray()) }
     @Test fun mp14() = page("mp14-saved") { swap(); tap("Save") }
     @Test fun mp15() = page("mp15-unfinished") { swap(); close(); tap("Meal") }
     @Test fun mp16() = page("mp16-unused") { swap(); tap("Save"); tap("Done"); tap("Meal") }
-    @Test fun mp17() = page("mp17-cooked") { tap("5 more") }
     @Test fun mp18() = page("mp18-more") { swap(); tap(MORE) }
     @Test fun mp19() = page("mp19-scanned") { scan(Scan.Code(FakeMeals.BREAD_CODE)) }
-    @Test fun mp20() = page("mp20-other") { tap("Roasted sweet potatoes"); tap("Other"); rule.onNodeWithContentDescription("Other").performTextInput("1/6") }
+    @Test fun mp20() = page("mp20-other") { type("roasted"); tap("Roasted sweet potatoes"); tap("Other"); rule.onNodeWithContentDescription("Other").performTextInput("1/6") }
     @Test fun mp21() = page("mp21-frombolus", "Bolus") { swap() }
     @Test fun sentences() = page("sentences") { add(PLUS); claude!!.parts = { listOf(Said.Food("a cookie", "cookie")) }; meals.meal = FakeMeals.COOKIE; add("a cookie") }
     @Test fun mr1() = page("mr1-looking") { claude!!.hold = CompletableDeferred(); sandwich() }

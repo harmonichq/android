@@ -2444,26 +2444,26 @@ class MealTest {
     }
 
     @Test
-    fun atMostTwoRecipesAndThreeMeals() {
+    fun itOpensOnThreeMealsAtMostAndNoRecipe() {
         val lunch = LocalTime.of(12, 30)
         fun had(id: String, meal: Meal, ago: Long) = PastMeal(id, meal, today.minusDays(ago), "lunch", lunch)
         val meals = FakeMeals().apply {
             // Bowl: 2 of the last 6 lunches. The cookie and the banana once each, the cookie last.
             past = listOf(had("a", FakeMeals.EGGS, 1), had("b", FakeMeals.COOKIE, 2), had("c", FakeMeals.BANANA, 3), had("d", FakeMeals.BOWL, 4), had("e", FakeMeals.BOWL, 5), had("f", FakeMeals.OAT_MILK, 6))
-            recipes = FakeMeals.cooked(today, now.state.zone).reversed()
+            recipes = FakeMeals.cooked(today, now.state.zone)
+            foods = listOf(FakeMeals.OAT_MILK.copy(name = "Pancakes"))
         }
         meal(meals, time = lunch)
         assertEquals(listOf("Yesterday’s lunch | Scrambled eggs", "Chicken Rice Bowl | 2 of your last 6 lunches", "Chocolate Chip Cookie | Lunch ${weekday(2)}"), under("Lunch again"))
-        assertEquals(listOf("Roasted sweet potatoes | Yesterday", "Potato soup | ${weekday(3)}", "5 more"), under("Cooked this week").take(3))
-        tap("5 more")
-        assertTrue(shows("Lentil soup") && shows("${weekday(3)}, 6 servings") && shows("Pasta sauce"))
-        // 8 days old: he can still type its name.
-        assertTrue(!shows("Apple pie"))
+        // A recipe, and a food he saved and never ate, are there only once he types.
+        assertEquals(3, rule.onAllNodes(offered).fetchSemanticsNodes().size)
+        type("pasta")
+        assertEquals(listOf("Pasta sauce | Cooked ${weekday(6)}"), under("Matches"))
         tap("Pasta sauce")
         assertTrue(shows("How much of the whole recipe?"))
         back()
-        assertTrue("Back is to the list", shows("Granola"))
-        back()
+        assertTrue("Back is to Matches", shows("Pasta sauce"))
+        // 8 days old.
         type("apple")
         assertTrue(shows("Apple pie"))
     }
@@ -2481,12 +2481,6 @@ class MealTest {
         meal(meals, time = LocalTime.of(0, 30))
         type("toast")
         order("Toast and cookie", "Toast and eggs", "Toast and banana")
-    }
-
-    @Test
-    fun twoRecipesHaveNoMore() {
-        meal(FakeMeals().apply { recipes = FakeMeals.cooked(today, now.state.zone).take(2) })
-        assertTrue(shows("Potato soup") && !has(" more"))
     }
 
     @Test
@@ -2520,9 +2514,6 @@ class MealTest {
         type("oat")
         assertTrue(shows("Matches") && shows("Oat Milk"))
         none("Matches")
-        back()
-        tap("5 more")
-        none("Cooked this week")
     }
 
     // Recipes and how much
@@ -2540,7 +2531,7 @@ class MealTest {
 
     private fun quarter(panel: String) {
         val meals = recipes(panel)
-        tap("Roasted sweet potatoes")
+        had("Roasted sweet potatoes")
         assertTrue(shows("Cooked yesterday") && shows("How much of the whole recipe?") && shows("–"))
         dark("Add")
         tap("1/4")
@@ -2596,7 +2587,7 @@ class MealTest {
     @Test
     fun moreThanTheWholeRecipeLeavesAddDark() {
         recipes()
-        tap("Potato soup")
+        had("Potato soup")
         tap("Other")
         for ((typed, fits) in listOf("2" to false, "1 1/8" to false, "1" to true, "1/6" to true)) {
             rule.onNodeWithContentDescription("Other").performTextReplacement(typed)
@@ -2610,7 +2601,7 @@ class MealTest {
     @Test
     fun aShareOpenedAgainIsChangedAndNotAddedTwice() {
         val meals = recipes()
-        tap("Roasted sweet potatoes")
+        had("Roasted sweet potatoes")
         tap("1/4")
         tap("Add")
         pick("1/4 of the recipe")
@@ -2768,7 +2759,9 @@ class MealTest {
         meals.pastFailure = MealFailure.TooSlow
         meals.past = emptyList()
         tap("Try again")
-        assertTrue(shows("SparkyFitness took too long") && shows("Potato soup") && !shows("Can't reach SparkyFitness"))
+        assertTrue(shows("SparkyFitness took too long") && !shows("Can't reach SparkyFitness"))
+        type("potato soup")
+        assertTrue(rows("Potato soup") == 1)
     }
 
     // Edit
@@ -3034,7 +3027,7 @@ class MealTest {
         tap(MORE)
         assertTrue(shows("Add to meal") && shows("Enter numbers"))
         assertEquals("", box().fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
-        assertTrue("nothing under it", !shows("Matches") && !has("again") && !shows("Cooked this week"))
+        assertTrue("nothing under it", !shows("Matches") && !has("again"))
         dark("Add")
         back()
         assertTrue(shows("Save, use 13 g"))
@@ -4181,7 +4174,7 @@ class MealTest {
     fun aSentenceBesideNotFinishedStartsAnotherMeal() = besideNotFinished("Save, use 28 g") { add("a cookie") }
 
     @Test
-    fun aRecipeBesideNotFinishedStartsAnotherMeal() = besideNotFinished("Save, use 26 g") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
+    fun aRecipeBesideNotFinishedStartsAnotherMeal() = besideNotFinished("Save, use 26 g") { had("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
 
     @Test
     fun aMealBesideNotFinishedStartsAnotherMeal() = besideNotFinished("Save, use 54 g") { pick("Oatmeal with Banana") }
@@ -4197,7 +4190,7 @@ class MealTest {
         coffee(save = false).recipes = FakeMeals.cooked(today, now.state.zone)
         close()
         tap("Meal")
-        tap("Roasted sweet potatoes")
+        had("Roasted sweet potatoes")
         back()
         type("oat")
         close()
