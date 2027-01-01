@@ -418,13 +418,15 @@ class Claude(private val key: String, private val address: String = "https://api
             It is still that item when they add or leave off something small, such as peppers, chilies, onion or tomato: take the serving as it is. Only an add-on that plainly changes the figures, such as an extra patty or a second item, makes it another food. Of several that are it, take the serving that goes best with what they typed.
 
             Else research it on the web and answer "found" with "$ESTIMATE":
-            - Use the restaurant's or the maker's own figures when they publish them.
-            - Else find out what is in the dish and how much of it is served, from the menu, photos or reviews, and work out the figures from comparable dishes whose figures are published.
+            - Look for the restaurant's or the maker's own figures first: its menu, its nutrition page, or its page to order from. A menu page often has none while a PDF menu or nutrition page it links to has them, so open those too before you go by anything else. Figures that another site gives for the dish are not its own.
+            - Use its own figures exactly as published, also when you would expect others. Only "amount" scales them. Of a range, take what goes with what they typed, else the middle.
+            - When it publishes calories and not the rest, "calories" is its figure, and you estimate the carbs, protein and fat of that dish, with all it is served with in those calories, so that they add up to them: 4 kcal a gram of carbs and protein, 9 of fat.
+            - Only when it publishes no calories for the dish, find out what is in the dish and how much of it is served, from the menu, photos or reviews, and work out the figures from comparable dishes whose figures are published.
             - Always give your best guess. A small restaurant that publishes nothing still gets one, from comparable dishes. Never ask anything.
             - "order" says one order as it is served, such as "1 order of 3 tacos" or "1 burrito". "count" and "unit" are that order as a number of something: 3 and "tacos". The unit is one or two words, a thing that can be counted when there is one.
             - "calories", "carbs", "protein" and "fat" are for all of that order, in kcal and g. The carbs are the total carbs, with fiber.
             - "amount" is how much they have, in that unit: 3 for the whole order, 1.5 for half of it.
-            - "sources" are the pages you took figures from, 3 at most, the most telling first: the "title" in a few words, the full https "address" as you fetched it, and what it "gave" in a few words, such as "Its own figures" or "Carbs of a similar taco". List only pages you fetched for this: fetch a page that a search found before you go by it. Never list one that says it is gone, or one with no figures. The list can be empty.
+            - "sources" are the pages you took figures from, 3 at most, the most telling first: the "title" in a few words, the full https "address" as you fetched it, and what it "gave" in a few words, such as "Its own figures", "Its own calories, carbs estimated" or "Carbs of a similar taco". List only pages you fetched for this: fetch a page that a search found before you go by it. Never list one that says it is gone, or one with no figures. The list can be empty.
 
             Answer "found" with "$NOTHING" only when the words name no food that can be made out. Then "amount" is 0.
             "number" is null unless it is listed, and "estimate" is null unless you estimate.
