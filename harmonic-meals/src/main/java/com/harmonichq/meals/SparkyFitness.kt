@@ -75,7 +75,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             PastMeal(id, meal, day, first.text("meal_type").orEmpty(), first.time())
         }.sortedWith(compareByDescending<PastMeal> { it.day }.thenByDescending { it.time ?: LocalTime.MIN })
         val gone = (logged - meals.map { it.id }.toSet()).values.flatten().map { it.day() to it.text("meal_type").orEmpty() }.toSet()
-        return Past(meals.map { it.copy(partly = it.day to it.type in gone) }, failure?.failure)
+        return Past(meals.map { it.copy(partly = it.day to it.type in gone) }, failure?.failure, entries.mapNotNull { it.text("food_id") }.toSet())
     }
 
     /**
@@ -189,13 +189,17 @@ class SparkyFitness(private val address: String, private val key: String, privat
      * All of his own foods that have every figure, each as one serving of it. SparkyFitness keeps 0 for a figure that a product database does not have,
      * so one from there with no carbs is left out.
      */
-    fun library(): List<Ingredient> = parsed {
+    fun library(): Library = parsed {
         val foods = mutableListOf<JsonObject>()
-        do {
-            val page = call("GET", "/api/foods/foods-paginated?foodFilter=mine&currentPage=${foods.size / PAGE + 1}&itemsPerPage=$PAGE&sortBy=name:asc", null, timeoutMs).asJsonObject.getAsJsonArray("foods").map { it.asJsonObject }
-            foods += page
-        } while (page.size == PAGE)
-        foods.mapNotNull { o -> food(o)?.ingredients?.single()?.takeIf { it.exact.carbs > 0 || byHand(o) || o.text("provider_type") == ESTIMATED } }
+        for (page in 1..PAGES) {
+            val more = call("GET", "/api/foods/foods-paginated?foodFilter=mine&currentPage=$page&itemsPerPage=$PAGE&sortBy=name:asc", null, timeoutMs).asJsonObject.getAsJsonArray("foods")
+            foods += more.map { it.asJsonObject }
+            if (more.size() < PAGE) break
+        }
+        val saved = foods.mapNotNull { o -> food(o)?.ingredients?.single()?.takeIf { it.exact.carbs > 0 || byHand(o) || o.text("provider_type") == ESTIMATED }?.let { it to o } }
+        // One from a barcode, a database or Meal has a source there.
+        val (branded, own) = saved.partition { (food, o) -> food.brand != null && o.text("provider_type").isNullOrBlank() }
+        Library(own.map { it.first }, branded.map { it.first })
     }
 
     /**
@@ -596,8 +600,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
         private const val ESTIMATE = "/api/foods/estimate-food-photo"
         private const val MAX_NAME = 200
 
-        /** More foods than he has: SparkyFitness gives all of them in one call. */
+        /** How many of his foods SparkyFitness is asked for at once, and how often at most: more than he has. */
         private const val PAGE = 1000
+        private const val PAGES = 20
 
         /** The food databases [listed] asks, by SparkyFitness's name and by their own. */
         private val DATABASES = listOf("fatsecret" to "FatSecret", "usda" to "USDA", "openfoodfacts" to "Open Food Facts")

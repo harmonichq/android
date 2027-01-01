@@ -66,9 +66,9 @@ class ClaudeTest {
     private fun look(listed: List<Listed> = LISTED) = claude().look("Casa Luna fish tacos", "fish tacos", "Casa Luna", listed)
     private fun source(address: String, title: String = "Casa Luna menu", gave: String = "What is in the dish") = """{"title":"$title","address":"$address","gave":"$gave"}"""
     private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu")), calories: String = "640", dish: String = "") =
-        """{"found":"estimate","number":null,"amount":$amount,"dish":"$dish","estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":$calories,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
-    private fun there(number: String = "2", amount: String = "0.5", dish: String = "") = """{"found":"listed","number":$number,"amount":$amount,"dish":"$dish","estimate":null}"""
-    private val nothing = """{"found":"nothing","number":null,"amount":0,"dish":"","estimate":null}"""
+        """{"found":"estimate","number":null,"amount":$amount,"guessed":false,"dish":"$dish","estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":$calories,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
+    private fun there(number: String = "2", amount: String = "0.5", dish: String = "", guessed: Boolean = false) = """{"found":"listed","number":$number,"amount":$amount,"guessed":$guessed,"dish":"$dish","estimate":null}"""
+    private val nothing = """{"found":"nothing","number":null,"amount":0,"guessed":false,"dish":"","estimate":null}"""
     private fun body(at: Int = asked.lastIndex) = JsonParser.parseString(asked[at].body).asJsonObject
 
     @Test fun `a look has the web tools and what is listed, with no figure`() {
@@ -148,6 +148,18 @@ class ClaudeTest {
         val found = look() as Looked.Web
         assertEquals(Macros(640, 58, 31, 30) to true, found.food.macros to found.food.estimated)
         assertEquals(listOf(similar), found.sources.map { it.address })
+    }
+
+    @Test fun `a listed food he has saved is that food, by its own name`() {
+        val deluxe = Ingredient("Spicy deluxe", "100 g", 100.0, Macros(240, 24, 14, 11), known = KnownFood("food-id", "variant-id", earlier = true), brand = "Casa Luna")
+        says(there("1", "230", dish = "Deluxe", guessed = true))
+        val found = look(listOf(Listed(deluxe, null)) + LISTED) as Looked.Saved
+        assertEquals(deluxe.scaled(230.0).copy(unsure = true), found.food)
+        val sent = sent().getAsJsonArray("listed").map { it.asJsonObject }
+        assertEquals(listOf("saved", "USDA", "FatSecret"), sent.map { it["database"].asString })
+        assertEquals("no figure and no id", setOf("number", "database", "name", "brand", "serving"), sent[0].keySet())
+        says(there("1", "100"))
+        assertEquals(deluxe, look(listOf(Listed(deluxe, null))).food)
     }
 
     @Test fun `Claude is told to go by the restaurant's own pages before similar dishes`() {
@@ -413,6 +425,15 @@ class ClaudeTest {
         return claude().sort(typed, listOf(dinner), RECIPES, SAVED, NOW).parts.single()
     }
     private fun failed(typed: String, part: String) = assertEquals("$typed: $part", MealFailure.CantReachClaude, failure { one(typed, part) })
+
+    @Test fun `it is told the restaurants whose foods are left out, and to name one as it is there`() {
+        parts(part("a fry from the barn", "food", name = "fry", brand = "Burger Barn", item = "fry"))
+        val said = claude().sort("a fry from the barn", emptyList(), Recipes(), emptyList(), NOW, listOf("Burger Barn", "Casa Luna")).parts.single() as Said.Food
+        assertEquals("Burger Barn", said.brand)
+        assertEquals(listOf("Burger Barn", "Casa Luna"), sent().getAsJsonArray("saved_brands").map { it.asString })
+        val told = JsonParser.parseString(asked.single().body).asJsonObject["system"].asString
+        for (rule in listOf("are left out of \"saved_foods\"", "a nickname or a misspelling, write it exactly as it is there", "such as a medium fry, is then new food")) assertTrue(rule, rule in told)
+    }
 
     @Test fun `it is sent his recipes, with no figure and no id`() {
         one("bean soup", part("bean soup", "food"))

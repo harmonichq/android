@@ -12,6 +12,7 @@ import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Library
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealLine
@@ -68,7 +69,7 @@ class SpokenOverTheLinkTest {
         override val account = MealAccount.Connected("made-up.invalid")
         override suspend fun estimate(words: String, brand: String?) = Meal(words, listOf(Ingredient(words, "1 serving", 1.0, Macros(100, 20, 2, 1))))
         override suspend fun past(nowMs: Long, kept: List<PastMeal>) = Past(emptyList())
-        override suspend fun library() = emptyList<Ingredient>()
+        override suspend fun library() = Library()
         override suspend fun recipes() = Recipes()
         override suspend fun saved(meal: Meal, atMs: Long) = null
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = "d1".also { saved += meal }
@@ -76,7 +77,7 @@ class SpokenOverTheLinkTest {
     }
     private val claude = object : ClaudeLink by ClaudeLink.None {
         override val account = ClaudeAccount.Connected
-        override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long) = Sorted(words.split(" and ").map { Said.Food(it) }, null)
+        override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, brands: List<String>, nowMs: Long) = Sorted(words.split(" and ").map { Said.Food(it) }, null)
     }
     private val feed = object : GlucoseFeed {
         override fun latest(): GlucoseReading? = null

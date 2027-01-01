@@ -33,6 +33,7 @@ class FakeClaude(account: ClaudeAccount = ClaudeAccount.Connected) : ClaudeLink 
     var given = emptyList<PastMeal>()
     var givenRecipes = Recipes()
     var givenFoods = emptyList<Ingredient>()
+    var givenBrands = emptyList<String>()
     var failure: MealFailure? = null
     /** Holds each answer until it is completed. */
     var hold: CompletableDeferred<Unit>? = null
@@ -57,14 +58,15 @@ class FakeClaude(account: ClaudeAccount = ClaudeAccount.Connected) : ClaudeLink 
         account = ClaudeAccount.NotConnected()
     }
 
-    override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long): Sorted {
+    override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, brands: List<String>, nowMs: Long): Sorted {
         asked += words
         given = meals
         givenRecipes = recipes
         givenFoods = saved
+        givenBrands = brands
         hold?.await()
         failure?.let { throw MealException(it) }
-        answers?.let { return over(it) { address -> Claude("made-up-key", address).sort(words, meals, recipes, saved, Instant.ofEpochMilli(nowMs).atZone(ZoneId.of("UTC"))) } }
+        answers?.let { return over(it) { address -> Claude("made-up-key", address).sort(words, meals, recipes, saved, Instant.ofEpochMilli(nowMs).atZone(ZoneId.of("UTC")), brands) } }
         return Sorted(parts?.invoke(meals) ?: listOf(Said.Food(words)), mealtime)
     }
 
