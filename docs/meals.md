@@ -187,7 +187,7 @@ He makes his recipes in SparkyFitness. Meal reads them and takes a share of one.
 - **A recipe that was not split** makes 1 serving, the whole batch, so Meal asks how much of the whole recipe. One that makes more asks how many servings. More than there is of it cannot be added.
 - **Not offered:** a recipe with no foods, with a food whose figure is missing or whose amount is in no unit or another than its serving's, with another recipe in it, or with a number of servings that is not above 0. A share would be of the wrong whole.
 - **It is saved** as one new food under the recipe's name, with the figures he approved and the unit "recipe" or "serving", never g: 0.125 recipe. It reads back from the diary as "1/8 of the recipe".
-- **Cooked this week** goes by the day he entered the recipe, since SparkyFitness has no day it was cooked. A recipe made again keeps its first day, and he then finds it by typing its name.
+- **He finds one by typing its name** or one of its foods, or by naming it in a sentence. Nothing lists them as Meal opens (#472). "Cooked yesterday" goes by the day he entered the recipe, since SparkyFitness has no day it was cooked. A recipe made again keeps its first day.
 - A nutrient beyond the four, such as fiber, goes with the share only when every food of the recipe lists it.
 
 A scanned product goes the same way: How much asks for a count of what its label counts, or else for servings, and works the figures out from the product's own. Other takes a fraction, a mixed number or a decimal. Anything else is no amount.
