@@ -422,7 +422,7 @@ class Claude(private val key: String, private val address: String = "https://api
             First see whether the food is listed. Then answer "found" with "$LISTED", "number" with the number of the serving, and "amount" with how much they have of it, in the unit of that serving: 0.5 for half of a serving of "1 medium", 58.5 for half of one of "117 g". Search nothing then.
             It is listed when it is this menu item or product of this restaurant or maker, in this size when they say one. A like one of another restaurant is not it.
             It is still that item when they add or leave off something small, such as peppers, chilies, onion or tomato: take the serving as it is. Only a change that plainly changes the figures, such as an extra patty, no bun or a second item, makes it another food. Of several that are it, take the serving that goes best with what they typed, and one they have saved before any other.
-            When the serving is only a weight or a volume and they say neither, work out the amount from what one of it usually weighs, and "guessed" is true. Else it is false.
+            When the serving is one they have saved, and is only a weight or a volume while they say neither, work out the amount from what one of it usually weighs, and "guessed" is true. Else it is false.
 
             Else research it on the web and answer "found" with "$ESTIMATE":
             - Look for the restaurant's or the maker's own figures first: its menu, its nutrition page, or its page to order from. A menu page often has none while a PDF menu or nutrition page it links to has them, so open those too before you go by anything else. Figures that another site gives for the dish are not its own.

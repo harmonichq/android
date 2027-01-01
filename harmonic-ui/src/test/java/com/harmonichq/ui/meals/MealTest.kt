@@ -2161,6 +2161,26 @@ class MealTest {
         assertTrue(meals.asked.isEmpty())
     }
 
+    /** It may be one he has saved. */
+    @Test
+    fun aDishIsNotLookedUpWhileHisSavedFoodsCannotBeRead() {
+        val meals = tacos { it.lookFailure = MealFailure.NoWebSearch }
+        claude!!.lookFailure = null
+        meals.libraryFailure = MealFailure.CantReach
+        reopen()
+        pick("Started")
+        pick("Web search is off")
+        tap("Try again")
+        assertTrue(shows("Can't reach SparkyFitness"))
+        assertEquals(1, claude!!.looks.size)
+        meals.libraryFailure = null
+        meals.branded = listOf(chowder.copy(brand = "Casa Luna"))
+        pick("Can't reach SparkyFitness")
+        tap("Try again")
+        assertEquals("with what he has saved", listOf("Chowder"), claude!!.listed.map { it.food.name })
+        approved(meals, 58)
+    }
+
     @Test
     fun withNoRestaurantNothingIsLookedUp() {
         said(eggs)

@@ -609,6 +609,13 @@ internal class MealEntry(
         }
     }
 
+    /** Waits for the foods he has saved, which are read again when they were not. [libraryFailure] says whether they were. */
+    private suspend fun libraryRead() {
+        // Not read either when his key was not known yet.
+        if (libraryFailure != null || readingLibrary == null) readLibrary()
+        readingLibrary?.join()
+    }
+
     private fun readRecipes() {
         if (readingRecipes?.isActive == true) return
         readingRecipes = scope.launch {
@@ -938,11 +945,9 @@ internal class MealEntry(
         scope.launch {
             if (pastFailure != null) readPast()
             if (recipesFailure != null) readRecipes()
-            // Not read either when his key was not known yet.
-            if (libraryFailure != null || readingLibrary == null) readLibrary()
+            libraryRead()
             reading?.join()
             readingRecipes?.join()
-            readingLibrary?.join()
             // A menu would be paid for with each sentence: its dishes go once Claude has found that he names the restaurant, to the look-up (#471).
             val (eaten, others) = library.branded.partition { it.known?.foodId in eatenFoods }
             val asked = Asked(typed, day, past, recipes, library.own + eaten, others.mapNotNull { it.brand }.distinct().sorted())
@@ -1038,7 +1043,9 @@ internal class MealEntry(
         mine.looked[of]?.let { return found(mine, of, it) }
         if (!mine.looking.add(of)) return
         scope.launch {
-            val why = failing { mine.looked[of] = claude.look(words, name, brand, library.of(brand).map { Listed(it, database = null) } + link.listed("$brand $item")) }
+            libraryRead()
+            // One he has saved would be estimated.
+            val why = libraryFailure ?: failing { mine.looked[of] = claude.look(words, name, brand, library.of(brand).map { Listed(it, database = null) } + link.listed("$brand $item")) }
             mine.looking -= of
             if (why == null) found(mine, of, mine.looked.getValue(of))
             else mine.rows = mine.rows.map { if (it.looksUp(of)) it.copy(failure = why) else it }
