@@ -103,7 +103,7 @@ class ClaudeLinkTest {
     fun aDishIsLookedUpWithHisKey() {
         val link = link()
         link.connect("made-up-claude-key")
-        answer = """{"content":[{"type":"text","text":"{\"found\":\"listed\",\"number\":1,\"amount\":0.5,\"estimate\":null}"}],"stop_reason":"end_turn"}"""
+        answer = """{"content":[{"type":"text","text":"{\"found\":\"listed\",\"number\":1,\"amount\":0.5,\"dish\":\"\",\"estimate\":null}"}],"stop_reason":"end_turn"}"""
         val fry = Ingredient("Fries", "1 medium", 1.0, Macros(330, 43, 4, 16), unit = "medium")
         val found = runBlocking { link.look("half a medium fry", "medium fry", "Burger Barn", listOf(Listed(fry, "FatSecret"))) }
         assertEquals("Medium fry" to 22, found.food.name to found.food.macros.carbs)
