@@ -190,8 +190,12 @@ class SparkyFitness(private val address: String, private val key: String, privat
      * so one from there with no carbs is left out.
      */
     fun library(): List<Ingredient> = parsed {
-        call("GET", "/api/foods/foods-paginated?foodFilter=mine&currentPage=1&itemsPerPage=$MAX_LIBRARY&sortBy=name:asc", null, timeoutMs).asJsonObject.getAsJsonArray("foods").map { it.asJsonObject }
-            .mapNotNull { o -> food(o)?.ingredients?.single()?.takeIf { it.exact.carbs > 0 || byHand(o) || o.text("provider_type") == ESTIMATED } }
+        val foods = mutableListOf<JsonObject>()
+        do {
+            val page = call("GET", "/api/foods/foods-paginated?foodFilter=mine&currentPage=${foods.size / PAGE + 1}&itemsPerPage=$PAGE&sortBy=name:asc", null, timeoutMs).asJsonObject.getAsJsonArray("foods").map { it.asJsonObject }
+            foods += page
+        } while (page.size == PAGE)
+        foods.mapNotNull { o -> food(o)?.ingredients?.single()?.takeIf { it.exact.carbs > 0 || byHand(o) || o.text("provider_type") == ESTIMATED } }
     }
 
     /**
@@ -593,7 +597,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         private const val MAX_NAME = 200
 
         /** More foods than he has: SparkyFitness gives all of them in one call. */
-        private const val MAX_LIBRARY = 1000
+        private const val PAGE = 1000
 
         /** The food databases [listed] asks, by SparkyFitness's name and by their own. */
         private val DATABASES = listOf("fatsecret" to "FatSecret", "usda" to "USDA", "openfoodfacts" to "Open Food Facts")

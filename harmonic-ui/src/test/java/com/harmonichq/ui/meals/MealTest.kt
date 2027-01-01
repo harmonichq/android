@@ -1851,11 +1851,41 @@ class MealTest {
         val meals = kitchen { Said.Food("") }
         meals.library = listOf(FakeMeals.DELUXE)
         reopen()
-        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"a spicy deluxe","name":"","brand":"","item":"","kind":"saved_food","numbers":[${it.getJSONArray("saved_foods").number("Spicy deluxe")}],"amount":{"number":230,"kind":"measure","unit":"g"},"guessed":false,"left_out":[],"swaps":[],"amounts":[]}]}""" }
-        add("a spicy deluxe")
+        claude!!.answers = { """{"mealtime":null,"parts":[{"words":"a Burger Barn spicy deluxe","name":"","brand":"","item":"","kind":"saved_food","numbers":[${it.getJSONArray("saved_foods").number("Spicy deluxe")}],"amount":{"number":230,"kind":"measure","unit":"g"},"guessed":false,"left_out":[],"swaps":[],"amounts":[]}]}""" }
+        add("a Burger Barn spicy deluxe")
         assertEquals(FakeMeals.DELUXE.known, approved(meals, 55).ingredients.single().known)
         assertTrue("nothing is estimated", meals.asked.isEmpty())
     }
+
+    /** The foods Claude is given with [words], of his [library], after he has [eaten] some. */
+    private fun given(words: String, library: List<Ingredient>, eaten: List<Ingredient> = emptyList()): List<String> {
+        claude = FakeClaude()
+        meal(FakeMeals().apply {
+            this.library = library
+            past = eaten.mapIndexed { i, food -> PastMeal("p$i", Meal(food.name, listOf(food)), today.minusDays(2), "lunch", LocalTime.of(12, 40)) }
+        })
+        add(words)
+        return claude!!.givenFoods.map { it.name }
+    }
+
+    private val chowder = FakeMeals.DELUXE.copy(name = "Chowder", known = KnownFood("f chowder", "v chowder"), brand = "Chez-Léa's Diner")
+    private val granola = FakeMeals.DELUXE.copy(name = "Granola", known = KnownFood("f granola", "v granola"), brand = null)
+
+    @Test
+    fun aRestaurantsFoodHeHasNotEatenIsNotSentWithoutItsName() =
+        assertEquals(listOf("Granola"), given("a spicy deluxe", listOf(FakeMeals.DELUXE, chowder, granola)))
+
+    @Test
+    fun aRestaurantsFoodIsSentOnceHeNamesTheRestaurant() =
+        assertEquals(listOf("Spicy deluxe", "Granola"), given("a spicy deluxe from burger barn", listOf(FakeMeals.DELUXE, chowder, granola)))
+
+    @Test
+    fun aRestaurantsNameCountsHoweverHeSpellsItAndByItsFirstWord() =
+        assertEquals(listOf("Spicy deluxe", "Chowder"), given("chowder from Chez Leas, and a burger", listOf(FakeMeals.DELUXE, chowder)))
+
+    @Test
+    fun aRestaurantsFoodHeHasEatenIsSentWithoutItsName() =
+        assertEquals(listOf("Spicy deluxe"), given("a spicy deluxe", listOf(FakeMeals.DELUXE, chowder), eaten = listOf(FakeMeals.DELUXE.scaled(230.0))))
 
     /** He corrects a saved food in its panel. 230 g of it has 55 g. */
     private fun fixed(much: Much? = Much(230.0, Counts.Measure, "g"), change: () -> Unit): Meal {

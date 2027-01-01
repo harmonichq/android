@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -939,7 +940,7 @@ internal class MealEntry(
             reading?.join()
             readingRecipes?.join()
             readingLibrary?.join()
-            val asked = Asked(typed, day, past, recipes, library)
+            val asked = Asked(typed, day, past, recipes, savedFor(typed))
             val wanted = mine.rows.any { it.sorts(typed, day) }
             val why = pastFailure ?: recipesFailure ?: libraryFailure ?: if (!wanted || asked in mine.sorted) null else failing { mine.sorted[asked] = claude.sort(typed, asked.past, asked.recipes, asked.library, at) }
             mine.sorting -= typed to day
@@ -948,6 +949,22 @@ internal class MealEntry(
             else mine.rows = mine.rows.map { if (it.sorts(typed, day)) it.copy(failure = why) else it }
         }
     }
+
+    /**
+     * The foods he has saved that Claude is given with [typed] (#471): whole menus are saved there under their restaurants, and each sentence would pay for them all.
+     * One with a brand that he has not eaten in the days [past] has goes only when he names the brand, or its first word.
+     */
+    private fun savedFor(typed: String): List<Ingredient> {
+        val eaten = past.flatMap { it.meal.ingredients }.mapNotNull { it.known?.foodId }.toSet()
+        val said = typed.letters
+        return library.filter { food ->
+            val brand = food.brand?.takeIf { it.letters.isNotEmpty() } ?: return@filter true
+            food.known?.foodId in eaten || brand.letters in said || brand.trim().substringBefore(' ').letters.let { it.length >= 4 && it in said }
+        }
+    }
+
+    /** He may leave out an accent, an apostrophe, a hyphen or a space. */
+    private val String.letters get() = Normalizer.normalize(this, Normalizer.Form.NFD).filter(Char::isLetterOrDigit).lowercase()
 
     private fun Row.sorts(typed: String, day: LocalDate) = waiting && asked == day && words == typed
 

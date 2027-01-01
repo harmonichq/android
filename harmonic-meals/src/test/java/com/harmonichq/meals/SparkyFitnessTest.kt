@@ -857,6 +857,15 @@ class SparkyFitnessTest {
         assertEquals(Triple("100 g", 24, KnownFood("f1", "v1", earlier = true)), foods.first().run { Triple(portion, macros.carbs, known) })
     }
 
+    @Test fun `more than a thousand foods come page by page`() {
+        answer = {
+            val page = Regex("currentPage=(\\d+)").find(query!!)!!.groupValues[1].toInt()
+            200 to (if (page == 1) 1..1000 else 1001..1002).joinToString(",", """{"totalCount":1002,"foods":[""", "]}") { """{"id":"f$it","name":"Food $it","is_custom":true,"default_variant":${serving(10.0)}}""" }
+        }
+        assertEquals((1..1002).map { "Food $it" }, sparky().library().map { it.name })
+        assertEquals(2, asked.size)
+    }
+
     @Test fun `with a restaurant named, a food of his by the same name counts only when it is of that one`() {
         fun fry(theirs: String?, named: String?): Ingredient {
             val brand = theirs?.let { "\"$it\"" } ?: "null"

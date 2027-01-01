@@ -8,7 +8,7 @@ SparkyFitness has the foods he has saved, with figures he has checked. Typing "a
 
 ## Decisions
 
-1. **A food he names that is saved is that food.** Claude is given all of his own saved foods and picks by meaning, as it does past meals and recipes. Only a past meal he points back at, and a recipe, come first. No estimate is asked for.
+1. **A food he names that is saved is that food.** Claude is given all of his own saved foods and picks by meaning, as it does past meals and recipes. (Amended 2027-01-01, #471: one with a brand goes only when he has eaten it in the last 30 days or names the brand, since whole menus are saved there now.) Only a past meal he points back at, and a recipe, come first. No estimate is asked for.
 2. **Claude is sent no figure of a saved food and gives none.** It gets the name, brand and serving, and answers with which food and how much. The app scales the saved figures. This is ADR 419, 9, for one more source.
 3. **When he does not say an amount the food can be counted in, Claude gives one.** A food kept per 100 g says nothing about what one sandwich weighs. Claude takes it from the diary, and else guesses. A guess is marked unsure until he gives the amount himself. Without it "a spicy deluxe" would say No amount each time.
 4. **A restaurant he names once is each food's.** "Burger Barn spicy deluxe, half a medium fry" is two foods of Burger Barn. Each estimate is asked for with the restaurant, and a new food is saved with it as its brand.
@@ -37,7 +37,7 @@ SparkyFitness has the foods he has saved, with figures he has checked. Typing "a
 - A figure corrected in a small amount is coarse for the whole serving: 4 g in 5 g of syrup is 80 g in 100 g.
 - Each sentence sends his saved foods along, so it costs more tokens. How many has not been measured.
 - A soda water imported with a true 0 g is estimated, or found under Matches. SparkyFitness can still match an estimate to an imported food with 0 g by its name, as it could before. That is not changed here.
-- One call reads up to 1000 foods. Past that, the last ones by name would be missing.
+- SparkyFitness does not tell cheaply whether a food was ever eaten, so the 30 days of the diary that Meal reads stand for it (#471). A branded food last eaten before then, and named without its brand, may be estimated.
 - A look-up on the web costs money each time: about 10 to 25 cents by the list prices, not measured. It can take up to 3 minutes before it is given up.
 - A web estimate can be wrong by a lot, and nothing checks it. The pages are there for him to look at.
 - A true 0 g food in a database, such as a diet soda, is looked up on the web.
