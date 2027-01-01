@@ -88,12 +88,12 @@ class Restaurants(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def run_it(self, *args):
-        """What the command prints, or how it refuses."""
-        env = dict(SPARKYFITNESS_URL=self.server.address + "/", SPARKYFITNESS_API_KEY="made-up-key")
+    def run_it(self, *args, api_key="made-up-key", scheme="http://"):
+        """What the command prints, or how it refuses. The made-up server has no https."""
+        env = dict(SPARKYFITNESS_URL=self.server.address + "/", SPARKYFITNESS_API_KEY=api_key)
         out = io.StringIO()
         with mock.patch.object(restaurants, "MENUS", self.folder), mock.patch.object(restaurants, "PAUSE", 0), \
-                mock.patch.dict(os.environ, env), mock.patch("sys.argv", ["restaurants.py", *args]), \
+                mock.patch.object(restaurants, "SCHEME", scheme), mock.patch.dict(os.environ, env), mock.patch("sys.argv", ["restaurants.py", *args]), \
                 contextlib.redirect_stdout(out):
             try:
                 restaurants.main()
@@ -154,7 +154,7 @@ class Restaurants(unittest.TestCase):
         self.keep(menu(BURGER, dict(FRIES, carbs=32)))
         self.assertEqual("Burger Barn: 0 new, 1 changed, 1 unchanged", self.run_it("load"))
         self.assertEqual(["POST", "POST", "PUT"], self.server.writes)
-        self.assertEqual([32], [f["carbs"] for f in self.figures("Fries, Small")])
+        self.assertEqual([(32, "manual")], [(f["carbs"], f["source"]) for f in self.figures("Fries, Small")])
 
     def test_a_food_saved_by_hand_is_used(self):
         # Every figure the same, as text, under other capitals.
@@ -196,6 +196,24 @@ class Restaurants(unittest.TestCase):
         self.keep(menu(FRIES, dict(BURGER, carbs=4)))
         self.assertIn("refused", self.run_it("load"))
         self.assertEqual([], self.server.writes)
+
+    def test_an_item_in_two_files_is_not_loaded(self):
+        self.keep(menu(BURGER, FRIES))
+        self.keep(dict(menu(dict(BURGER, name="Barn burger")), restaurant="burger barn"), "burger-barn-new.json")
+        said = "1 items of Burger Barn are in an earlier file too, such as Barn Burger"
+        self.assertEqual(f"refused: burger-barn.json: {said}", self.run_it("check"))
+        self.assertIn(said, self.run_it("load"))
+        file = str(self.folder / "burger-barn.json")
+        self.assertIn("burger-barn.json: 2 items of Burger Barn", self.run_it("load", file, file))
+        self.assertEqual([], self.server.writes)
+
+    def test_a_key_pasted_with_a_line_break_works(self):
+        self.keep(menu(BURGER))
+        self.assertEqual("Burger Barn: 1 new, 0 changed, 0 unchanged", self.run_it("load", api_key="made-up-key\r\n"))
+
+    def test_an_address_without_https_is_refused(self):
+        self.keep(menu(BURGER))
+        self.assertEqual("refused: SPARKYFITNESS_URL has to start with https://", self.run_it("load", scheme="https://"))
 
     def test_the_key_is_not_sent_on_by_a_redirect(self):
         other = FakeSparkyFitness()

@@ -29,6 +29,8 @@ MORE = {"fiber": "dietary_fiber", "sugar": "sugars", "sodium": "sodium", "satura
 PAGE = 1000
 # SparkyFitness takes 60 new foods a minute and 100 calls a minute from one key.
 PAUSE = 1.1
+# The key is never sent unencrypted.
+SCHEME = "https://"
 
 
 def text(value):
@@ -85,7 +87,7 @@ def problems(menu):
 
 def read(files):
     """The menus in [files], or an exit that says everything wrong with them."""
-    menus, wrong = [], []
+    menus, wrong, seen = [], [], set()
     for file in files:
         try:
             menu = json.loads(file.read_text(encoding="utf-8"))
@@ -93,7 +95,15 @@ def read(files):
             wrong.append(f"{file.name}: not JSON: {e}")
             continue
         menus.append(menu)
-        wrong += [f"{file.name}: {problem}" for problem in problems(menu)]
+        found = problems(menu)
+        wrong += [f"{file.name}: {problem}" for problem in found]
+        if not found:
+            # load would add such an item twice.
+            items = {key(menu["restaurant"], item["name"]): item["name"] for item in menu["items"]}
+            again = [name for k, name in items.items() if k in seen]
+            if again:
+                wrong.append(f"{file.name}: {len(again)} items of {menu['restaurant']} are in an earlier file too, such as {again[0]}")
+            seen.update(items)
     if wrong:
         sys.exit("\n".join(wrong))
     return menus
@@ -166,7 +176,7 @@ def load(menus, server, dry_run):
             wanted = serving(item)
             found = there.get(key(menu["restaurant"], item["name"]), [])
             stale = [food for food in found if not same(food["default_variant"], wanted)]
-            calls = [("PUT", f"/api/foods/food-variants/{food['default_variant']['id']}", {"food_id": food["id"], **wanted})
+            calls = [("PUT", f"/api/foods/food-variants/{food['default_variant']['id']}", {"food_id": food["id"], "source": "manual", **wanted})
                      for food in stale]
             if not found:
                 calls = [("POST", "/api/foods", {"name": item["name"], "brand": menu["restaurant"], **wanted})]
@@ -194,9 +204,12 @@ def main():
     if args.command == "check":
         print(f"{sum(len(m['items']) for m in menus)} items of {len(menus)} restaurants are fine.")
         return
-    address, api_key = os.getenv("SPARKYFITNESS_URL"), os.getenv("SPARKYFITNESS_API_KEY")
+    # A pasted key can end in a line break, which the error about it would print with the key.
+    address, api_key = (os.getenv(name, "").strip() for name in ("SPARKYFITNESS_URL", "SPARKYFITNESS_API_KEY"))
     if not address or not api_key:
         sys.exit("Set SPARKYFITNESS_URL and SPARKYFITNESS_API_KEY.")
+    if not address.startswith(SCHEME):
+        sys.exit(f"SPARKYFITNESS_URL has to start with {SCHEME}")
     load(menus, SparkyFitness(address, api_key), args.dry_run)
 
 

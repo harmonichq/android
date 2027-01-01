@@ -4,7 +4,7 @@ Each file here is one restaurant's menu with the nutrition it publishes. `script
 
 ## Load them into your server
 
-You need Python 3.9 or later and your own SparkyFitness server. Make an API key there that is not read-only.
+You need Python 3.9 or later and your own SparkyFitness server, reached over https. Make an API key there that is not read-only.
 
 1. Set the address and key for this terminal. `read -s` keeps the key out of your shell history.
 
