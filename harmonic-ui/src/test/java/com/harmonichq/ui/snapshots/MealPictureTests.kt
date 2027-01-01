@@ -121,7 +121,12 @@ class MealPictureTests {
 
     @Test fun mx1() = page("mx1-row") { fryAndTacos(FakeMeals.WHICH_TACOS) }
     @Test fun mx2() = page("mx2-which") { fryAndTacos(FakeMeals.WHICH_TACOS); pick("2 dishes fit") }
-    @Test fun mx3() = page("mx3-size") { fryAndTacos(Looked.Which(listOf(dish("Side fries", "1 side", 280, 36), dish("Large fries", "1 large", 620, 78)), bySize = true)); pick("Which size?") }
+    @Test fun mx3() = page("mx3-size") {
+        claude!!.finds["fries"] = Looked.Which(listOf(dish("Side fries", "1 side", 280, 36), dish("Large fries", "1 large", 620, 78)), bySize = true)
+        claude!!.parts = { listOf(Said.Food("Burger Barn fries", "fries", "Burger Barn")) }
+        add("Burger Barn fries")
+        pick("Which size?")
+    }
     @Test fun mx5() = page("mx5-three") {
         fryAndTacos(Looked.Which(listOf(
             dish("Chipotle fish taco plate with cilantro rice and beans", "1 plate", 1890, 96, "Black beans, corn, avocado"), dish("Grilled fish tacos", "3 tacos", 520, 24, "Peppers, onion, no rice"), dish("Kids fish tacos", "1 small plate", 410, 47, "Rice, cheese"),
@@ -360,7 +365,7 @@ class MealPictureTests {
 
     /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude; one the page draws at 12:24. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name.startsWith("mv") || name in setOf("shared", "sentences", "swiping", "swiped-off", "over")
+        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name.startsWith("mv") || name.startsWith("mx") || name in setOf("shared", "sentences", "swiping", "swiped-off", "over")
         claude = FakeClaude().takeIf { name in WITH_CLAUDE || drawn }
         if (panel == null || drawn) now.state = now.state.let { s -> (s.nowMs - (if (drawn) at(12, 24) else if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
@@ -413,8 +418,8 @@ class MealPictureTests {
         const val MORE = "Type anything else"
         const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
-        /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
-        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Which (one|size)\\?( [23] dishes fit)?|Only the first time\\. Can take a few minutes\\.|(?i:([^.]+, )?(estimated|from FatSecret|saved food|as yesterday|scanned)\\.)|“?" + Regex.escape(SWAP) + "”?")
+        /** What docs/design/meal.md and meal-which.md have Meal ask and say in a sentence, and his own words on it. */
+        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Which (one|size)\\?(\\s[23] dishes fit)?|[A-Z][a-z, ]+\\. [0-9]+\u00a0[a-z\u00a0]+|Only the first time\\. Can take a few minutes\\.|(?i:([^.]+, )?(estimated|from FatSecret|saved food|as yesterday|scanned)\\.)|“?" + Regex.escape(SWAP) + "”?")
         /** Of several foods nobody can tell which it is of. */
         val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"
