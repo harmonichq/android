@@ -126,6 +126,16 @@ class ClaudeTest {
         assertTrue("its carbs are a model's", found.food.estimated)
     }
 
+    @Test fun `the bread he typed reaches Claude, which counts it when the menu lists it apart`() {
+        // A made-up menu: the melt 500, its rye 200.
+        says("""{"found":"estimate","number":null,"amount":0.5,"estimate":{"order":"1 sandwich on rye","count":1,"unit":"sandwich","calories":700,"carbs":60,"protein":30,"fat":38,"sources":[]}}""")
+        val found = claude().look("half a harbor melt on rye", "harbor melt", "Casa Luna", emptyList()) as Looked.Web
+        assertEquals(350 to 30, found.food.macros.run { calories to carbs })
+        val sent = JsonParser.parseString(body().getAsJsonArray("messages")[0].asJsonObject["content"].asString).asJsonObject
+        assertEquals("half a harbor melt on rye", sent["typed"].asString)
+        assertTrue("The dish's figure is then without it." in body()["system"].asString)
+    }
+
     @Test fun `a restaurant's own full figures are used as published`() {
         val page = "https://casaluna.example/nutrition"
         says(web(carbs = "47", calories = "530", sources = listOf(source(page, gave = "Its own figures"))), fetched = listOf(page))
@@ -146,7 +156,7 @@ class ClaudeTest {
         says(web())
         look()
         val told = body()["system"].asString
-        val steps = listOf("own figures first: its menu", "a PDF menu or nutrition page it links to", "exactly as published", "publishes calories and not the rest", "Only when it publishes no calories for the dish", "comparable dishes")
+        val steps = listOf("own figures first: its menu", "a PDF menu or nutrition page it links to", "exactly as published", "Add the bread they typed", "in two sizes", "publishes calories and not the rest", "Only when it publishes no calories for the dish", "comparable dishes")
         assertEquals(steps.map { true }, steps.map { it in told })
         assertEquals(steps, steps.sortedBy(told::indexOf))
     }
