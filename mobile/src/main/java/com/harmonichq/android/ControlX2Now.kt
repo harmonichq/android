@@ -131,7 +131,7 @@ class ControlX2Now(
                     // In the pump's own order, which says which side of a set clock each is from.
                     val moments = pumpClock().moments(logs.map { it.pumpTimeSec }, Instant.ofEpochMilli(clockMs()))
                     val dated = logs.zip(moments) { log, at -> log to at.toEpochMilli() }
-                    Triple(boluses(dated), basal(dated), extended(dated))
+                    Triple(boluses(dated), basal(dated), runningExtended(dated))
                 }
                 recordedExtended = extended
                 state = state.copy(boluses = boluses, basal = basal, extended = running())
@@ -147,11 +147,7 @@ class ControlX2Now(
 
     /** The extended bolus whose later part the pump's history last had running (#324). */
     private var recordedExtended: RunningExtended? = null
-    /** The pump's numbers of those it confirmed it stopped: their end is in its history a little later. */
-    private val stopped = HashSet<Int>()
-
-    /** That one, until it was stopped, or was to be over [OVERDUE_MS] ago with no word of its end. */
-    private fun running() = recordedExtended?.takeIf { it.pumpBolus !in stopped && clockMs() < it.untilMs + OVERDUE_MS }
+    private fun running() = recordedExtended?.takeIf { it.stillRuns(clockMs(), requests()) }
 
     /** How often the pump was asked for its records of each extended bolus Harmonic sent, and when last. */
     private val asks = HashMap<String, Pair<Int, Long>>()
@@ -160,7 +156,7 @@ class ControlX2Now(
     private fun askForExtended(requests: BolusRequests) {
         if (!pump.connected() || requests.current() != null) return
         for (sent in requests.extended()) {
-            if (sent.pumpBolusId in stopped || sent.pumpBolusId == recordedExtended?.pumpBolus) continue
+            if (sent.pumpBolusId?.let(requests::stopped) == true || sent.pumpBolusId == recordedExtended?.pumpBolus) continue
             val (times, last) = asks[sent.id] ?: (0 to 0L)
             if (times >= ASK_AT_MOST || clockMs() - last < ASK_EVERY_MS) continue
             asks[sent.id] = times + 1 to clockMs()
@@ -285,15 +281,9 @@ class ControlX2Now(
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
     override suspend fun cancel(bolusId: String) = send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.cancel(id, at, bolusId) }
-        .also { if (it.outcome == Outcome.CANCELED) ended(requests()?.pumpBolusId(bolusId)) }
     override suspend fun stop(extended: RunningExtended) =
         send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.stopExtended(id, at, extended.pumpBolus, extended.atOnceMilliunits) }
-            .also { if (it.outcome == Outcome.CANCELED) ended(extended.pumpBolus) }
 
-    private fun ended(pumpBolus: Int?) {
-        if (pumpBolus != null) stopped += pumpBolus
-        refresh()
-    }
     /** Logs [grams] eaten now in Harmonic's carb log, which answers a Carbs needed that is up, and [had] in his food diary; nothing is logged for none. */
     override suspend fun logCarbs(grams: Int, had: Had?): Answer = underWay {
         val id = UUID.randomUUID().toString()
@@ -429,23 +419,6 @@ class ControlX2Now(
                 }
             }
 
-    /** The extended bolus whose later part these records, in the pump's order, have running (#324): what is to come by its last word of it, about every five minutes. */
-    private fun extended(logs: List<Pair<HistoryLog, Long>>): RunningExtended? {
-        val ends = logs.mapNotNullTo(HashSet()) { (log, _) -> (log as? BolexCompletedHistoryLog)?.bolusId }
-        val starts = logs.mapNotNull { (log, at) -> (log as? BolexActivatedHistoryLog)?.let { it.bolusId to at } }.toMap()
-        return logs.mapNotNull { (log, at) -> (log as? BolusDeliveryHistoryLog)?.takeIf { it.requestedLater > 0 }?.let { it to at } }
-            .groupBy { (log, _) -> log.bolusID }.mapNotNull { (id, records) ->
-                val last = records.last().first
-                val begun = id in starts || last.deliveredTotal >= last.requestedNow
-                val toCome = minOf(last.requestedNow + last.requestedLater - last.deliveredTotal, last.requestedLater)
-                if (id in ends || last.bolusDeliveryStatus != BolusDeliveryHistoryLog.BolusDeliveryStatus.STARTED || !begun || toCome <= 0) null
-                else RunningExtended(
-                    id, (last.requestedNow + last.requestedLater) / 10, last.requestedNow.toLong(), toCome.toLong(),
-                    (starts[id] ?: records.first().second) + last.extendedDurationRequested * 60_000L,
-                )
-            }.maxByOrNull { it.untilMs }
-    }
-
     /**
      * The rates the pump ran, from the one running a day ago. It records one every five minutes: this keeps a step
      * where the rate changed, an unknown one from the last record before a hole, and the latest record.
@@ -493,8 +466,6 @@ class ControlX2Now(
         private const val BASAL = 279
         /** The end of a bolus, and of an extended one's part at once. */
         private const val AT_ONCE_OVER = 20
-        /** An extended bolus with no word of its end this long after it was to be over is taken to have ended. */
-        private const val OVERDUE_MS = 15 * 60_000L
         /** The pump writes the later part's first record a little after what is given at once. */
         private const val ASK_EVERY_MS = 10_000L
         private const val ASK_AT_MOST = 6

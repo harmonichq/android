@@ -273,6 +273,11 @@ class BolusRequests internal constructor(
         }.map { SentExtended(it.id, it.sentAt, it.pumpBolusId, unanswered = it.unresolved() && it.released) }
     }
 
+    /** Whether the bolus the pump now connected numbers [pumpBolus], whoever sent it, is known to have been stopped from Harmonic: the pump's history says so a little later. */
+    fun stopped(pumpBolus: Int): Boolean = synchronized(state) {
+        log.all().any { it.kind != Kind.CHECK && it.outcome == CANCELED && it.pumpBolusId == pumpBolus && !it.onAnotherPump() }
+    }
+
     /** Logs [grams] of carbs eaten without a bolus, at [sentAt]. */
     suspend fun logCarbs(id: String, sentAt: Long, grams: Int): Answer {
         if (!REQUEST_ID.matches(id)) return Answer(id, NOT_LOGGED)

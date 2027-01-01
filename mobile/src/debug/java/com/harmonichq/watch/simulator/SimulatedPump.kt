@@ -78,6 +78,9 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
         given.filter { it.time >= sinceSec }
     }
 
+    /** Its history has no later part: it gives an extended bolus's part at once alone. */
+    override val extended = null
+
     override fun ask() {}
 
     override fun send(message: Message) = receive(message)

@@ -8,11 +8,15 @@ import com.harmonichq.android.ListeningService
 import com.harmonichq.android.MealsOnWatch
 import com.harmonichq.android.SuggestionsOnWatch
 import com.harmonichq.android.pumpCommands
+import com.harmonichq.android.runningExtended
+import com.harmonichq.android.stillRuns
+import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.ControlX2PumpLink
 import com.harmonichq.bolus.ControlX2Quotes
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose
+import com.harmonichq.ui.now.RunningExtended
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.DataStore
 import com.jwoglom.controlx2.shared.util.SendType
@@ -24,6 +28,8 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnap
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexActivatedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolexCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser.LOG_MESSAGE_CLASS_TO_ID
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +62,7 @@ object HarmonicWatch {
         pump.history = history
         pump.clock = { HarmonicData.pumpClock(app) }
         pump.sendPumpCommands = pumpCommands(app)
+        pump.requests = { HarmonicBolus.requests(app) }
         val quotes = quotes ?: ControlX2Quotes(pump.ds, pump.sendPumpCommands, { HarmonicBolus.requests(app)?.lastBolus() }).also { quotes = it }
         watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() }, meals = MealsOnWatch(app), power = app.getSystemService(PowerManager::class.java), recognizers = { AndroidRecognizer.all(app) })
             .also { it.start() }
@@ -98,7 +105,11 @@ object HarmonicWatch {
         /** The pump's clock (#86): the watch gets every bolus time on the phone's clock. */
         @Volatile var clock: () -> PumpClock = { PumpClock.unmeasured(java.time.ZoneId.systemDefault()) }
         @Volatile var sendPumpCommands: (SendType, List<Message>) -> Unit = { _, _ -> }
+        @Volatile var requests: () -> BolusRequests? = { null }
         @Volatile override var onBoardMilliunits: Long? = null
+        @Volatile private var recordedExtended: RunningExtended? = null
+        override val extended get() = recordedExtended?.takeIf { it.stillRuns(System.currentTimeMillis(), requests()) }
+            ?.run { WatchExtended(pumpBolus, hundredths, atOnceMilliunits, toComeMilliunits, untilMs) }
         @Volatile private var pumpLastBolus: Pair<Int, PastBolus>? = null
         override val lastBolus get() = pumpLastBolus?.second
         @Volatile private var askedMs = 0L
@@ -119,12 +130,13 @@ object HarmonicWatch {
         /** The bolus history, with the pump's last bolus added when the history has not caught up with it. */
         override suspend fun boluses(sinceSec: Long): List<PastBolus> {
             val sid = ControlX2PumpLink.pumpSid
-            val typeId = LOG_MESSAGE_CLASS_TO_ID[BolusDeliveryHistoryLog::class.java]
             val history = history
-            val logged = if (sid == null || typeId == null || history == null) emptyList() else history.getLatestItemsForTypes(sid, listOf(typeId), BOLUSES).first()
-                .mapNotNull { runCatching { it.parse() }.getOrNull() as? BolusDeliveryHistoryLog }
+            val records = if (sid == null || history == null) emptyList() else history.getLatestItemsForTypes(sid, TYPES, BOLUSES).first()
+                .mapNotNull { runCatching { it.parse() }.getOrNull() }
                 .sortedBy { it.sequenceNum }
                 .let { logs -> logs.zip(clock().moments(logs.map { it.pumpTimeSec }, Instant.now())) }
+            recordedExtended = runningExtended(records.map { (log, at) -> log to at.toEpochMilli() })
+            val logged = records.mapNotNull { (log, at) -> (log as? BolusDeliveryHistoryLog)?.let { it to at } }
                 // An extended bolus has a record every five minutes: it is one, at the time it began (#324).
                 .groupBy { (log, _) -> log.bolusID.takeIf { log.requestedLater > 0 } ?: log }.values
                 .map { records -> records.last().first to records.first().second }
@@ -149,6 +161,8 @@ object HarmonicWatch {
 
     /** Enough of the pump's bolus history for the watch's day, automatic boluses included, and the records of an extended one, 96 over 8 hours. */
     private const val BOLUSES = 200
+    /** A bolus, and the start and the end of an extended one's later part. */
+    private val TYPES = listOf(BolusDeliveryHistoryLog::class.java, BolexActivatedHistoryLog::class.java, BolexCompletedHistoryLog::class.java).mapNotNull(LOG_MESSAGE_CLASS_TO_ID::get)
     /** Just under the watch link's 10 seconds during a bolus, so insulin on board keeps up with it. */
     private const val ASK_EVERY_MS = 9_000L
 }

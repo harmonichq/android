@@ -1,6 +1,7 @@
 package com.harmonichq.watch
 
 import com.harmonichq.bolus.Answer
+import com.harmonichq.bolus.Later
 import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.bolus.Quote
 
@@ -48,9 +49,9 @@ enum class WatchBolusKind { BOLUS, PRE_BOLUS, FINISH }
 
 /**
  * A bolus of [hundredths] sent from the watch, and the pump's first [answer] to it. The watch was [offered] so many
- * hundredths, worked out from [quote], with its [correction] or for its carbs alone.
+ * hundredths, worked out from [quote], with its [correction] or for its carbs alone. [later] is the part of an extended one given over a time (#324).
  */
-data class WatchBolus(val kind: WatchBolusKind, val hundredths: Int, val offered: Int, val correction: Boolean, val quote: Quote, val answer: Answer)
+data class WatchBolus(val kind: WatchBolusKind, val hundredths: Int, val offered: Int, val correction: Boolean, val quote: Quote, val answer: Answer, val later: Later? = null)
 
 /** Harmonic's forecast from the reading at [readingMs]: [line], mg/dL, 5 minutes apart from 5 minutes after it, and its [lowest] point at [lowestMs]. */
 data class WatchForecast(val readingMs: Long, val line: List<Int>, val lowest: Int, val lowestMs: Long)
