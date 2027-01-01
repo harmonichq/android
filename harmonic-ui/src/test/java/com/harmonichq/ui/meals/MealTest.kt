@@ -2396,6 +2396,9 @@ class MealTest {
         assertTrue(shows("How much of the whole recipe?"))
         back()
         assertTrue("Back is to Matches", shows("Pasta sauce"))
+        // 8 days old.
+        type("apple")
+        assertTrue(shows("Apple pie"))
     }
 
     /** Matches: what he eats around this hour is first, also across midnight, then the last eaten. A meal with no time is only last eaten. */

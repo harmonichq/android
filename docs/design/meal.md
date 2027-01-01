@@ -53,7 +53,7 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **Saved, carbs not used:** first on Meal for 2 hours, only while it is known that no bolus or carbs have been recorded since. With another time given, both count from when he ate. (`mp16`)
 - **Meal not saved:** why, in amber, over Try again. Under it, while it is known that no bolus or carbs have been recorded since, "Use 30 g", or from Now Bolus and Log carbs. The panel they go to says "Not in your diary" before the meal's name. The meal stays, for Try again. (#443) (`unsaved`, `unsavednow` and `unsavedused` among the app's own pictures)
 - **The lists could not be read:** why, in amber, and Try again, in their place. The box stays.
-- **Nothing eaten or cooked yet:** the box alone.
+- **Nothing eaten yet:** the box alone.
 - **As shipped, in the words above:** no serving size; Scanner not ready; Claude does not answer, and no Claude key; over 999 g; Saving; Meal not saved; saved with a dose since, or not known; the pump cannot take a bolus, or is not connected; Meal on Now only while SparkyFitness is set up.
 - **No Claude key:** words go to SparkyFitness to estimate, as shipped. Words that point at a past meal are then estimated too, and the row says so.
 
