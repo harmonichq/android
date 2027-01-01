@@ -64,11 +64,11 @@ class ClaudeTest {
     // Looking a dish up (#456)
 
     private fun look(listed: List<Listed> = LISTED) = claude().look("Casa Luna fish tacos", "fish tacos", "Casa Luna", listed)
-    private fun source(address: String, title: String = "Casa Luna menu") = """{"title":"$title","address":"$address","gave":"What is in the dish"}"""
-    private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu"))) =
-        """{"found":"estimate","number":null,"amount":$amount,"estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":640,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
-    private fun there(number: String = "2", amount: String = "0.5") = """{"found":"listed","number":$number,"amount":$amount,"estimate":null}"""
-    private val nothing = """{"found":"nothing","number":null,"amount":0,"estimate":null}"""
+    private fun source(address: String, title: String = "Casa Luna menu", gave: String = "What is in the dish") = """{"title":"$title","address":"$address","gave":"$gave"}"""
+    private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu")), calories: String = "640", dish: String = "") =
+        """{"found":"estimate","number":null,"amount":$amount,"dish":"$dish","estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":$calories,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
+    private fun there(number: String = "2", amount: String = "0.5", dish: String = "") = """{"found":"listed","number":$number,"amount":$amount,"dish":"$dish","estimate":null}"""
+    private val nothing = """{"found":"nothing","number":null,"amount":0,"dish":"","estimate":null}"""
     private fun body(at: Int = asked.lastIndex) = JsonParser.parseString(asked[at].body).asJsonObject
 
     @Test fun `a look has the web tools and what is listed, with no figure`() {
@@ -115,6 +115,48 @@ class ClaudeTest {
             assertEquals(Macros(640, 58, 31, 30) to 3.0, macros to amount)
             assertTrue(estimated)
         }
+    }
+
+    @Test fun `a menu with calories alone gives them as published, and its source says the carbs are estimated`() {
+        val menu = "https://casaluna.example/menu.pdf"
+        says(web(amount = "1.5", carbs = "44", calories = "520", sources = listOf(source(menu, gave = "Its own calories, carbs estimated"))), fetched = listOf("https://casaluna.example/menu", menu))
+        val found = look() as Looked.Web
+        assertEquals(260 to 22, found.food.macros.run { calories to carbs })
+        assertEquals(listOf(Source("Casa Luna menu", menu, "Its own calories, carbs estimated")), found.sources)
+        assertTrue("its carbs are a model's", found.food.estimated)
+    }
+
+    @Test fun `a dish his words only fit in part goes by the menu's own name for it`() {
+        for (answer in listOf(web(dish = "Baja Shrimp Tacos"), there(dish = "Baja Shrimp Tacos"))) {
+            says(answer)
+            assertEquals("Baja Shrimp Tacos" to "Casa Luna", look().food.run { name to brand })
+        }
+        assertTrue("whenever their words fit more than one of this restaurant's dishes, or none of them exactly" in body()["system"].asString)
+    }
+
+    @Test fun `a restaurant's own full figures are used as published`() {
+        val page = "https://casaluna.example/nutrition"
+        says(web(carbs = "47", calories = "530", sources = listOf(source(page, gave = "Its own figures"))), fetched = listOf(page))
+        val found = look() as Looked.Web
+        assertEquals(Macros(530, 47, 31, 30), found.food.macros)
+        assertEquals("Its own figures", found.sources.single().gave)
+    }
+
+    @Test fun `a restaurant that publishes nothing gets an estimate from similar dishes`() {
+        val similar = "https://tacofacts.example/baja"
+        says(web(sources = listOf(source(similar, "Baja fish taco", "Carbs of a similar taco"))), fetched = listOf("https://casaluna.example/menu", similar))
+        val found = look() as Looked.Web
+        assertEquals(Macros(640, 58, 31, 30) to true, found.food.macros to found.food.estimated)
+        assertEquals(listOf(similar), found.sources.map { it.address })
+    }
+
+    @Test fun `Claude is told to go by the restaurant's own pages before similar dishes`() {
+        says(web())
+        look()
+        val told = body()["system"].asString
+        val steps = listOf("such as an extra patty, no bun or a second item", "own figures first: its menu", "a PDF menu or nutrition page it links to", "exactly as published", "Add nothing to it that they did not name", "take it off or add it to all four figures", "in two sizes", "publishes calories and not the rest", "Calories from alcohol are not carbs, protein or fat", "the three add up to less than its calories", "Only when it publishes no calories for the dish", "comparable dishes")
+        assertEquals(steps.map { true }, steps.map { it in told })
+        assertEquals(steps, steps.sortedBy(told::indexOf))
     }
 
     @Test fun `half an order has half of its figures, and says so`() {

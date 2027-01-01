@@ -2067,6 +2067,13 @@ class MealTest {
     }
 
     @Test
+    fun aDishTakenByTheMenusNameShowsThatName() {
+        val meals = tacos(FakeMeals.FISH_TACOS.copy(food = FakeMeals.FISH_TACOS.food.copy(name = "Baja Shrimp Tacos")))
+        assertTrue(shows("Baja Shrimp Tacos") && !shows("Fish tacos") && shows("1 order of 3 tacos, web estimate"))
+        assertEquals("Baja Shrimp Tacos", approved(meals, 58).ingredients.single().name)
+    }
+
+    @Test
     fun anotherAmountOfADishFromTheWebTakesItsFiguresAlong() {
         val meals = tacos()
         pick("web estimate")
