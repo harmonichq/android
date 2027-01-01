@@ -49,9 +49,10 @@ class ClaudeTest {
     private fun page(address: String) = """{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_2","content":{"type":"web_fetch_result","url":"$address","content":{"type":"document","source":{"type":"text","media_type":"text/plain","data":"Made up"}},"retrieved_at":"2026-03-14T18:00:00Z"}}"""
 
     /** Claude's answer: its thinking, the pages it [fetched], then [text]. */
-    private fun says(text: String, stop: String = "end_turn", fetched: List<String> = emptyList()) {
+    private fun says(text: String, stop: String = "end_turn", fetched: List<String> = emptyList()) { answer = saying(text, stop, fetched) }
+    private fun saying(text: String, stop: String = "end_turn", fetched: List<String> = emptyList()): Pair<Int, String> {
         val said = JsonObject().apply { addProperty("type", "text"); addProperty("text", text) }
-        answer = 200 to """{"type":"message","role":"assistant","model":"claude-opus-5-6","content":[{"type":"thinking","thinking":"","signature":"s"},${fetched.joinToString("") { page(it) + "," }}$said],"stop_reason":"$stop"}"""
+        return 200 to """{"type":"message","role":"assistant","model":"claude-opus-5-6","content":[{"type":"thinking","thinking":"","signature":"s"},${fetched.joinToString("") { page(it) + "," }}$said],"stop_reason":"$stop"}"""
     }
 
     private fun part(words: String, kind: String, vararg numbers: Int, amount: String = "null", leftOut: List<Int> = emptyList(), swaps: List<String> = emptyList(), amounts: List<String> = emptyList(), name: String = "", brand: String = "", item: String = "", guessed: Boolean = false) =
@@ -72,17 +73,18 @@ class ClaudeTest {
     private fun body(at: Int = asked.lastIndex) = JsonParser.parseString(asked[at].body).asJsonObject
 
     @Test fun `a look has the web tools and what is listed, with no figure`() {
-        says(web())
+        says(there())
         look()
         val one = asked.single()
         assertEquals("claude-opus-5-6", body()["model"].asString)
-        assertEquals(listOf("web_search_20260318" to 5, "web_fetch_20260318" to 5), body().getAsJsonArray("tools").map { it.asJsonObject }.map { it["type"].asString to it["max_uses"].asInt })
+        assertEquals(listOf("web_search_20260318" to 10, "web_fetch_20260318" to 15), body().getAsJsonArray("tools").map { it.asJsonObject }.map { it["type"].asString to it["max_uses"].asInt })
+        assertEquals(60_000, body().getAsJsonArray("tools")[1].asJsonObject["max_content_tokens"].asInt)
+        assertEquals("high" to 32_000, body().getAsJsonObject("output_config")["effort"].asString to body()["max_tokens"].asInt)
         assertFalse("not documented with web search", body().has("fallbacks") || "anthropic-beta" in one.headers)
-        val sent = body().getAsJsonArray("messages")[0].asJsonObject["content"].asString
         assertEquals(
             JsonParser.parseString("""{"typed":"Casa Luna fish tacos","name":"fish tacos","brand":"Casa Luna","listed":[
                 {"number":1,"database":"USDA","name":"Taco, fish","serving":"100 g"},{"number":2,"database":"FatSecret","name":"Fish Tacos","brand":"Casa Luna","serving":"1 plate"}]}"""),
-            JsonParser.parseString(sent),
+            sent(),
         )
         for (figure in listOf("4111", "4222", "4333", "4444", "4555")) assertFalse(figure, figure in one.body)
         assertFalse(KEY in one.body)
@@ -165,10 +167,87 @@ class ClaudeTest {
     @Test fun `Claude is told to go by the restaurant's own pages before similar dishes`() {
         says(web())
         look()
-        val told = body()["system"].asString
+        val told = body(0)["system"].asString
         val steps = listOf("such as an extra patty, no bun or a second item", "When the serving is one they have saved, and is only a weight or a volume", "own figures first: its menu", "a PDF menu or nutrition page it links to", "exactly as published", "Add nothing to it that they did not name", "take it off or add it to all four figures", "in two sizes", "publishes calories and not the rest", "Calories from alcohol are not carbs, protein or fat", "the three add up to less than its calories", "Only when it publishes no calories for the dish", "comparable dishes")
         assertEquals(steps.map { true }, steps.map { it in told })
         assertEquals(steps, steps.sortedBy(told::indexOf))
+    }
+
+    // The cold check (#471)
+
+    private val menu = "https://casaluna.example/menu"
+    private val other = "https://casaluna.example/lunch"
+
+    @Test fun `an estimate is checked by a second look that is told the pages and nothing of the first`() {
+        first += saying(web(calories = "641", carbs = "57", dish = "Baja Shrimp Tacos"), fetched = listOf(menu))
+        says(web(calories = "620", carbs = "62", dish = "Shrimp Tacos"), fetched = listOf(other))
+        val found = look() as Looked.Web
+        assertEquals("the first stands", Triple(641, 57, "Baja Shrimp Tacos"), found.food.run { Triple(macros.calories, macros.carbs, name) })
+        assertFalse(found.food.unsure)
+        assertEquals(2, asked.size)
+        assertEquals(JsonParser.parseString("""{"typed":"Casa Luna fish tacos","name":"fish tacos","brand":"Casa Luna","listed":[],"pages":["$menu"]}"""), sent())
+        for (told in listOf("641", "57", "Baja", "earlier answer")) assertFalse(told, told in asked[1].body)
+        assertEquals(body(0)["tools"] to body(0)["output_config"], body(1)["tools"] to body(1)["output_config"])
+        assertTrue(body(1)["system"].asString.startsWith(body(0)["system"].asString))
+    }
+
+    @Test fun `when the two differ a third look decides, and its food is unsure`() {
+        for ((calories, carbs) in listOf("640" to "80", "900" to "58")) {
+            asked.clear()
+            first += listOf(saying(web(), fetched = listOf(menu)), saying(web(calories = calories, carbs = carbs), fetched = listOf(other)))
+            says(web(calories = "700", carbs = "71", sources = listOf(source(menu), source(other), source("https://typed.example"))))
+            val found = look() as Looked.Web
+            assertEquals(Triple(700, 71, true), found.food.run { Triple(macros.calories, macros.carbs, unsure) })
+            assertEquals("pages read in any of the looks", listOf(menu, other), found.sources.map { it.address })
+            assertEquals(3, asked.size)
+            assertEquals(listOf(menu, other), sent().getAsJsonArray("pages").map { it.asString })
+            assertEquals(listOf(58.0, carbs.toDouble()), sent().getAsJsonArray("answers").map { it.asJsonObject["carbs"].asDouble })
+            assertTrue("never with a middle of the two" in body()["system"].asString)
+        }
+    }
+
+    @Test fun `two answers agree within 5 g or 15 percent of the carbs, and 5 percent of the calories`() {
+        fun differ(one: String, two: String): Boolean {
+            asked.clear()
+            first += saying(one)
+            says(two)
+            return look().food.unsure.also { assertEquals(if (it) 3 else 2, asked.size) }
+        }
+        for ((one, near, far) in listOf(Triple("100", "112", "120"), Triple("20", "25", "26"))) {
+            assertFalse("$one g and $near g", differ(web(carbs = one), web(carbs = near)))
+            assertTrue("$one g and $far g", differ(web(carbs = one), web(carbs = far)))
+        }
+        assertFalse("600 and 630", differ(web(calories = "600"), web(calories = "630")))
+        assertTrue("600 and 640", differ(web(calories = "600"), web(calories = "640")))
+    }
+
+    @Test fun `the two are compared for what he has of it`() {
+        // 40 g and 52 g in the order, and 10 g and 13 g in a quarter of it.
+        first += listOf(saying(web(count = "4", amount = "1", carbs = "40")), saying(web(count = "1", amount = "0.25", carbs = "52")))
+        assertEquals(10 to false, look().food.run { macros.carbs to unsure })
+    }
+
+    @Test fun `with no answer to check by, the first stands and is unsure`() {
+        for (none in listOf(500 to "{}", saying(nothing), saying("no JSON"), saying(web(), stop = "refusal"), saying(there("1")))) {
+            asked.clear()
+            first += saying(web())
+            answer = none
+            assertEquals(58 to true, look().food.run { macros.carbs to unsure })
+            assertEquals(2, asked.size)
+        }
+    }
+
+    @Test fun `with no answer to decide by, the first stands and is unsure`() {
+        first += listOf(saying(web()), saying(web(carbs = "90")))
+        answer = 500 to "{}"
+        assertEquals(58 to true, look().food.run { macros.carbs to unsure })
+        assertEquals(3, asked.size)
+    }
+
+    @Test fun `a listed food is not checked`() {
+        says(there())
+        assertFalse(look().food.unsure)
+        assertEquals(1, asked.size)
     }
 
     @Test fun `half an order has half of its figures, and says so`() {
@@ -221,18 +300,17 @@ class ClaudeTest {
         first += listOf(pause(), pause())
         says(web())
         assertEquals(58, look().food.macros.carbs)
-        assertEquals(3, asked.size)
-        val messages = body().getAsJsonArray("messages").map { it.asJsonObject }
+        val messages = body(2).getAsJsonArray("messages").map { it.asJsonObject }
         assertEquals(listOf("user", "assistant", "assistant"), messages.map { it["role"].asString })
         assertEquals(JsonParser.parseString(paused), messages[1]["content"])
-        assertEquals("container_1", body()["container"].asString)
-        assertEquals(body(0)["tools"], body()["tools"])
+        assertEquals("container_1", body(2)["container"].asString)
+        assertEquals(body(0)["tools"], body(2)["tools"])
     }
 
     @Test fun `a look that keeps pausing is given up`() {
-        repeat(9) { first += pause() }
+        repeat(12) { first += pause() }
         assertEquals(MealFailure.CantReachClaude, failure { look() })
-        assertEquals(4, asked.size)
+        assertEquals(9, asked.size)
     }
 
     @Test fun `a search that failed on the way is no failed look`() {

@@ -29,7 +29,7 @@ interface ClaudeLink {
     /** His [words], typed at [nowMs], sorted by the [meals] of his diary, his [recipes] and the foods he has [saved], with the [brands] he has more of, or a [MealException]. One request, and none of it is estimated. */
     suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, brands: List<String>, nowMs: Long): Sorted
 
-    /** The food he calls [name] in his [words], of the restaurant or maker [brand]: one of those [listed], or an estimate from the web, which takes up to 3 minutes. Or a [MealException]. It costs him money each time. */
+    /** The food he calls [name] in his [words], of the restaurant or maker [brand]: one of those [listed], or an estimate from the web, which takes up to 11 minutes with its checks. Or a [MealException]. It costs him money each time. */
     suspend fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked
 
     /** No key is set up: SparkyFitness estimates all he types. */
