@@ -64,12 +64,17 @@ class ClaudeTest {
 
     // Looking a dish up (#456)
 
-    private fun look(listed: List<Listed> = LISTED) = claude().look("Casa Luna fish tacos", "fish tacos", "Casa Luna", listed)
+    private fun found(listed: List<Listed> = LISTED) = claude().look("Casa Luna fish tacos", "fish tacos", "Casa Luna", listed)
+    private fun look() = found() as Looked.One
     private fun source(address: String, title: String = "Casa Luna menu", gave: String = "What is in the dish") = """{"title":"$title","address":"$address","gave":"$gave"}"""
+    private fun dishes(vararg dishes: String, found: String = "estimate", size: Boolean = false) = """{"found":"$found","size":$size,"dishes":[${dishes.joinToString(",")}]}"""
+    private fun dish(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu")), calories: String = "640", dish: String = "", about: String = "") =
+        """{"number":null,"amount":$amount,"guessed":false,"dish":"$dish","about":"$about","estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":$calories,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
     private fun web(amount: String = "3", carbs: String = "58", count: String = "3", unit: String = "tacos", sources: List<String> = listOf(source("https://casaluna.example/menu")), calories: String = "640", dish: String = "") =
-        """{"found":"estimate","number":null,"amount":$amount,"guessed":false,"dish":"$dish","estimate":{"order":"1 order of 3 tacos","count":$count,"unit":"$unit","calories":$calories,"carbs":$carbs,"protein":31,"fat":30,"sources":$sources}}"""
-    private fun there(number: String = "2", amount: String = "0.5", dish: String = "", guessed: Boolean = false) = """{"found":"listed","number":$number,"amount":$amount,"guessed":$guessed,"dish":"$dish","estimate":null}"""
-    private val nothing = """{"found":"nothing","number":null,"amount":0,"guessed":false,"dish":"","estimate":null}"""
+        dishes(dish(amount, carbs, count, unit, sources, calories, dish))
+    private fun serving(number: String = "2", amount: String = "0.5", dish: String = "", guessed: Boolean = false) = """{"number":$number,"amount":$amount,"guessed":$guessed,"dish":"$dish","about":"","estimate":null}"""
+    private fun there(number: String = "2", amount: String = "0.5", dish: String = "", guessed: Boolean = false) = dishes(serving(number, amount, dish, guessed), found = "listed")
+    private val nothing = dishes(found = "nothing")
     private fun body(at: Int = asked.lastIndex) = JsonParser.parseString(asked[at].body).asJsonObject
 
     @Test fun `a look has the web tools and what is listed, with no figure`() {
@@ -155,13 +160,13 @@ class ClaudeTest {
     @Test fun `a listed food he has saved is that food, by its own name`() {
         val deluxe = Ingredient("Spicy deluxe", "100 g", 100.0, Macros(240, 24, 14, 11), known = KnownFood("food-id", "variant-id", earlier = true), brand = "Casa Luna")
         says(there("1", "230", dish = "Deluxe", guessed = true))
-        val found = look(listOf(Listed(deluxe, null)) + LISTED) as Looked.Saved
+        val found = found(listOf(Listed(deluxe, null)) + LISTED) as Looked.Saved
         assertEquals(deluxe.scaled(230.0).copy(unsure = true), found.food)
         val sent = sent().getAsJsonArray("listed").map { it.asJsonObject }
         assertEquals(listOf("saved", "USDA", "FatSecret"), sent.map { it["database"].asString })
         assertEquals("no figure and no id", setOf("number", "database", "name", "brand", "serving"), sent[0].keySet())
         says(there("1", "100"))
-        assertEquals(deluxe, look(listOf(Listed(deluxe, null))).food)
+        assertEquals(deluxe, (found(listOf(Listed(deluxe, null))) as Looked.One).food)
     }
 
     @Test fun `Claude is told to go by the restaurant's own pages before similar dishes`() {
@@ -201,7 +206,7 @@ class ClaudeTest {
             assertEquals("pages read in any of the looks", listOf(menu, other), found.sources.map { it.address })
             assertEquals(3, asked.size)
             assertEquals(listOf(menu, other), sent().getAsJsonArray("pages").map { it.asString })
-            assertEquals(listOf(58.0, carbs.toDouble()), sent().getAsJsonArray("answers").map { it.asJsonObject["carbs"].asDouble })
+            assertEquals(listOf(58.0, carbs.toDouble()), sent().getAsJsonArray("answers").map { it.asJsonArray.single().asJsonObject["carbs"].asDouble })
             assertTrue("never with a middle of the two" in body()["system"].asString)
         }
     }
@@ -244,6 +249,77 @@ class ClaudeTest {
         assertEquals(3, asked.size)
     }
 
+    // Which dish (#471)
+
+    private val baja = dish(dish = "Baja Fish Tacos", about = "Battered cod, slaw")
+    private fun grilled(carbs: String = "39", calories: String = "480") = dish(dish = "Grilled Fish Tacos", about = "Mahi, salsa", carbs = carbs, calories = calories)
+    private fun Looked.carbs() = (this as Looked.Which).dishes.map { Triple(it.food.name, it.food.macros.carbs, it.food.unsure) }
+
+    @Test fun `of two dishes that fit he says which, each checked by its name`() {
+        first += saying(dishes(baja, grilled()), fetched = listOf(menu))
+        says(dishes(dish(dish = "baja fish tacos", carbs = "60"), grilled()))
+        val which = found() as Looked.Which
+        assertEquals(listOf(Triple("Baja Fish Tacos", 58, false), Triple("Grilled Fish Tacos", 39, false)), which.carbs())
+        assertEquals(listOf("Battered cod, slaw", "Mahi, salsa") to false, which.dishes.map { it.about } to which.bySize)
+        assertTrue(which.dishes.all { it.food.brand == "Casa Luna" && it is Looked.Web && it.sources.single().address == menu })
+        assertEquals("one check for both", 2, asked.size)
+        assertEquals(listOf("Baja Fish Tacos", "Grilled Fish Tacos"), sent().getAsJsonArray("dishes_to_answer").map { it.asString })
+        assertEquals("nothing else of the first", setOf("typed", "name", "brand", "listed", "pages", "dishes_to_answer"), sent().keySet())
+    }
+
+    @Test fun `of two dishes only the one the looks differ on is decided and unsure`() {
+        first += listOf(saying(dishes(baja, grilled())), saying(dishes(baja, grilled(carbs = "70"))))
+        says(dishes(dish(dish = "Baja Fish Tacos", carbs = "10"), grilled(carbs = "66")))
+        assertEquals(listOf(Triple("Baja Fish Tacos", 58, false), Triple("Grilled Fish Tacos", 66, true)), found().carbs())
+        assertEquals(3, asked.size)
+        assertEquals(listOf(listOf(58.0, 39.0), listOf(58.0, 70.0)), sent().getAsJsonArray("answers").map { one -> one.asJsonArray.map { it.asJsonObject["carbs"].asDouble } })
+    }
+
+    @Test fun `a check of other dishes leaves all unsure`() {
+        for (other in listOf(dishes(baja), dishes(grilled(), baja), dishes(baja, dish(dish = "Shrimp Tacos")))) {
+            asked.clear()
+            first += saying(dishes(baja, grilled()))
+            says(other)
+            assertEquals(listOf(Triple("Baja Fish Tacos", 58, true), Triple("Grilled Fish Tacos", 39, true)), found().carbs())
+            assertEquals(2, asked.size)
+        }
+    }
+
+    @Test fun `dishes too close to matter are the best fit, by the menu's name`() {
+        says(dishes(baja, grilled(carbs = "53", calories = "600")))
+        assertEquals(Triple("Baja Fish Tacos", 58, false), look().food.run { Triple(name, macros.carbs, unsure) })
+        // Apart in the calories alone, and in the carbs alone.
+        for (apart in listOf(grilled(carbs = "58", calories = "570"), grilled(carbs = "52", calories = "640"))) {
+            says(dishes(baja, apart))
+            assertEquals(2, (found() as Looked.Which).dishes.size)
+        }
+    }
+
+    @Test fun `three sizes of one dish are asked for by size`() {
+        says(dishes(dish(dish = "Kids tacos", carbs = "20"), dish(dish = "Tacos"), dish(dish = "Large tacos", carbs = "90"), size = true))
+        val which = found() as Looked.Which
+        assertEquals(listOf("Kids tacos", "Tacos", "Large tacos") to true, which.dishes.map { it.food.name } to which.bySize)
+    }
+
+    @Test fun `two he has saved are asked for by their own names, which can be the same`() {
+        fun saved(id: String, carbs: Int) = Listed(Ingredient("Fish Tacos", "1 order", 1.0, Macros(600, carbs, 30, 30), known = KnownFood(id, "v $id", earlier = true), unit = "order", brand = "Casa Luna"), null)
+        says(dishes(serving("1", "1", "Fish Tacos"), serving("2", "1", "Fish Tacos"), found = "listed"))
+        val which = found(listOf(saved("small", 40), saved("large", 70))) as Looked.Which
+        assertEquals(listOf("small", "large"), which.dishes.map { (it as Looked.Saved).food.known?.foodId })
+        assertEquals(1, asked.size)
+    }
+
+    @Test fun `two that a database lists are asked for with its figures and no check`() {
+        val small = Listed(LISTED[1].food.copy(name = "Kids Fish Tacos"), "FatSecret")
+        says(dishes(serving("2", "1", "Fish Tacos"), serving("3", "0.5", "Kids Fish Tacos"), found = "listed"))
+        val which = found(LISTED + small) as Looked.Which
+        assertEquals(listOf("FatSecret", "FatSecret"), which.dishes.map { (it as Looked.There).database })
+        assertEquals(1, asked.size)
+        // Of two databases it is a failed answer: one name stands over them.
+        says(dishes(serving("1", "100", "Taco"), serving("2", "1", "Fish Tacos"), found = "listed"))
+        assertEquals(MealFailure.CantReachClaude, failure { found() })
+    }
+
     @Test fun `a listed food is not checked`() {
         says(there())
         assertFalse(look().food.unsure)
@@ -283,7 +359,7 @@ class ClaudeTest {
     }
 
     @Test fun `a look's answer of another shape is a failed one`() {
-        for (bad in listOf(there("0"), there("3"), there("null"), there(amount = "0"), there(amount = "-1"), web(amount = "0"), web(count = "0"), web(carbs = "-1"), web(carbs = "null"), web(unit = " "), "{}", "no JSON")) {
+        for (bad in listOf(there("0"), there("3"), there("null"), there(amount = "0"), there(amount = "-1"), web(amount = "0"), web(count = "0"), web(carbs = "-1"), web(carbs = "null"), web(unit = " "), dishes(), dishes(*Array(4) { dish(dish = "Taco $it") }), dishes(dish(), dish()), "{}", "no JSON")) {
             says(bad)
             assertEquals(bad, MealFailure.CantReachClaude, failure { look() })
         }

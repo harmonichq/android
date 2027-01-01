@@ -314,6 +314,11 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
             Source("Casa Luna dinner menu", "https://www.casaluna.example/dinner", "What is in the dish"), Source("Baja fish taco, 1 taco", "https://tacofacts.example/baja", "Carbs of a similar taco"),
         )
         val FISH_TACOS = Looked.Web(Ingredient("Fish tacos", "1 order of 3 tacos", 3.0, Macros(640, 58, 31, 30), unit = "tacos", brand = "Casa Luna", estimated = true, whole = 3.0), TACO_SOURCES)
+        /** Two dishes of that restaurant that "fish tacos" fits. */
+        val WHICH_TACOS = Looked.Which(listOf(
+            FISH_TACOS.copy(food = FISH_TACOS.food.copy(name = "Baja fish tacos", portion = "3 tacos"), about = "Battered cod, slaw"),
+            Looked.Web(Ingredient("Grilled fish tacos", "3 tacos", 3.0, Macros(480, 39, 34, 18), unit = "tacos", brand = "Casa Luna", estimated = true, whole = 3.0), TACO_SOURCES.take(1), "Mahi, mango salsa"),
+        ), bySize = false)
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }

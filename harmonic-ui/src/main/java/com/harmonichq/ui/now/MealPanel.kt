@@ -69,6 +69,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.food.CaloriesLeft
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Looked
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
@@ -100,6 +102,7 @@ import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.roundToInt
 import java.net.URI
 
@@ -134,6 +137,7 @@ internal val MealEntry.title: String? get() = if (isSaved) "Saved" else when (va
     is MealEntry.Stage.HowMuch -> s.what.name
     is MealEntry.Stage.Parts -> row(s.id)?.title.orEmpty()
     is MealEntry.Stage.Fix -> row(s.id)?.title.orEmpty()
+    is MealEntry.Stage.Which -> row(s.id)?.which?.question.orEmpty()
     is MealEntry.Stage.New -> s.name.ifEmpty { ENTER_NUMBERS }
 }
 
@@ -144,7 +148,9 @@ internal val MealEntry.Row.title get() = name.replaceFirstChar(Char::uppercase)
 internal val MealEntry.isTall get() = !isSaved && stage == MealEntry.Stage.Table
 
 /** What it has no figures for. */
-private val MealEntry.Row.needs get() = when (failure) {
+private val Looked.Which.question get() = if (bySize) "Which size?" else "Which one?"
+
+private val MealEntry.Row.needs get() = if (which != null) "a choice" else when (failure) {
     MealFailure.NoAmount -> "an amount"
     MealFailure.NoCalories -> "calories"
     MealFailure.NoProtein -> "protein"
@@ -224,6 +230,7 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
             is MealEntry.Stage.HowMuch -> key(s.what, s.row) { HowMuch(entry, s, kind, settled) }
             is MealEntry.Stage.Parts -> entry.row(s.id)?.let { Ingredients(entry, it, s.typing, kind, settled) }
             is MealEntry.Stage.Fix -> entry.row(s.id)?.let { RowPanel(entry, it, it.name, kind, settled, s.asks) }
+            is MealEntry.Stage.Which -> entry.row(s.id)?.let { WhichOne(entry, it, it.which ?: return@let, settled) }
             is MealEntry.Stage.New -> RowPanel(entry, null, s.name, kind, settled)
         }
     }
@@ -481,6 +488,40 @@ private fun HowMuch(entry: MealEntry, s: MealEntry.Stage.HowMuch, kind: ButtonKi
 /** One of what a label counts: "a slice", or of a product in g or ml "a serving of 40 g". */
 private val Product.each get() = one(counts).let { (if (it.first().lowercaseChar() in "aeio") "an " else "a ") + it } + if (counts != unit) " of ${Ingredient.portion(serving!!, unit)}" else ""
 
+/** The dishes of a restaurant that his words fit, each with its calories and carbs for what he has. None is chosen for him, and a tap on one takes it. */
+@Composable
+private fun ColumnScope.WhichOne(entry: MealEntry, row: MealEntry.Row, which: Looked.Which, settled: Settled) {
+    Text("“${row.title}”, ${row.brand}", style = Under, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val figure = HarmonicType.Body.copy(fontSize = 15.sp, textAlign = TextAlign.End)
+    Row(Modifier.padding(top = 14.dp, bottom = 6.dp)) {
+        val head = HarmonicType.Label.copy(fontSize = 12.sp, lineHeight = 16.sp)
+        val from = when (val dish = which.dishes.first()) {
+            is Looked.There -> "From ${dish.database}"
+            is Looked.Saved -> "Saved foods"
+            is Looked.Web -> "Web estimates"
+        }
+        Text(from, style = head, modifier = Modifier.weight(1f))
+        Text("Cal", style = head.copy(textAlign = TextAlign.End), modifier = Modifier.width(48.dp))
+        Text("Carbs", style = head.copy(textAlign = TextAlign.End), modifier = Modifier.width(56.dp))
+    }
+    HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        which.dishes.forEach { dish ->
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { if (settled()) entry.choose(dish) }.heightIn(min = 61.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 12.dp)) {
+                    Text(dish.food.name, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // An amount stays on one line.
+                    Text(listOf(dish.about, dish.food.portion.replace(' ', '\u00a0')).filter(String::isNotBlank).joinToString(". "), style = Small)
+                }
+                Text(String.format(Locale.US, "%,d", dish.food.macros.calories), style = figure, modifier = Modifier.width(48.dp))
+                Text("${dish.food.macros.carbs} g", style = figure, modifier = Modifier.width(56.dp))
+            }
+            HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+        }
+    }
+    HarmonicButton("None of these", onClick = { if (settled()) entry.chooseNone() }, kind = ButtonKind.Secondary, modifier = Modifier.padding(top = 20.dp).fillMaxWidth())
+}
+
 /** One line of choices, each as wide as its words and an equal part of the room that is left, so that all have the same space beside them. */
 @Composable
 private fun Choices(modifier: Modifier, choices: @Composable () -> Unit) = Layout(choices, modifier.fillMaxWidth()) { them, room ->
@@ -556,6 +597,7 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit, fig
                 if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(row.unsureWord) }
             }, style = Small)
             else if (row.waiting) Text(LOOKING_UP, style = Small)
+            else if (row.which != null) Text(row.under.replace("? ", "?\n"), style = Small.copy(color = HarmonicColors.Amber))
             else Text(if (row.estimable && row.failure == MealFailure.NotFound) "Not found. Tap to fix" else row.failure?.words.orEmpty(), style = Small.copy(color = HarmonicColors.Amber))
         }
         figures()
@@ -573,7 +615,7 @@ private fun Carbs(of: Ingredient?) = Row {
 /** The line under its name, here and on the watch (#430): its amount and where its figures are from, or why it has none. */
 internal val MealEntry.Row.under: String get() = food?.let { f ->
     listOfNotNull(amount.ifBlank { null }, source(f)?.takeIf { !f.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase) + unsureWord
-} ?: failure?.words.orEmpty()
+} ?: which?.run { question + if (bySize) "" else " ${dishes.size} dishes fit" } ?: failure?.words.orEmpty()
 
 private val MealEntry.Row.amount get() = listOfNotNull(if (share == 1.0) null else "${fraction(share)} of it", if (parts.size > 1) "${parts.size} ingredients" else food?.portion?.ifBlank { null }).joinToString(", ")
 
