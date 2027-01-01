@@ -130,7 +130,6 @@ internal val MealEntry.goesBack get() = !saving && !isSaved
 /** The title of all but the meal itself, which has [MealHeading]. */
 internal val MealEntry.title: String? get() = if (isSaved) "Saved" else when (val s = stage) {
     MealEntry.Stage.Table -> null
-    MealEntry.Stage.Cooked -> COOKED
     MealEntry.Stage.Name -> "Meal name"
     is MealEntry.Stage.HowMuch -> s.what.name
     is MealEntry.Stage.Parts -> row(s.id)?.title.orEmpty()
@@ -142,7 +141,7 @@ internal val MealEntry.title: String? get() = if (isSaved) "Saved" else when (va
 internal val MealEntry.Row.title get() = name.replaceFirstChar(Char::uppercase)
 
 /** The meal and the lists reach up to the screen's title; the others are as tall as what they ask. */
-internal val MealEntry.isTall get() = !isSaved && (stage == MealEntry.Stage.Table || stage == MealEntry.Stage.Cooked)
+internal val MealEntry.isTall get() = !isSaved && stage == MealEntry.Stage.Table
 
 /** What it has no figures for. */
 private val MealEntry.Row.needs get() = when (failure) {
@@ -208,7 +207,7 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
     // So has each row of the lists: they move when more are found, or when a line says why they were not.
-    val settled = settled(listOf(entry.stage, entry.adding, entry.removed, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), entry.unsaved?.let(entry::offers), panels.left == null))
+    val settled = settled(listOf(entry.stage, entry.adding, entry.removed, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), entry.unsaved?.let(entry::offers), panels.left == null))
     entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f, fill = entry.isTall)) {
         val opening = entry.attempt == null && (entry.adding || entry.rows.isEmpty())
@@ -221,7 +220,6 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
         }
         when (val s = entry.stage) {
             MealEntry.Stage.Table -> if (opening) Opening(panels, kind, settled) else Table(panels, kind, settled)
-            MealEntry.Stage.Cooked -> LazyColumn(Modifier.weight(1f)) { items(entry.cooked) { OfferedRow(it.name, it.under) { if (settled()) entry.add(it) } } }
             MealEntry.Stage.Name -> MealName(entry, kind, settled)
             is MealEntry.Stage.HowMuch -> key(s.what, s.row) { HowMuch(entry, s, kind, settled) }
             is MealEntry.Stage.Parts -> entry.row(s.id)?.let { Ingredients(entry, it, s.typing, kind, settled) }
@@ -252,14 +250,6 @@ private fun ColumnScope.Opening(panels: NowPanels, kind: ButtonKind, settled: Se
         }
         if (entry.waiting.isNotEmpty()) item { Heading("Saved, carbs not used") }
         items(entry.waiting) { OfferedRow(it.meal.name, "Saved ${NowModel.at(it.savedMs, panels.model.state)}") { if (settled()) entry.show(it) } }
-        part(COOKED, entry.cooked.take(COOKED_SHOWN))
-        val more = entry.cooked.size - COOKED_SHOWN
-        if (more > 0) item {
-            Row(Modifier.fillMaxWidth().height(48.dp).clickable(role = Role.Button) { if (settled()) entry.showCooked() }, verticalAlignment = Alignment.CenterVertically) {
-                Text("$more more", style = HarmonicType.Secondary, modifier = Modifier.weight(1f))
-                Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(16.dp))
-            }
-        }
         part(if (entry.mealtime == Mealtime.BloodSugar) "Had before" else "${entry.mealtime.words} again", entry.again)
     } }
 }
@@ -691,9 +681,6 @@ private val Large = HarmonicType.Title.copy(fontSize = 40.sp, lineHeight = 44.sp
 private val Small = HarmonicType.Label.copy(fontSize = 13.sp, lineHeight = 18.sp)
 internal val Warning = HarmonicType.Secondary.copy(color = HarmonicColors.Amber, fontWeight = FontWeight.Medium)
 private const val TYPE = "Type what you’re eating"
-private const val COOKED = "Cooked this week"
-/** How many of them stand on the page as it opens. */
-private const val COOKED_SHOWN = 2
 private const val ENTER_NUMBERS = "Enter numbers"
 private const val SCANNER_NOT_READY = "Scanner not ready"
 private const val LOOKING_UP = "Looking up barcode…"
