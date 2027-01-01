@@ -10,6 +10,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.abs
 
 /** What a part of his words is: [words] are his own. */
 sealed interface Said {
@@ -79,7 +80,7 @@ data class Sorted(val parts: List<Said>, val mealtime: Mealtime?)
  * Every call blocks and throws [MealException], with [MealFailure.ClaudeRefusedKey] or [MealFailure.CantReachClaude]. The [key] goes to
  * [address] alone, in a header. Nothing here is logged. Only a test gives another [address] or other times.
  */
-class Claude(private val key: String, private val address: String = "https://api.anthropic.com", private val timeoutMs: Int = 60_000, private val lookMs: Int = 120_000) {
+class Claude(private val key: String, private val address: String = "https://api.anthropic.com", private val timeoutMs: Int = 60_000, private val lookMs: Int = 240_000) {
 
     /** Whether Anthropic takes the [key]. It reads the model's own page, which costs nothing. */
     fun check() {
@@ -141,36 +142,59 @@ class Claude(private val key: String, private val address: String = "https://api
     }
 
     /**
-     * Looks up one food he calls [name], of the restaurant or maker [brand], once (#456): one of the servings in [listed], when that is this item of theirs, else an estimate from the web, which can take a minute or two.
+     * Looks up one food he calls [name], of the restaurant or maker [brand], once (#456): one of the servings in [listed], when that is this item of theirs, else an estimate from the web, which can take minutes.
      * It goes by [name], or by the menu's own name when his words fit more than one dish or none exactly, so that he sees which one was taken (#469).
+     * An estimate is checked cold (#471): a second request has only the food and the pages that were read, and is told nothing of the first. When the two agree the first stands. When they differ a third request
+     * decides, and its food is unsure. It is the first, and unsure, when there is no answer to check or to decide by. No figure is made of two.
      * Of the sources Claude gives, only the pages it fetched on the way are kept.
-     * It is sent [words], which are his, the name, the brand, and of each serving its database, name, brand and size: no figure. It costs him money each time, also when it fails after a search.
+     * It is sent [words], which are his, the name, the brand, and of each serving its database, name, brand and size: no figure but those of its own two answers. It costs him money each time, also when it fails after a search.
      */
-    fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked = reasoned {
-        val asked = JsonObject().apply {
-            addProperty("typed", words)
-            addProperty("name", name)
-            addProperty("brand", brand)
-            add("listed", JsonArray().apply {
-                listed.forEachIndexed { i, one ->
-                    add(JsonObject().apply { addProperty("number", i + 1); addProperty("database", one.database ?: SAVED_THERE); addProperty("name", one.food.name); one.food.brand?.let { addProperty("brand", it) }; addProperty("serving", one.food.portion) })
-                }
-            })
+    fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked {
+        val fetched = linkedSetOf<String>()
+        fun research(listed: List<Listed>, told: String, limitMs: Int, more: JsonObject.() -> Unit = {}): Looked = reasoned {
+            val asked = JsonObject().apply {
+                addProperty("typed", words)
+                addProperty("name", name)
+                addProperty("brand", brand)
+                add("listed", JsonArray().apply {
+                    listed.forEachIndexed { i, one ->
+                        add(JsonObject().apply { addProperty("number", i + 1); addProperty("database", one.database ?: SAVED_THERE); addProperty("name", one.food.name); one.food.brand?.let { addProperty("brand", it) }; addProperty("serving", one.food.portion) })
+                    }
+                })
+                more()
+            }
+            val said = research(asked, told, limitMs, fetched)
+            looked(said, listed, fetched)?.named(said.text("dish")!!.trim().ifEmpty { name.replaceFirstChar(Char::uppercase) }, brand) ?: throw MealException(MealFailure.NothingFound)
         }
+        /** Another look at the same food, with the pages read so far. */
+        fun again(told: String, more: JsonObject.() -> Unit = {}): Looked.Web? = try {
+            val pages = JsonArray().apply { fetched.forEach(::add) }
+            research(emptyList(), LOOK + told, CHECK_MS) { add("pages", pages); more() } as Looked.Web
+        } catch (e: MealException) {
+            null
+        }
+        val first = research(listed, LOOK, LOOK_MS)
+        if (first !is Looked.Web) return first
+        val second = again(PAGES) ?: return first.unsure
+        if (first.food.agrees(second.food)) return first
+        return (again(PAGES + DIFFER) { add("answers", JsonArray().apply { add(answer(first)); add(answer(second)) }) } ?: first).unsure
+    }
+
+    /** Claude's answer to a look at what is [asked], with the web tools and [told] what to do. The pages it fetches go to [fetched]. */
+    private fun research(asked: JsonObject, told: String, limitMs: Int, fetched: MutableSet<String>): JsonObject {
         val messages = JsonArray().apply { add(JsonObject().apply { addProperty("role", "user"); addProperty("content", asked.toString()) }) }
         val body = JsonObject().apply {
             addProperty("model", MODEL)
-            addProperty("max_tokens", 16_000)
-            addProperty("system", LOOK)
+            addProperty("max_tokens", 32_000)
+            addProperty("system", told)
             add("messages", messages)
             add("tools", JsonParser.parseString(TOOLS))
             add("output_config", JsonObject().apply {
-                addProperty("effort", "medium")
+                addProperty("effort", "high")
                 add("format", JsonObject().apply { addProperty("type", "json_schema"); add("schema", LOOKED) })
             })
         }
-        val until = System.nanoTime() + LOOK_MS * 1_000_000L
-        val fetched = mutableSetOf<String>()
+        val until = System.nanoTime() + limitMs * 1_000_000L
         fun ask(): JsonObject {
             val left = ((until - System.nanoTime()) / 1_000_000).toInt()
             if (left <= 0) throw MealException(MealFailure.TooSlow)
@@ -185,8 +209,23 @@ class Claude(private val key: String, private val address: String = "https://api
             answer.child("container")?.text("id")?.let { body.addProperty("container", it) }
             answer = ask()
         }
-        val said = said(answer)
-        looked(said, listed, fetched)?.named(said.text("dish")!!.trim().ifEmpty { name.replaceFirstChar(Char::uppercase) }, brand) ?: throw MealException(MealFailure.NothingFound)
+        return said(answer)
+    }
+
+    /** Whether two estimates of what he has are the same but for what does not matter: 5% of the calories, and 5 g or 15% of the carbs. Their names can differ for one dish. */
+    private fun Ingredient.agrees(other: Ingredient): Boolean {
+        fun near(a: Double, b: Double, share: Double, least: Double = 0.0) = abs(a - b) <= maxOf(least, share * maxOf(a, b))
+        return near(exact.calories, other.exact.calories, 0.05) && near(exact.carbs, other.exact.carbs, 0.15, least = 5.0)
+    }
+
+    private val Looked.Web.unsure get() = copy(food = food.copy(unsure = true))
+
+    /** One of two answers that differ, for what he has. */
+    private fun answer(of: Looked.Web) = JsonObject().apply {
+        addProperty("dish", of.food.name)
+        addProperty("amount", of.food.portion)
+        of.food.exact.run { addProperty("calories", calories); addProperty("carbs", carbs); addProperty("protein", protein); addProperty("fat", fat) }
+        add("sources", JsonArray().apply { of.sources.forEach { add(it.address) } })
     }
 
     /** The pages that web fetch returned in [answer]. One it could not open has an error in place of the page. */
@@ -405,14 +444,16 @@ class Claude(private val key: String, private val address: String = "https://api
         const val NOTHING = "nothing"
 
         /** All of a look's time, how often it may pause, and how many pages he is shown. */
-        const val LOOK_MS = 180_000
-        const val PAUSES = 3
+        const val LOOK_MS = 300_000
+        /** The same for the check, and for the look that decides. */
+        const val CHECK_MS = 180_000
+        const val PAUSES = 8
         const val SOURCES = 3
 
         /** What Anthropic answers when his account has the web tools off. */
         val WEB_OFF = Regex("web.?(search|fetch).*not enabled", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
-        const val TOOLS = """[{"type":"web_search_20260318","name":"web_search","max_uses":5},{"type":"web_fetch_20260318","name":"web_fetch","max_uses":5,"max_content_tokens":20000}]"""
+        const val TOOLS = """[{"type":"web_search_20260318","name":"web_search","max_uses":10},{"type":"web_fetch_20260318","name":"web_fetch","max_uses":15,"max_content_tokens":60000}]"""
 
         val LOOK = """
             A person is about to eat one food from a restaurant, a chain or a maker, and needs its nutrition figures. They count insulin by the carbs, so the carbs matter most.
@@ -444,6 +485,12 @@ class Claude(private val key: String, private val address: String = "https://api
             Answer "found" with "$NOTHING" only when the words name no food that can be made out. Then "amount" is 0.
             "number" is null unless it is listed, and "estimate" is null unless you estimate.
         """.trimIndent()
+
+        /** After [LOOK], for a look that is given pages. */
+        const val PAGES = "\n\n\"pages\" are addresses that may have the figures. Fetch the likely ones first, and search as well: the right page can be missing among them."
+
+        /** After that, for the look that decides between two. */
+        const val DIFFER = "\n\"answers\" are two earlier answers to this same question that differ, each for what the person has. Find out from the pages where they part: the dish, its size, what is in it, or a figure misread. Either can be right, or neither. Answer with what the pages bear out, never with a middle of the two."
 
         val LOOKED: JsonObject = JsonParser.parseString(
             """

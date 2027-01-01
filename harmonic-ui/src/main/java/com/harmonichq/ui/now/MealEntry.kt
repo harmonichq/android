@@ -456,7 +456,7 @@ internal class MealEntry(
         val (looked, estimated) = awaited.partition { it.looks }
         fun List<Row>.names() = joinToString(", ") { it.name.within() }
         return listOfNotNull(
-            if (looked.isEmpty()) null else Work("Looking up ${looked.names()} on the web…", "Only the first time. Up to a minute."),
+            if (looked.isEmpty()) null else Work("Looking up ${looked.names()} on the web…", "Only the first time. Can take a few minutes."),
             if (estimated.isEmpty()) null else Work(if (looked.isEmpty() && rows.none { it.food != null }) "Estimating…" else "Estimating ${estimated.names()}…"),
         )
     }
@@ -1173,8 +1173,8 @@ internal class MealEntry(
                 val his = had == null || (if (had.amount > 0) had.scaled(food.amount) else had).macros != food.macros
                 // Another amount of what a label counts is said as the first was.
                 val worded = (r.product?.takeIf { it.lacks == null && food.amount != r.food?.amount }?.worded(food) ?: food)
-                    // A saved food was unsure only of its amount, which is his now, also when he leaves it as it was.
-                    .let { if (r.from == From.SavedFood) it.copy(unsure = false) else it }
+                    // A saved food was unsure only of its amount, which is his now, also when he leaves it as it was. One from the web is until he changes it.
+                    .let { if (r.from == From.SavedFood || r.from is From.Web && it.amount != r.food?.amount) it.copy(unsure = false) else it }
                     .let { it.copy(brand = it.brand ?: r.brand) }
                 // Words that point at another meal, or may, are not this one's: they would find it for that meal tomorrow.
                 r.copy(words = if (r.unnamed) "" else r.words, food = worded, failure = null, asked = null, from = if (his) null else r.from, part = r.part?.takeIf { food.name == r.name })

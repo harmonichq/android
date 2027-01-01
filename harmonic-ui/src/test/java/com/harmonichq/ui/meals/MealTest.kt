@@ -2086,6 +2086,21 @@ class MealTest {
     }
 
     @Test
+    fun aDishTheTwoLooksDifferOnIsUnsureUntilHeChangesIt() {
+        val meals = tacos(FakeMeals.FISH_TACOS.copy(food = FakeMeals.FISH_TACOS.food.copy(unsure = true)))
+        assertTrue(shows("1 order of 3 tacos, unsure"))
+        pick("unsure")
+        assertTrue(shows("Sources"))
+        tap("Done")
+        assertTrue("left as it was", shows("1 order of 3 tacos, unsure"))
+        pick("unsure")
+        field("Amount").performTextReplacement("1.5")
+        tap("Done")
+        assertTrue(shows("1.5 tacos, web estimate") && !has("unsure"))
+        approved(meals, 29)
+    }
+
+    @Test
     fun aFigureHeCorrectsOfADishFromTheWebIsHisOwn() {
         val meals = tacos()
         pick("web estimate")
@@ -2100,7 +2115,7 @@ class MealTest {
     fun theWaitNamesWhatIsLookedUpAndTheRestIsThere() {
         val hold = CompletableDeferred<Unit>()
         val meals = tacos(found = null, more = listOf(Said.Food("half a medium fry", "medium fry", "Burger Barn"), Said.Food("a cookie", "cookie"))) { it.finds["medium fry"] = FakeMeals.HALF_FRY; it.holdLook = hold }
-        assertTrue(shows("Looking up fish tacos on the web…") && shows("Only the first time. Up to a minute."))
+        assertTrue(shows("Looking up fish tacos on the web…") && shows("Only the first time. Can take a few minutes."))
         assertTrue(shows("0.5 medium, from FatSecret") && meals.brands == listOf<String?>(null))
         dark("Save")
         claude!!.finds["fish tacos"] = FakeMeals.FISH_TACOS
