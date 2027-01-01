@@ -206,6 +206,21 @@ class ClaudeTest {
         }
     }
 
+    @Test fun `two answers agree within 5 g or 15 percent of the carbs, and 5 percent of the calories`() {
+        fun differ(one: String, two: String): Boolean {
+            asked.clear()
+            first += saying(one)
+            says(two)
+            return look().food.unsure.also { assertEquals(if (it) 3 else 2, asked.size) }
+        }
+        for ((one, near, far) in listOf(Triple("100", "112", "120"), Triple("20", "25", "26"))) {
+            assertFalse("$one g and $near g", differ(web(carbs = one), web(carbs = near)))
+            assertTrue("$one g and $far g", differ(web(carbs = one), web(carbs = far)))
+        }
+        assertFalse("600 and 630", differ(web(calories = "600"), web(calories = "630")))
+        assertTrue("600 and 640", differ(web(calories = "600"), web(calories = "640")))
+    }
+
     @Test fun `the two are compared for what he has of it`() {
         // 40 g and 52 g in the order, and 10 g and 13 g in a quarter of it.
         first += listOf(saying(web(count = "4", amount = "1", carbs = "40")), saying(web(count = "1", amount = "0.25", carbs = "52")))
