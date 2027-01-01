@@ -154,7 +154,7 @@ class ClaudeTest {
         says(web())
         look()
         val told = body()["system"].asString
-        val steps = listOf("own figures first: its menu", "a PDF menu or nutrition page it links to", "exactly as published", "Add nothing to it", "in two sizes", "publishes calories and not the rest", "Only when it publishes no calories for the dish", "comparable dishes")
+        val steps = listOf("such as an extra patty, no bun or a second item", "own figures first: its menu", "a PDF menu or nutrition page it links to", "exactly as published", "Add nothing to it that they did not name", "take it off or add it to all four figures", "in two sizes", "publishes calories and not the rest", "Calories from alcohol are not carbs, protein or fat", "the three add up to less than its calories", "Only when it publishes no calories for the dish", "comparable dishes")
         assertEquals(steps.map { true }, steps.map { it in told })
         assertEquals(steps, steps.sortedBy(told::indexOf))
     }
