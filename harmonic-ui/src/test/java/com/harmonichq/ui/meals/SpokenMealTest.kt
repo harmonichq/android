@@ -169,6 +169,16 @@ class SpokenMealTest {
     }
 
     @Test
+    fun aDishHeHasToChooseHasNoCarbsOnTheWatch() {
+        claude.parts = { listOf(Said.Food("fish tacos", "fish tacos", "Casa Luna")) }
+        claude.finds["fish tacos"] = FakeMeals.WHICH_TACOS
+        open()
+        val heard = speak("Casa Luna fish tacos")
+        assertEquals(listOf(Triple("Fish tacos", "Which one? 2 dishes fit", null)), heard.foods.map { Triple(it.name, it.under, it.carbs) })
+        assertNull(heard.total)
+    }
+
+    @Test
     fun savedFoodsThatCouldNotBeReadStopTheCall() {
         meals.libraryFailure = MealFailure.CantReach
         open()

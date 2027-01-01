@@ -2075,6 +2075,77 @@ class MealTest {
         assertEquals("Baja Shrimp Tacos", approved(meals, 58).ingredients.single().name)
     }
 
+    /** Which dish (#471). */
+    @Test
+    fun ofTwoDishesThatFitHeSaysWhichAndHasItsFigures() {
+        val meals = tacos(FakeMeals.WHICH_TACOS)
+        assertTrue(shows("Fish tacos needs a choice") && has("2 dishes fit") && !shows("Which one?"))
+        dark("Save")
+        pick("2 dishes fit")
+        assertTrue(shows("Which one?") && shows("“Fish tacos”, Casa Luna") && shows("Web estimates"))
+        assertTrue(shows("Mahi, mango salsa. 3\u00a0tacos") && shows("480") && shows("39 g"))
+        back()
+        dark("Save")
+        pick("2 dishes fit")
+        pick("Grilled fish tacos")
+        assertTrue(shows("Grilled fish tacos") && shows("3 tacos, web estimate") && !has("dishes fit"))
+        pick("web estimate")
+        assertTrue("its own sources", has("casaluna.example") && !has("tacofacts.example"))
+        tap("Done")
+        assertEquals((FakeMeals.WHICH_TACOS.dishes[1] as Looked.Web).food, approved(meals, 39).ingredients.single())
+        assertEquals("nothing is looked up again", 1, claude!!.looks.size)
+    }
+
+    @Test
+    fun noneOfTheDishesIsHisOwnNumbersOrAnEstimate() {
+        val meals = tacos(FakeMeals.WHICH_TACOS)
+        pick("2 dishes fit")
+        tap("None of these")
+        assertTrue(shows("Nothing found on the web. Fill in the numbers, or get a rough estimate with no sources.") && shows("Remove"))
+        tap("Estimate")
+        assertEquals("Fish tacos", approved(meals, 28).ingredients.single().name)
+        assertEquals(1, claude!!.looks.size)
+    }
+
+    @Test
+    fun twoFoodsEachWaitForAChoice() {
+        val fries = Looked.Which(listOf(FakeMeals.FRY.copy(food = Ingredient("Small fry", "1 small", 1.0, Macros(230, 30, 3, 11), unit = "small", brand = "Burger Barn", whole = 1.0)), FakeMeals.FRY), bySize = true)
+        val meals = tacos(FakeMeals.WHICH_TACOS, more = listOf(Said.Food("a fry", "fry", "Burger Barn"))) { it.finds["fry"] = fries }
+        pick("Which size?")
+        assertTrue(shows("From FatSecret") && !has("estimates"))
+        pick("Small fry")
+        assertTrue(shows("1 small, from FatSecret") && shows("Fish tacos needs a choice"))
+        dark("Save")
+        pick("2 dishes fit")
+        pick("Baja fish tacos")
+        approved(meals, 88)
+    }
+
+    @Test
+    fun aDishChosenOfThoseHeHasSavedIsThatSavedFood() {
+        val grilled = FakeMeals.DELUXE.copy(name = "Grilled deluxe", known = KnownFood("f grilled", "v grilled"))
+        val meals = tacos(Looked.Which(listOf(Looked.Saved(FakeMeals.DELUXE.scaled(230.0)), Looked.Saved(grilled.scaled(150.0), "No breading")), bySize = false))
+        pick("2 dishes fit")
+        assertTrue(shows("Saved foods") && shows("No breading. 150\u00a0g"))
+        pick("Grilled deluxe")
+        assertTrue(shows("150 g, saved food"))
+        assertEquals(grilled.known, approved(meals, 36).ingredients.single().known)
+    }
+
+    @Test
+    fun aMealLeftWithAChoiceOpenStillHasIt() {
+        val meals = tacos(FakeMeals.WHICH_TACOS)
+        close()
+        tap("Bolus")
+        tap("Meal")
+        assertTrue(shows("Not finished"))
+        pick("Started")
+        pick("2 dishes fit")
+        pick("Baja fish tacos")
+        approved(meals, 58)
+        assertEquals(1, claude!!.looks.size)
+    }
+
     @Test
     fun anotherAmountOfADishFromTheWebTakesItsFiguresAlong() {
         val meals = tacos()

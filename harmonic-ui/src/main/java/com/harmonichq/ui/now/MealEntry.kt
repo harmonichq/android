@@ -79,6 +79,8 @@ internal class MealEntry(
         data class Parts(val id: Int, val typing: Boolean = false) : Stage
         /** The figures of one row, or of one ingredient of it. One he has just added [asks] for its amount. */
         data class Fix(val id: Int, val asks: Boolean = false) : Stage
+        /** The dishes that fit the words of the row [id], to choose from. */
+        data class Which(val id: Int) : Stage
         /** An empty row, for figures of his own. */
         data class New(val name: String) : Stage
 
@@ -118,6 +120,7 @@ internal class MealEntry(
      * New food, of the restaurant or maker [brand] if he named one, goes to SparkyFitness as [ask], or as his [words] when they are all there is to it, and is one row, named as he [called] it. An estimate of
      * several ingredients has them in [parts], each a row of its own, and [food] is all of them. They are for his [share] of it.
      * One of a [brand] that Claude sorted out [looks], to Claude and the web in SparkyFitness's place (#456). The food databases are searched for [item], its plain name on the menu.
+     * When his words fit several dishes it has no figures until he says [which] (#471).
      * [from] is where the figures are from, and [part] the past meal it came with. Of a [recipe] he has [count], or has yet to say how much. A product is counted once, and is then a food like any other.
      * [past] is the past meal's id in his diary and [estimate] what the model said, whatever he changed since: for the record alone (#453).
      */
@@ -125,12 +128,12 @@ internal class MealEntry(
         val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: From? = null, val part: Part? = null, val barcode: String = "", val product: Product? = null,
         val asked: LocalDate? = null, val mealtime: Mealtime? = null, val sentence: Sentence? = null, val pointed: Boolean = false, val then: Double? = null, val recipe: Recipe? = null, val count: Double? = null,
         val ask: String = words, val called: String = words, val brand: String? = null, val looks: Boolean = false, val item: String = called, val parts: List<Row> = emptyList(), val share: Double = 1.0,
-        val past: String? = null, val estimate: Meal? = null,
+        val past: String? = null, val estimate: Meal? = null, val which: Looked.Which? = null,
     ) {
         val name get() = food?.name ?: product?.name ?: recipe?.name ?: if (barcode.isEmpty()) called else "Barcode $barcode"
         /** It has only a barcode, or words that point at another meal, or may: none is a food's name. */
         val unnamed get() = food == null && product == null && (barcode.isNotEmpty() || asked != null || pointed || failure == MealFailure.NotFound)
-        val waiting get() = food == null && failure == null
+        val waiting get() = food == null && failure == null && which == null
         /** It waits for an answer about his words, which stand over it on Meal: it is not drawn. */
         val awaited get() = waiting && sentence != null
         /** Asking again could bring its figures. */
@@ -441,7 +444,7 @@ internal class MealEntry(
     val listed get() = draft.listed
 
     /** The food that keeps the meal from having its carbs: one he has to fix, before one still to be answered. */
-    val lacking: Row? get() = draft.ordered.run { find { it.failure != null } ?: find { it.waiting } }
+    val lacking: Row? get() = draft.ordered.run { find { it.failure != null || it.which != null } ?: find { it.waiting } }
 
     /** The sentences his rows came from, in their order. */
     val sentences get() = rows.mapNotNull { it.sentence }.distinct()
@@ -1055,15 +1058,37 @@ internal class MealEntry(
     private fun Row.looksUp(of: Pair<String, String?>) = waiting && asked == null && looks && ask to brand == of
 
     private fun found(mine: Draft, of: Pair<String, String?>, looked: Looked) {
-        val from = when (looked) {
-            is Looked.There -> From.Database(looked.database)
-            is Looked.Saved -> From.SavedFood
-            is Looked.Web -> From.Web(looked.sources)
-        }
         mine.rows = mine.rows.map { row ->
             if (!row.looksUp(of)) row
-            else Row(++lastId, row.words, looked.food, from = from, mealtime = row.mealtime, sentence = row.sentence, called = row.called, brand = row.brand, estimate = if (looked is Looked.Web) Meal(looked.food.name, listOf(looked.food)) else null)
+            else when (looked) {
+                is Looked.One -> row.being(looked)
+                is Looked.Which -> row.copy(which = looked)
+            }
         }
+    }
+
+    /** This row, once it is known to be [dish]. */
+    private fun Row.being(dish: Looked.One): Row {
+        val from = when (dish) {
+            is Looked.There -> From.Database(dish.database)
+            is Looked.Saved -> From.SavedFood
+            is Looked.Web -> From.Web(dish.sources)
+        }
+        return Row(++lastId, words, dish.food, from = from, mealtime = mealtime, sentence = sentence, called = called, brand = brand, estimate = if (dish is Looked.Web) Meal(dish.food.name, listOf(dish.food)) else null)
+    }
+
+    /** He has [dish], of those that fit. */
+    fun choose(dish: Looked.One) {
+        val s = stage as? Stage.Which ?: return
+        draft.rows = rows.map { if (it.id == s.id) it.being(dish) else it }
+        stage = Stage.Table
+    }
+
+    /** None of those that fit is what he has: he gives the figures, or has them estimated. */
+    fun chooseNone() {
+        val s = stage as? Stage.Which ?: return
+        draft.rows = rows.map { if (it.id == s.id) it.copy(which = null, failure = MealFailure.NothingFound) else it }
+        stage = Stage.Fix(s.id)
     }
 
     private fun answered(mine: Draft, of: Pair<String, String?>, meal: Meal) {
@@ -1139,7 +1164,7 @@ internal class MealEntry(
     fun fix(id: Int) {
         if (attempt != null || stage != Stage.Table) return
         val row = rows.find { it.id == id } ?: return
-        stage = if (row.parts.isNotEmpty()) Stage.Parts(id) else row.counted?.let { of -> Stage.HowMuch(of, id, adds = false).let { it.copy(typing = row.count != null && row.count !in it.choices) } } ?: Stage.Fix(id)
+        stage = if (row.parts.isNotEmpty()) Stage.Parts(id) else if (row.which != null) Stage.Which(id) else row.counted?.let { of -> Stage.HowMuch(of, id, adds = false).let { it.copy(typing = row.count != null && row.count !in it.choices) } } ?: Stage.Fix(id)
     }
 
     /** He tapped an ingredient of the food on show. */

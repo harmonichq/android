@@ -120,6 +120,17 @@ class MealPictureTests {
     @Test fun mv6() = page("mv6-nothing") { noTacos() }
     @Test fun mv7() = page("mv7-nothing-tapped") { noTacos(); pick("Nothing found") }
 
+    @Test fun mx1() = page("mx1-row") { fryAndTacos(FakeMeals.WHICH_TACOS) }
+    @Test fun mx2() = page("mx2-which") { fryAndTacos(FakeMeals.WHICH_TACOS); pick("2 dishes fit") }
+    @Test fun mx3() = page("mx3-size") { fryAndTacos(Looked.Which(listOf(dish("Side fries", "1 side", 280, 36), dish("Large fries", "1 large", 620, 78)), bySize = true)); pick("Which size?") }
+    @Test fun mx5() = page("mx5-three") {
+        fryAndTacos(Looked.Which(listOf(
+            dish("Chipotle fish taco plate with cilantro rice and beans", "1 plate", 1890, 96, "Black beans, corn, avocado"), dish("Grilled fish tacos", "3 tacos", 520, 24, "Peppers, onion, no rice"), dish("Kids fish tacos", "1 small plate", 410, 47, "Rice, cheese"),
+        ), bySize = false)); pick("3 dishes fit")
+    }
+
+    private fun dish(name: String, portion: String, calories: Int, carbs: Int, about: String = "") = Looked.Web(food(name, portion, calories, carbs, 10, 10), emptyList(), about)
+
     private fun page(name: String, panel: String? = null, steps: () -> Unit) = picture(name, panel) {
         val today = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
         meals.past = FakeMeals.lunches(today)
@@ -404,7 +415,7 @@ class MealPictureTests {
         const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
         /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
-        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Only the first time\\. Can take a few minutes\\.|(?i:([^.]+, )?(estimated|from FatSecret|saved food|as yesterday|scanned)\\.)|“?" + Regex.escape(SWAP) + "”?")
+        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|Nothing found on the web\\. Fill in the numbers, or get a rough estimate with no sources\\.|Which (one|size)\\?( [23] dishes fit)?|Only the first time\\. Can take a few minutes\\.|(?i:([^.]+, )?(estimated|from FatSecret|saved food|as yesterday|scanned)\\.)|“?" + Regex.escape(SWAP) + "”?")
         /** Of several foods nobody can tell which it is of. */
         val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"

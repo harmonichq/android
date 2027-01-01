@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Claude
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Listed
+import com.harmonichq.meals.Looked
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
@@ -103,9 +104,9 @@ class ClaudeLinkTest {
     fun aDishIsLookedUpWithHisKey() {
         val link = link()
         link.connect("made-up-claude-key")
-        answer = """{"content":[{"type":"text","text":"{\"found\":\"listed\",\"number\":1,\"amount\":0.5,\"guessed\":false,\"dish\":\"\",\"estimate\":null}"}],"stop_reason":"end_turn"}"""
+        answer = """{"content":[{"type":"text","text":"{\"found\":\"listed\",\"size\":false,\"dishes\":[{\"number\":1,\"amount\":0.5,\"guessed\":false,\"dish\":\"\",\"about\":\"\",\"estimate\":null}]}"}],"stop_reason":"end_turn"}"""
         val fry = Ingredient("Fries", "1 medium", 1.0, Macros(330, 43, 4, 16), unit = "medium")
-        val found = runBlocking { link.look("half a medium fry", "medium fry", "Burger Barn", listOf(Listed(fry, "FatSecret"))) }
+        val found = runBlocking { link.look("half a medium fry", "medium fry", "Burger Barn", listOf(Listed(fry, "FatSecret"))) } as Looked.One
         assertEquals("Medium fry" to 22, found.food.name to found.food.macros.carbs)
         assertTrue("half a medium fry" in body)
         assertEquals("made-up-claude-key", keys.last())
