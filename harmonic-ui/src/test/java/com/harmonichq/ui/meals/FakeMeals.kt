@@ -14,6 +14,7 @@ import com.harmonichq.meals.Found
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.KnownFood
 import com.harmonichq.meals.Macros
+import com.harmonichq.meals.Library
 import com.harmonichq.meals.Listed
 import com.harmonichq.meals.Looked
 import com.harmonichq.meals.Source
@@ -66,8 +67,10 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     var recipes = emptyList<Recipe>()
     var incomplete = emptyList<String>()
     var recipesFailure: MealFailure? = null
-    /** All the foods he has saved. */
+    /** The foods he has saved, those typed in with a restaurant or maker, and the ids of all he ate lately. */
     var library = emptyList<Ingredient>()
+    var branded = emptyList<Ingredient>()
+    var eatenFoods = emptySet<String>()
     var libraryFailure: MealFailure? = null
     val searched = mutableListOf<String>()
     /** The products by their barcodes, and those it was asked for. */
@@ -166,7 +169,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
 
     override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past {
         holdLists?.await()
-        return Past(past, pastFailure)
+        return Past(past, pastFailure, eatenFoods)
     }
 
     override suspend fun foods(words: String): List<Meal> {
@@ -176,10 +179,10 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return found
     }
 
-    override suspend fun library(): List<Ingredient> {
+    override suspend fun library(): Library {
         holdLists?.await()
         libraryFailure?.let { throw MealException(it) }
-        return library
+        return Library(library, branded)
     }
 
     override suspend fun recipes(): Recipes {

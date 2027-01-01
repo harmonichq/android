@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.harmonichq.meals.Countable
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Library
+import com.harmonichq.meals.Listed
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
@@ -295,8 +297,10 @@ internal class MealEntry(
     private var foods by mutableStateOf<List<Meal>>(emptyList())
     private var recipes by mutableStateOf(Recipes())
     /** All the foods he has saved there, and why they are not here: only Claude is given them. */
-    private var library = emptyList<Ingredient>()
+    private var library = Library()
     private var libraryFailure: MealFailure? = null
+    /** The ids there of all he has eaten in the days [past] has, also of what is not in it for a missing figure. */
+    private var eatenFoods = emptySet<String>()
     private var readingLibrary: Job? = null
     private var reading: Job? = null
     private var readingRecipes: Job? = null
@@ -320,7 +324,7 @@ internal class MealEntry(
     private var checks = 0
 
     /** What Claude was asked: "lunch yesterday" is another meal on another day, or once he has eaten, cooked or saved more. */
-    data class Asked(val words: String, val day: LocalDate, val past: List<PastMeal>, val recipes: Recipes, val library: List<Ingredient>)
+    data class Asked(val words: String, val day: LocalDate, val past: List<PastMeal>, val recipes: Recipes, val saved: List<Ingredient>, val brands: List<String>)
 
     private var lastId = 0
     /** Counts the looks, so that the answer to one he left is not used. */
@@ -589,10 +593,17 @@ internal class MealEntry(
     private fun readLibrary() {
         if (claude.account !is ClaudeAccount.Connected || readingLibrary?.isActive == true) return
         readingLibrary = scope.launch {
-            var read = emptyList<Ingredient>()
+            var read = Library()
             libraryFailure = failing { read = link.library() }
             library = read
         }
+    }
+
+    /** Waits for the foods he has saved, which are read again when they were not. [libraryFailure] says whether they were. */
+    private suspend fun libraryRead() {
+        // Not read either when his key was not known yet.
+        if (libraryFailure != null || readingLibrary == null) readLibrary()
+        readingLibrary?.join()
     }
 
     private fun readRecipes() {
@@ -608,7 +619,7 @@ internal class MealEntry(
         if (reading?.isActive == true) return
         reading = scope.launch {
             var why: MealFailure? = null
-            pastFailure = failing { link.past(nowMs(), past).let { past = it.meals; why = it.failure } } ?: why
+            pastFailure = failing { link.past(nowMs(), past).let { past = it.meals; eatenFoods = it.foods; why = it.failure } } ?: why
         }
     }
 
@@ -924,14 +935,14 @@ internal class MealEntry(
         scope.launch {
             if (pastFailure != null) readPast()
             if (recipesFailure != null) readRecipes()
-            // Not read either when his key was not known yet.
-            if (libraryFailure != null || readingLibrary == null) readLibrary()
+            libraryRead()
             reading?.join()
             readingRecipes?.join()
-            readingLibrary?.join()
-            val asked = Asked(typed, day, past, recipes, library)
+            // A menu would be paid for with each sentence: its dishes go once Claude has found that he names the restaurant, to the look-up (#471).
+            val (eaten, others) = library.branded.partition { it.known?.foodId in eatenFoods }
+            val asked = Asked(typed, day, past, recipes, library.own + eaten, others.mapNotNull { it.brand }.distinct().sorted())
             val wanted = mine.rows.any { it.sorts(typed, day) }
-            val why = pastFailure ?: recipesFailure ?: libraryFailure ?: if (!wanted || asked in mine.sorted) null else failing { mine.sorted[asked] = claude.sort(typed, asked.past, asked.recipes, asked.library, at) }
+            val why = pastFailure ?: recipesFailure ?: libraryFailure ?: if (!wanted || asked in mine.sorted) null else failing { mine.sorted[asked] = claude.sort(typed, asked.past, asked.recipes, asked.saved, asked.brands, at) }
             mine.sorting -= typed to day
             if (!wanted) return@launch
             if (why == null) place(mine, typed, day, mine.sorted.getValue(asked))
@@ -1016,13 +1027,15 @@ internal class MealEntry(
 
     private fun Row.estimates(of: Pair<String, String?>) = waiting && asked == null && !looks && ask to brand == of
 
-    /** Every row waiting for [words] of the restaurant or maker [brand], which he calls [name], gets the answer: the food databases are asked first, for the menu's [item], and Claude with what they list. Once for the same. */
+    /** Every row waiting for [words] of the restaurant or maker [brand], which he calls [name], gets the answer. Claude has the foods he has saved of it, then what the food databases list for the menu's [item], before it looks on the web. Once for the same. */
     private fun look(mine: Draft, words: String, name: String, brand: String, item: String) {
         val of = words to brand
         mine.looked[of]?.let { return found(mine, of, it) }
         if (!mine.looking.add(of)) return
         scope.launch {
-            val why = failing { mine.looked[of] = claude.look(words, name, brand, link.listed("$brand $item")) }
+            libraryRead()
+            // One he has saved would be estimated.
+            val why = libraryFailure ?: failing { mine.looked[of] = claude.look(words, name, brand, library.of(brand).map { Listed(it, database = null) } + link.listed("$brand $item")) }
             mine.looking -= of
             if (why == null) found(mine, of, mine.looked.getValue(of))
             else mine.rows = mine.rows.map { if (it.looksUp(of)) it.copy(failure = why) else it }
@@ -1034,6 +1047,7 @@ internal class MealEntry(
     private fun found(mine: Draft, of: Pair<String, String?>, looked: Looked) {
         val from = when (looked) {
             is Looked.There -> From.Database(looked.database)
+            is Looked.Saved -> From.SavedFood
             is Looked.Web -> From.Web(looked.sources)
         }
         mine.rows = mine.rows.map { row ->

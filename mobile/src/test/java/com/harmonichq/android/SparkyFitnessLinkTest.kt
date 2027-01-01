@@ -174,7 +174,7 @@ class SparkyFitnessLinkTest {
         link.connect("food.example.invalid", "made-up-key")
         status = 200
         answer = """{"totalCount":1,"foods":[{"id":"f1","name":"Crackers","brand":"Acme","default_variant":{"id":"v1","serving_size":30,"serving_unit":"g","calories":120,"carbs":20,"protein":2,"fat":4}}]}"""
-        assertEquals(listOf("Crackers" to "Acme"), runBlocking { link.library() }.map { it.name to it.brand })
+        assertEquals(listOf("Crackers" to "Acme"), runBlocking { link.library() }.branded.map { it.name to it.brand })
         assertEquals("/api/foods/foods-paginated" to "made-up-key", path to keys.last())
     }
 

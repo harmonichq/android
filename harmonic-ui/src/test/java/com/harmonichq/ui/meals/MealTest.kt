@@ -1857,6 +1857,38 @@ class MealTest {
         assertTrue("nothing is estimated", meals.asked.isEmpty())
     }
 
+    private val chowder = FakeMeals.DELUXE.copy(name = "Chowder", known = KnownFood("f chowder", "v chowder"), brand = "The Chowder House")
+    private val granola = FakeMeals.DELUXE.copy(name = "Granola", known = KnownFood("f granola", "v granola"), brand = null)
+
+    /** A menu he has saved (#471). */
+    @Test
+    fun aRestaurantsFoodsAreLeftOutButForThoseHeHasEaten() {
+        claude = FakeClaude()
+        meal(FakeMeals().apply { library = listOf(granola); branded = listOf(FakeMeals.DELUXE, FakeMeals.DELUXE.copy(name = "Fry", known = KnownFood("f fry", "v fry")), chowder); eatenFoods = setOf("f chowder") })
+        add("two eggs")
+        assertEquals("one he ate goes, whatever his diary had of it", listOf("Granola", "Chowder"), claude!!.givenFoods.map { it.name })
+        assertEquals(listOf("Burger Barn"), claude!!.givenBrands)
+    }
+
+    @Test
+    fun aFoodOfARestaurantHeNamesIsFoundAmongThoseHeHasSavedOfIt() {
+        val meals = FakeMeals().apply { branded = listOf(FakeMeals.DELUXE, chowder); databases["The Chowder House chowder"] = listOf(Listed(FakeMeals.FRY.food, "FatSecret")) }
+        claude = FakeClaude().apply {
+            parts = { listOf(Said.Food("chowder from the chowda house", "chowder", "The Chowder House")) }
+            finds["chowder"] = Looked.Saved(chowder.scaled(230.0).copy(unsure = true))
+        }
+        meal(meals)
+        add("chowder from the chowda house")
+        assertEquals("his own first", listOf(Listed(chowder, null), Listed(FakeMeals.FRY.food, "FatSecret")), claude!!.listed)
+        assertTrue(shows("230 g, unsure"))
+        pick("230 g, unsure")
+        assertTrue(shows("The Chowder House, saved food."))
+        tap("Done")
+        assertTrue(shows("230 g, saved food"))
+        assertEquals(chowder.known, approved(meals, 55).ingredients.single().known)
+        assertTrue("nothing is estimated", meals.asked.isEmpty())
+    }
+
     /** He corrects a saved food in its panel. 230 g of it has 55 g. */
     private fun fixed(much: Much? = Much(230.0, Counts.Measure, "g"), change: () -> Unit): Meal {
         val meals = kitchen { Said.Saved("a spicy deluxe", FakeMeals.DELUXE, much) }
@@ -2127,6 +2159,26 @@ class MealTest {
         assertEquals(2 to 1, claude!!.looks.size to claude!!.asked.size)
         approved(meals, 58)
         assertTrue(meals.asked.isEmpty())
+    }
+
+    /** It may be one he has saved. */
+    @Test
+    fun aDishIsNotLookedUpWhileHisSavedFoodsCannotBeRead() {
+        val meals = tacos { it.lookFailure = MealFailure.NoWebSearch }
+        claude!!.lookFailure = null
+        meals.libraryFailure = MealFailure.CantReach
+        reopen()
+        pick("Started")
+        pick("Web search is off")
+        tap("Try again")
+        assertTrue(shows("Can't reach SparkyFitness"))
+        assertEquals(1, claude!!.looks.size)
+        meals.libraryFailure = null
+        meals.branded = listOf(chowder.copy(brand = "Casa Luna"))
+        pick("Can't reach SparkyFitness")
+        tap("Try again")
+        assertEquals("with what he has saved", listOf("Chowder"), claude!!.listed.map { it.food.name })
+        approved(meals, 58)
     }
 
     @Test

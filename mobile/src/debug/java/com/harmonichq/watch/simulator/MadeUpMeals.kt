@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import com.harmonichq.android.MealsOnWatch
 import com.harmonichq.android.StatusNotification
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Library
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.Mealtime
@@ -43,7 +44,7 @@ class MadeUpMeals(app: Context) {
         private val saved = mutableListOf<Pair<Meal, Long>>()
         override suspend fun estimate(words: String, brand: String?) = Meal(words, listOf(Ingredient(words, "1 serving", 1.0, Macros(100, 20, 2, 1))))
         override suspend fun past(nowMs: Long, kept: List<PastMeal>) = Past(emptyList())
-        override suspend fun library() = emptyList<Ingredient>()
+        override suspend fun library() = Library()
         override suspend fun recipes() = Recipes()
         override suspend fun saved(meal: Meal, atMs: Long) = SparkyFitness.Kept("made-up").takeIf { meal to atMs in saved }
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String {
@@ -54,7 +55,7 @@ class MadeUpMeals(app: Context) {
     }
     private val claude = object : ClaudeLink by ClaudeLink.None {
         override val account = ClaudeAccount.Connected
-        override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long) = Sorted(words.split(" and ").map { Said.Food(it.trim()) }, null)
+        override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, brands: List<String>, nowMs: Long) = Sorted(words.split(" and ").map { Said.Food(it.trim()) }, null)
     }
     private val now = object : NowLink by NowLink.None {
         override var state by mutableStateOf(at())

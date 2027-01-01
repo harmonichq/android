@@ -8,6 +8,7 @@ import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Library
 import com.harmonichq.meals.Listed
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
@@ -52,7 +53,7 @@ interface MealLink {
     suspend fun foods(words: String): List<Meal>
 
     /** All of his own foods there that have every figure, each as one serving, or a [MealException]. It asks no model. */
-    suspend fun library(): List<Ingredient>
+    suspend fun library(): Library
 
     /** His own recipes there, or a [MealException]. It asks no model. */
     suspend fun recipes(): Recipes
@@ -129,7 +130,7 @@ interface MealLink {
         override suspend fun listed(words: String): List<Listed> = throw MealException(MealFailure.CantReach)
         override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past = throw MealException(MealFailure.CantReach)
         override suspend fun foods(words: String): List<Meal> = throw MealException(MealFailure.CantReach)
-        override suspend fun library(): List<Ingredient> = throw MealException(MealFailure.CantReach)
+        override suspend fun library(): Library = throw MealException(MealFailure.CantReach)
         override suspend fun recipes(): Recipes = throw MealException(MealFailure.CantReach)
         override suspend fun product(digits: String): Product = throw MealException(MealFailure.CantReach)
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String? = throw MealException(MealFailure.CantReach)

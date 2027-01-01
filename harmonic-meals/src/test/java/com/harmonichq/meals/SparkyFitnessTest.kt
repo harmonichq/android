@@ -174,7 +174,7 @@ class SparkyFitnessTest {
         fun saved(name: String, confidence: String) = """{"id":"$name","name":"$name","brand":"Casa Luna","provider_type":"food_photo_estimate","default_variant":{"id":"v","serving_size":3,"serving_unit":"tacos","calories":640,"carbs":58,"protein":31,"fat":30,"ai_confidence":$confidence}}"""
         val both = "${saved("A", "\"medium\"")},${saved("B", "null")}"
         answer = { 200 to """{"foods":[$both],"searchResults":[$both]}""" }
-        assertEquals(listOf(true, false), sparky().library().map { it.estimated })
+        assertEquals(listOf(true, false), sparky().library().own.map { it.estimated })
         assertEquals(listOf(true, false), sparky().foods("tacos").map { it.ingredients.single().estimated })
     }
 
@@ -699,7 +699,9 @@ class SparkyFitnessTest {
             val name = bad.substringBefore(':')
             diary(listOf(latte[0], latte[1].replace(Regex("$name:[0-9.]+"), bad)), latteName)
             asked.clear()
-            assertEquals(bad, emptyList<PastMeal>(), sparky().past(today).meals)
+            val past = sparky().past(today)
+            assertEquals(bad, emptyList<PastMeal>(), past.meals)
+            assertEquals("but he ate its foods", setOf("fv1", "fv2"), past.foods)
             assertEquals("its name is not asked for", 1, asked.size)
         }
     }
@@ -850,11 +852,30 @@ class SparkyFitnessTest {
             ${saved("f5", "Unlisted too", 0.0, """"is_custom":true,"provider_type":"fatsecret"""")},
             ${saved("f6", "Crackers", 60.0, """"is_custom":false,"provider_type":"usda"""")},
             {"id":"f7","name":"No Figures","default_variant":{"id":"v7","serving_size":100,"serving_unit":"g"}}]}""" }
-        val foods = sparky().library()
+        val foods = sparky().library().own
         assertEquals("GET /api/foods/foods-paginated", asked.single().first)
         assertEquals("foodFilter=mine&currentPage=1&itemsPerPage=1000&sortBy=name:asc", query)
         assertEquals("0 g from a product database can be a figure it does not have", listOf("Spicy Deluxe" to "Burger Barn", "Chicken" to null, "Seltzer" to null, "Crackers" to null), foods.map { it.name to it.brand })
         assertEquals(Triple("100 g", 24, KnownFood("f1", "v1", earlier = true)), foods.first().run { Triple(portion, macros.carbs, known) })
+    }
+
+    @Test fun `more than a thousand foods come page by page`() {
+        answer = {
+            val page = Regex("currentPage=(\\d+)").find(query!!)!!.groupValues[1].toInt()
+            200 to (if (page == 1) 1..1000 else 1001..1002).joinToString(",", """{"totalCount":1002,"foods":[""", "]}") { """{"id":"f$it","name":"Food $it","is_custom":true,"default_variant":${serving(10.0)}}""" }
+        }
+        assertEquals((1..1002).map { "Food $it" }, sparky().library().own.map { it.name })
+        assertEquals(2, asked.size)
+    }
+
+    @Test fun `a food typed in there with a brand, as a menu is, is apart from his others`() {
+        fun saved(id: String, brand: String, more: String) = """{"id":"$id","name":"$id","brand":$brand,"is_custom":true,"default_variant":${serving(10.0)},$more}"""
+        answer = { 200 to """{"foods":[${saved("menu", "\"Burger Barn\"", """"provider_type":null""")},${saved("plain", "null", """"provider_type":null""")},${saved("barcode", "\"Acme\"", """"provider_type":"openfoodfacts"""")},${saved("meal", "\"Burger Barn\"", """"provider_type":"food_photo_estimate"""")}]}""" }
+        sparky().library().run {
+            assertEquals(listOf("menu") to listOf("plain", "barcode", "meal"), branded.map { it.name } to own.map { it.name })
+            assertEquals(listOf("barcode"), of("acme").map { it.name })
+            assertEquals(setOf("menu", "meal"), of("Burger Barn").map { it.name }.toSet())
+        }
     }
 
     @Test fun `with a restaurant named, a food of his by the same name counts only when it is of that one`() {

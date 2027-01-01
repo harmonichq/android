@@ -97,8 +97,8 @@ class HarmonicClaude internal constructor(
         io.launch { kept.delete() }
     }
 
-    override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, nowMs: Long): Sorted = withContext(io.coroutineContext) {
-        claude(kept.read() ?: throw MealException(MealFailure.ClaudeRefusedKey)).sort(words, meals, recipes, saved, Instant.ofEpochMilli(nowMs).atZone(zone()))
+    override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, saved: List<Ingredient>, brands: List<String>, nowMs: Long): Sorted = withContext(io.coroutineContext) {
+        claude(kept.read() ?: throw MealException(MealFailure.ClaudeRefusedKey)).sort(words, meals, recipes, saved, Instant.ofEpochMilli(nowMs).atZone(zone()), brands)
     }
 
     override suspend fun look(words: String, name: String, brand: String, listed: List<Listed>): Looked = withContext(io.coroutineContext) {
