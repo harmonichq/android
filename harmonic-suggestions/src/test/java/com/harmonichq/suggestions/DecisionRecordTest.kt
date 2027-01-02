@@ -168,6 +168,7 @@ class DecisionRecordTest {
             file.writeText("$line\n")
             val kept = record.all().single()
             assertEquals(1, kept.version)
+            assertEquals("the same one line at a time", kept, DecisionRecord.decision("$line"))
             assertEquals("Sleep $sleep", made.moment, kept.moment)
             assertEquals("Sleep $sleep", made.worked, kept.worked)
             assertEquals("Sleep $sleep", emptyList<String>(), DecisionRecord.replay(kept))

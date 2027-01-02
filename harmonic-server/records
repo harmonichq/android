@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the records server, or with pair, claude or health does that. A request that takes over a minute to arrive is dropped.
+exec java -XX:MaxRAMPercentage=60 -Dsun.net.httpserver.maxReqTime=60 -Dsun.net.httpserver.maxRspTime=120 -cp '/app/lib/*' com.harmonichq.server.MainKt "$@"

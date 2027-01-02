@@ -1,0 +1,38 @@
+// Harmonic: the server at his home that keeps what the phone sends and answers Claude over MCP (#438). See docs/records-server.md.
+// It runs on his home server and is no part of the app. It only answers, so it cannot dose.
+plugins {
+    id 'application'
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+    }
+}
+
+application {
+    mainClass = 'com.harmonichq.server.MainKt'
+}
+
+dependencies {
+    implementation project(':harmonic-sync')
+    implementation project(':harmonic-analysis')
+    implementation project(':harmonic-suggestions')
+    implementation 'com.google.code.gson:gson:2.11.0'
+    // The QR code the phone scans.
+    implementation 'com.google.zxing:core:3.5.4'
+    implementation 'org.xerial:sqlite-jdbc:3.55.0.0'
+    // sqlite-jdbc logs through it; this one says nothing.
+    runtimeOnly 'org.slf4j:slf4j-nop:2.0.17'
+
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// CI runs `testDebugUnitTest` across modules; a plain JVM module has only `test`.
+tasks.register('testDebugUnitTest') { dependsOn 'test' }

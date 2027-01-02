@@ -1,0 +1,87 @@
+name: Records server
+
+# The server that runs at his home (docs/records-server.md). A pull request that touches it is tested, and its image built and run as it is there.
+# Publishing an image is a person's own act, by a manual run on main.
+on:
+  pull_request:
+    paths:
+      - 'harmonic-server/**'
+      - 'harmonic-sync/**'
+      - 'harmonic-analysis/**'
+      - 'harmonic-suggestions/**'
+      - 'harmonic-forecast/**'
+      - 'harmonic-clock/**'
+      - 'harmonic-data/src/main/java/com/harmonichq/data/store/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle/**'
+      - '.github/workflows/records-server.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the image, as this commit and as release (main only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/harmonichq/harmonic-records
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+      - run: touch local.properties
+      - name: Test and build
+        run: ./gradlew --no-daemon :harmonic-sync:test :harmonic-server:test :harmonic-suggestions:test :harmonic-server:installDist
+      - name: Build the image
+        run: docker build -f harmonic-server/Dockerfile -t "$IMAGE:${{ github.sha }}" .
+      - name: Run it as it runs at his home
+        run: harmonic-server/try-image.sh "$IMAGE:${{ github.sha }}"
+      - name: Keep the image to publish
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        run: docker save "$IMAGE:${{ github.sha }}" -o image.tar
+      - if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar
+          retention-days: 1
+
+  publish:
+    needs: server
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker load -i image.tar
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:release"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:release"
