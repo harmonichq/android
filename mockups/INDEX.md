@@ -1,6 +1,7 @@
 # Surfaces
 
 - backup · locked 2026-12-30 · #452 · docs/design/backup.md · mockups/now/bk1-backup.png, bk1-states.png
+- records-page · locked 2027-01-02 by the coordinating session in Connor's place, built · #438 · docs/design/records-page.md · the app's own pictures in RecordsPictureTests
 - harmonic-app · shipped · various · docs/design/harmonic-app.md · mockups/now/
 - bolus-correction · shipped · #165 · docs/design/bolus-correction.md · mockups/now/cr1-correction.png
 - glucose-sources · shipped · #124 · docs/design/harmonic-app.md#glucose-sources-issue-124-locked-2026-12-20 · mockups/now/gs2-*.png

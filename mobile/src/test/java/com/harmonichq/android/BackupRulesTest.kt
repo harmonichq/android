@@ -50,12 +50,12 @@ class BackupRulesTest {
         listOf("harmonic-data", "harmonic-history", "harmonic-suggestions", "harmonic-prebolus", "harmonic-tuning", "WearX2", "PumpState").map(::preferences)
 
     private val stays = listOf("", "-journal", "-wal", "-shm").map { database("harmonic-glucose.db$it") } +
-        listOf("dexcom-share-login.bin", "g7-sensor.bin", "tandem-source-password.bin", "tandem-source-account.json", "sparky-fitness-login.bin", "claude-key.bin").map { File(context.noBackupFilesDir, it) } +
+        listOf("dexcom-share-login.bin", "g7-sensor.bin", "tandem-source-password.bin", "tandem-source-account.json", "sparky-fitness-login.bin", "claude-key.bin", "records-pairing.bin").map { File(context.noBackupFilesDir, it) } +
         listOf(PumpForecastRecord.file(context), file("harmonic-control-iq/confirmed"), file("harmonic-problem-report.zip")) +
         // The activity's and the service's logs (setupTimber), and the copy each is trimmed through.
         listOf("MUA", "MUA-pumpx2L", "MWC", "MWC-pumpx2L").flatMap { listOf(file("debugLog-$it.txt"), file("debugLog-$it.txt.tmp")) } +
         // Android keeps a preferences file as .bak while it writes the new one.
-        listOf("harmonic-glucose-mark", "LocalStateSyncBus", "MobileClientState", "harmonic-asked", "harmonic-backup").flatMap { listOf(preferences(it), File(preferences(it).path + ".bak")) }
+        listOf("harmonic-glucose-mark", "LocalStateSyncBus", "MobileClientState", "harmonic-asked", "harmonic-backup", "harmonic-records").flatMap { listOf(preferences(it), File(preferences(it).path + ".bak")) }
 
     /** One in every other place Android looks, none of them written by the app today. */
     private val elsewhere = listOf(

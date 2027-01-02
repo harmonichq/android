@@ -37,15 +37,17 @@ private fun share(context: Context, report: File) {
  * - every value the app stores under a name for a code, secret, password, token, login or
  *   serial, in any of its preferences (the pump's pairing code among them), and the Tandem Source
  *   email and password kept in [tandemSource], the SparkyFitness address and API key kept in
- *   [sparkyFitness] and the Claude API key kept in [claude], wherever they appear;
+ *   [sparkyFitness], the Claude API key kept in [claude] and the address and key of his records server kept in [records], wherever they appear;
  * - on any line that mentions pair, code or nonce, every token shaped like a 6-digit or a
  *   16-character code, since ControlX2 and the pump library log codes they no longer store
  *   ("Pairing with saved code: …", "PUMP-PAIR(LONG_16CHAR, …)", "JpakeServerNonce=…");
  * - the rest of any line that names a pairing code, secret, nonce, password or token.
  */
-internal fun problemReport(context: Context, tandemSource: TandemSourceLogin = TandemSourceLogin.of(context), sparkyFitness: SparkyFitnessLogin = SparkyFitnessLogin.of(context), claude: ClaudeKey = ClaudeKey.of(context)): File {
+internal fun problemReport(context: Context, tandemSource: TandemSourceLogin = TandemSourceLogin.of(context), sparkyFitness: SparkyFitnessLogin = SparkyFitnessLogin.of(context), claude: ClaudeKey = ClaudeKey.of(context), records: RecordsPairing = RecordsPairing.of(context)): File {
     val meals = sparkyFitness.read()
-    val secrets = (storedSecrets(context) + listOfNotNull(tandemSource.state.value.email, tandemSource.password, meals?.key, meals?.server, meals?.server?.substringBefore('/')?.substringBefore(':'), claude.read()))
+    val paired = records.read()
+    val server = paired?.address?.removePrefix("https://")
+    val secrets = (storedSecrets(context) + listOfNotNull(tandemSource.state.value.email, tandemSource.password, meals?.key, meals?.server, meals?.server?.substringBefore('/')?.substringBefore(':'), claude.read(), paired?.key, server, server?.substringBefore('/')?.substringBefore(':')))
         .filter { it.length >= 4 }.distinct().sortedByDescending { it.length }
     val logs = context.filesDir.listFiles { f -> f.isFile && f.name.startsWith("debugLog-") && f.name.endsWith(".txt") }
         ?.sortedBy { it.name }.orEmpty()

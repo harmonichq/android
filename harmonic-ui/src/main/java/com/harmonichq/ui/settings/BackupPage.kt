@@ -102,7 +102,7 @@ fun BackupPage(backup: BackupLink, today: LocalDate, onFolder: () -> Unit, onBac
 }
 
 @Composable
-private fun Words(text: String) = Text(text, style = HarmonicType.Secondary.copy(color = HarmonicColors.InkBody))
+internal fun Words(text: String) = Text(text, style = HarmonicType.Secondary.copy(color = HarmonicColors.InkBody))
 
 /** What Settings' Backup row says: "Off", the time of today's backup or the day of an older one; amber while the newest try failed. */
 internal fun BackupState.settingsState(today: LocalDate): ServiceState = when {
@@ -114,7 +114,7 @@ internal fun BackupState.settingsState(today: LocalDate): ServiceState = when {
 private val Clock = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val Day = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
-private fun LocalDateTime.short(today: LocalDate) = (if (toLocalDate() == today) Clock else Day).format(this)
+internal fun LocalDateTime.short(today: LocalDate) = (if (toLocalDate() == today) Clock else Day).format(this)
 
 /** "Today, 2:05 AM", or "Dec 16, 2:05 AM"; always the day where [today] is not given. */
-private fun LocalDateTime.told(today: LocalDate? = null) = "${if (toLocalDate() == today) "Today" else Day.format(this)}, ${Clock.format(this)}"
+internal fun LocalDateTime.told(today: LocalDate? = null) = "${if (toLocalDate() == today) "Today" else Day.format(this)}, ${Clock.format(this)}"
