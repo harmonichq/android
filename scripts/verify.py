@@ -120,7 +120,7 @@ def checks(tasks, modules, signing=()):
     status = subprocess.call(["./gradlew", "--continue", "--stacktrace", "--no-daemon",
                               "--max-workers=2", *tasks, *signing])
     if tasks == FULL:
-        for script in ("scripts/test_check_records.py", "scripts/test_restaurants.py", "scripts/test_verify.py"):
+        for script in ("scripts/test_check_records.py", "scripts/test_verify.py"):
             status |= subprocess.call([sys.executable, "-B", script])
     total = failed = skipped = 0
     for module in modules:

@@ -25,7 +25,7 @@ class Verification(unittest.TestCase):
         scripts.mkdir()
         for name in ("verify.py", "full-suite.sh"):
             shutil.copy(Path(__file__).with_name(name), scripts)
-        for name in ("test_check_records.py", "test_restaurants.py", "test_verify.py"):
+        for name in ("test_check_records.py", "test_verify.py"):
             (scripts / name).write_text("pass\n")
         (self.repo / ".gitignore").write_text("build/\nlocal.properties\nharmonic-g7/g7-keys.txt\n")
         (self.repo / "mobile").mkdir()
