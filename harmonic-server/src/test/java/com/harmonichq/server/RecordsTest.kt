@@ -11,6 +11,7 @@ import com.harmonichq.analysis.insights.insightsShown
 import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Rows
+import com.harmonichq.sync.FILES
 import com.harmonichq.sync.Pairing
 import com.harmonichq.sync.Pass
 import com.harmonichq.sync.RecordSync
@@ -134,6 +135,22 @@ class RecordsTest {
         assertEquals(0, sent())
     }
 
+    /** A full disk can leave a day empty or cut short. */
+    @Test fun aDamagedDayOfDecisionsStopsNothing() {
+        phone.live(3)
+        sent()
+        val day = File(phone.folder, "harmonic-decisions/2026-05-24.jsonl.gz")
+        val whole = day.readBytes()
+        for (damaged in listOf(whole.copyOf(whole.size / 2), ByteArray(0))) for (all in listOf(true, false)) {
+            day.writeBytes(damaged)
+            phone.run("UPDATE focus SET lever = lever || '0'")
+            assertEquals("the whole tables still go", 1, sent(all = all))
+            assertEquals("none of what was there went", emptyList<String>(), replaced("harmonic-decisions"))
+        }
+        day.writeBytes(whole)
+        assertEquals(0, sent())
+    }
+
     @Test fun aPassCutOffAnywhereIsCompletedByTheNext() {
         phone.live(5)
         var cuts = 0
@@ -203,6 +220,7 @@ class RecordsTest {
     @Test fun nothingIsSentThatIsNotOnTheList() {
         phone.live(5)
         sent()
+        assertEquals(listOf("harmonic-suggestions/runs.jsonl", "harmonic-prebolus/runs.jsonl", "harmonic-control-iq/changes.jsonl", "harmonic-meals/runs.jsonl", "harmonic-decisions"), FILES.map { it.name })
         val never = setOf("credentials", "fetch_status", "plan_draft", "follow_up_requests")
         val sent = TABLES.map { it.name }.toSet()
         assertEquals("a table is neither on the list nor kept off it", phone.tables().toSet() - never, sent)
@@ -309,6 +327,17 @@ class RecordsTest {
         val words = refused("query", "sql" to "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n")
         assertEquals("The query ran for more than 5 seconds", words)
         assertTrue(Duration.ofNanos(System.nanoTime() - from) < Duration.ofSeconds(20))
+    }
+
+    /** One call of a function in SQLite cannot be stopped, and the text of many rows could fill the server's memory. */
+    @Test fun aHeavyQueryLeavesTheServerWorking() {
+        val endless = "SELECT instr(replace(hex(zeroblob(20000000)),'0','a'), replace(hex(zeroblob(10000000)),'0','a')||'b')"
+        List(8) { thread { refused("query", "sql" to endless) } }.forEach { it.join(20_000); assertFalse("a query is still running", it.isAlive) }
+        val many = JsonParser.parseString(call("query", "sql" to "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT hex(zeroblob(100000)) FROM n")).asJsonObject
+        assertTrue(many["rows"].asJsonArray.size() in 1..2)
+        assertTrue(many["more_rows_left_out"].asBoolean)
+        phone.live(1)
+        sent()
     }
 
     @Test fun statusSaysHowOldEverythingIs() {

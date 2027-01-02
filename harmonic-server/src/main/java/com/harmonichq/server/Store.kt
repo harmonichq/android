@@ -19,6 +19,8 @@ import java.sql.Connection
 import java.sql.PreparedStatement
 import java.time.Instant
 import java.util.Base64
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /** Who has a key: the phone, which may only write, and Claude, which may only read. */
 enum class Who { PHONE, CLAUDE }
@@ -75,9 +77,11 @@ class Store(private val file: File) : AutoCloseable {
     fun lacks(offered: Map<String, String>, now: Instant): List<String> {
         offered.keys.forEach(::source)
         val here = db.rows("SELECT part, digest FROM sync_parts").associate { it[0] as String to it[1] as String }
-        if (offered.isNotEmpty()) db.run("INSERT OR REPLACE INTO last_sync (id, at) VALUES (1, ?)", "$now")
-        return offered.filter { (part, digest) -> (here[part] ?: NOTHING) != digest }.keys.toList()
+        return offered.filter { (part, digest) -> (here[part] ?: NOTHING) != digest }.keys.toList().also { if (offered.isNotEmpty() && it.isEmpty()) synced(now) }
     }
+
+    /** What was offered is here. */
+    private fun synced(now: Instant) = db.run("INSERT OR REPLACE INTO last_sync (id, at) VALUES (1, ?)", "$now")
 
     /** Puts [parts], each with its lines, in the place of what is here, all or none. */
     @Synchronized
@@ -91,6 +95,7 @@ class Store(private val file: File) : AutoCloseable {
                 }
                 db.run("INSERT OR REPLACE INTO sync_parts (part, digest) VALUES (?, ?)", part, digest(lines))
             }
+            synced(now)
             db.commit()
         } catch (e: Throwable) {
             db.rollback()
@@ -165,8 +170,22 @@ class Store(private val file: File) : AutoCloseable {
         work { sql, args -> db.rows(sql, *args.toTypedArray()) }
     }
 
-    /** The answer to his own [sql] as a table: the names of its columns, and at most [most] of its rows. */
-    fun query(sql: String, most: Int, seconds: Long): Pair<List<String>, List<List<Any?>>> = reader().use { db ->
+    /**
+     * The answer to Claude's own [sql] as a table: the names of its columns, and at most [most] of its rows, fewer once they have [text] characters.
+     * Null when others have been running for [seconds]: one call of a function in SQLite cannot be stopped, so only a few may run and the phone's sync has threads left.
+     */
+    fun query(sql: String, most: Int, text: Int, seconds: Long): Pair<List<String>, List<List<Any?>>>? {
+        if (!queries.tryAcquire(seconds, TimeUnit.SECONDS)) return null
+        try {
+            return ask(sql, most, text, seconds)
+        } finally {
+            queries.release()
+        }
+    }
+
+    private val queries = Semaphore(2)
+
+    private fun ask(sql: String, most: Int, text: Int, seconds: Long): Pair<List<String>, List<List<Any?>>> = reader(longest = 1_000_000).use { db ->
         val until = System.nanoTime() + seconds * 1_000_000_000
         ProgressHandler.setHandler(db, 10_000, object : ProgressHandler() {
             override fun progress() = if (System.nanoTime() > until) 1 else 0
@@ -174,17 +193,21 @@ class Store(private val file: File) : AutoCloseable {
         db.prepareStatement(sql).use { statement ->
             statement.executeQuery().use { found ->
                 val names = List(found.metaData.columnCount) { found.metaData.getColumnLabel(it + 1) }
-                names to buildList { while (size < most && found.next()) add(List(names.size) { value(found.getObject(it + 1)) }) }
+                var long = 0
+                names to buildList {
+                    while (size < most && long <= text && found.next()) add(List(names.size) { i -> value(found.getObject(i + 1)).also { long += if (it is ByteArray) it.size else "$it".length } })
+                }
             }
         }
     }
 
-    private fun reader(): Connection = SQLiteConfig().apply {
+    /** [longest] is the most bytes a value can have. */
+    private fun reader(longest: Int = 50_000_000): Connection = SQLiteConfig().apply {
         setReadOnly(true)
         setBusyTimeout(10_000)
         // No other file can be opened from a query, and none written: VACUUM INTO needs to attach one too.
         setPragma(SQLiteConfig.Pragma.LIMIT_ATTACHED, "0")
-        setPragma(SQLiteConfig.Pragma.LIMIT_LENGTH, "50000000")
+        setPragma(SQLiteConfig.Pragma.LIMIT_LENGTH, "$longest")
     }.createConnection("jdbc:sqlite:${file.path}")
 
     override fun close() = db.close()

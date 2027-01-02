@@ -19,6 +19,7 @@ The list is `TABLES` and `FILES` in `harmonic-sync`, and a test holds the sync t
 - A pass covers the last days. A pass over everything also finds what changed further back.
 - Nothing is offered from before the phone's first record, and a phone with no glucose and no pump record offers nothing. So a new or wiped phone does not empty the server.
 - A row that a phone changes or removes goes to the server's `replaced_rows`, with its part and the time. Nothing that reached the server is lost there. To put some back is a person's work in the database.
+- A pass covers the last days, and once a day everything from the first record to tomorrow. A record outside that, as one dated years ahead by a wrong clock, stays at the server when the phone removes it.
 
 ## The keys
 
@@ -62,4 +63,4 @@ A reading can be some ten minutes old at the server. Claude is told to look at i
 
 ## Changing what is sent
 
-A change to `TABLES`, `FILES`, how they are cut or how a row is written needs a higher `FORMAT`. The server refuses another format, and the phone says which side is the older.
+A change to `TABLES`, `FILES`, how they are cut or how a row is written needs a higher `FORMAT`. The server refuses another format, and the phone says to update the app or the server.

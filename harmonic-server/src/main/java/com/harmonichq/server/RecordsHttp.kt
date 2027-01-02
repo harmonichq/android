@@ -91,7 +91,7 @@ class RecordsHttp(private val store: Store, port: Int, private val now: () -> In
 
     private fun parts(exchange: HttpExchange): JsonObject {
         val body = body(exchange, MOST)
-        if (body["format"]?.takeIf { it.isJsonPrimitive }?.asString != "$FORMAT") throw Refusal(409, "The app and the server are of different versions. Update the older one.")
+        if (body["format"]?.takeIf { it.isJsonPrimitive }?.asString != "$FORMAT") throw Refusal(409, "Update the app or the server")
         return body["parts"]?.takeIf { it.isJsonObject }?.asJsonObject ?: throw Refusal(400, NOT_A_SYNC)
     }
 

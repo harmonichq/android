@@ -1,6 +1,7 @@
 package com.harmonichq.sync
 
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -50,7 +51,7 @@ class RecordSync(private val records: Records, private val files: File, private 
         return try {
             var sent = 0
             for (table in TABLES.filter { it.cut != Cut.WHOLE }) sent += send(table.offered(from, until, all)) { part -> table.lines(part) }
-            for (file in FILES) sent += send(file.offered(from, until, all)) { part -> file.lines(part) }
+            for (file in FILES) sent += send(file.offered(from, until, all), file.reader())
             Pass.Done(sent + sendWhole())
         } catch (e: SyncException) {
             Pass.Stopped(e.failure, e.words)
@@ -64,14 +65,16 @@ class RecordSync(private val records: Records, private val files: File, private 
         return if (recorded.isEmpty()) null else (recorded + TABLES.filter { it.name == "carb_entries" }.mapNotNull(::min)).min()
     }
 
-    /** Offers parts by their digests and sends those the server lacks, as they are by then. Returns how many. */
-    private fun send(offered: Map<String, String>, lines: (String) -> List<String>): Int {
+    /** Offers parts by their digests and sends those the server lacks, as they are by then. One that cannot be read now is left for a later pass. Returns how many were sent. */
+    private fun send(offered: Map<String, String>, lines: (String) -> List<String>?): Int {
         if (offered.isEmpty()) return 0
         val lacking = server.lacks(offered)
         var batch = LinkedHashMap<String, List<String>>()
         var size = 0
+        var sent = 0
         for (part in lacking) {
-            val of = lines(part)
+            val of = lines(part) ?: continue
+            sent++
             batch[part] = of
             size += of.sumOf { it.length }
             if (size >= BATCH) {
@@ -81,7 +84,7 @@ class RecordSync(private val records: Records, private val files: File, private 
             }
         }
         if (batch.isNotEmpty()) server.take(batch)
-        return lacking.size
+        return sent
     }
 
     /** The tables that go whole, all as they were at one moment, and in one request: the analysis reads them together. */
@@ -133,22 +136,31 @@ class RecordSync(private val records: Records, private val files: File, private 
             File(files, name).takeIf { it.exists() }?.let { byPart(it.readLines()) }.orEmpty().filterKeys { all || it in recent }.mapValuesTo(offered) { digest(it.value) }
             return offered
         }
-        for (day in days()) if (all || day >= from.toLocalDate()) offered += digests(day)
+        for (day in days()) if (all || day >= from.toLocalDate()) {
+            val digests = digests(day)
+            // A damaged day is not offered, not even as empty: the server keeps what it has of it.
+            if (digests == null) offered.keys.removeAll { it.startsWith("$name/$day") } else offered += digests
+        }
         return offered
     }
 
-    /** The digests of a day's hours, from before where the day is over and its file the same. */
-    private fun Lines.digests(day: LocalDate): Map<String, String> {
+    /** The digests of a day's hours, or null when it cannot be read; from before where the day is over and its file the same. */
+    private fun Lines.digests(day: LocalDate): Map<String, String>? {
         val packed = File(files, "$name/$day$PACKED")
         val over = packed.exists() && !File(files, "$name/$day$PLAIN").exists()
         val state = packed.lastModified() to packed.length()
         settled["$day"]?.takeIf { over && it.first == state }?.let { return it.second }
-        return byPart(day(day)).mapValues { digest(it.value) }.also { if (over) settled["$day"] = state to it }
+        return byPart(day(day) ?: return null).mapValues { digest(it.value) }.also { if (over) settled["$day"] = state to it }
     }
 
-    private fun Lines.lines(part: String): List<String> {
-        val of = if (folder) LocalDate.parse(part.substringAfter('/').take(10)).let { if (it in days()) day(it) else emptyList() } else File(files, name).takeIf { it.exists() }?.readLines().orEmpty()
-        return byPart(of)[part].orEmpty()
+    /** Gives the lines of a part, or null when its day cannot be read. A day's parts follow each other, so its file is read once for them all. */
+    private fun Lines.reader(): (String) -> List<String>? {
+        var read: Pair<LocalDate?, Map<String, List<String>>?>? = null
+        return { part ->
+            val day = if (folder) LocalDate.parse(part.substringAfter('/').take(10)) else null
+            val now = read?.takeIf { it.first == day } ?: (day to (if (day != null) day(day) else File(files, name).takeIf { it.exists() }?.readLines().orEmpty())?.let { byPart(it) }).also { read = it }
+            now.second?.let { it[part].orEmpty() }
+        }
     }
 
     /** By the part each line is in, in the order of the file. A line with no time was cut off by a stop, or is being written. */
@@ -158,14 +170,24 @@ class RecordSync(private val records: Records, private val files: File, private 
     private fun Lines.days(): List<LocalDate> = File(files, name).list().orEmpty()
         .mapNotNull { file -> listOf(PLAIN, PACKED).firstOrNull(file::endsWith)?.let { runCatching { LocalDate.parse(file.removeSuffix(it)) }.getOrNull() } }.distinct().sorted()
 
-    /** A day's lines, which can be in both files: `DecisionRecord` compresses a day once it is over, and deletes the plain file last. */
-    private fun Lines.day(day: LocalDate): List<String> {
+    /**
+     * A day's lines, which can be in both files: `DecisionRecord` compresses a day once it is over, and deletes the plain file last. None when there
+     * is no file, and null when what there is cannot be read, as of a day cut short by a full disk.
+     */
+    private fun Lines.day(day: LocalDate): List<String>? {
         val lines = LinkedHashSet<String>()
         // The plain one first: gone by the time it is read, its lines are in the other.
         val plain = File(files, "$name/$day$PLAIN")
-        val read = if (plain.exists()) runCatching { plain.readLines() }.getOrNull() else null
-        File(files, "$name/$day$PACKED").takeIf { it.exists() }?.let { f -> GZIPInputStream(f.inputStream()).bufferedReader().useLines { all -> lines += all } }
-        check(read != null || lines.isNotEmpty()) { "a day of decisions moved while it was read" }
+        val was = plain.exists()
+        val read = if (was) runCatching { plain.readLines() }.getOrNull() else null
+        val packed = File(files, "$name/$day$PACKED")
+        if (packed.exists()) {
+            try {
+                GZIPInputStream(packed.inputStream()).bufferedReader().useLines { all -> lines += all }
+            } catch (e: IOException) {
+                if (read == null) return null
+            }
+        } else if (was && read == null) return null
         return (lines + read.orEmpty()).filter { it.isNotEmpty() }
     }
 
