@@ -10,8 +10,8 @@ import com.harmonichq.ui.meals.BarcodeScanner
 import com.harmonichq.ui.meals.Scan
 
 /**
- * Google Play services' own scanner (#419), for the barcodes food has. It is a screen of theirs, so the app needs no camera permission
- * and sees no picture, only the number. Google Play fetches it when the app is installed (the manifest asks), or at the first try.
+ * Google Play services' own scanner (#419), for the barcodes food has ([of]) and the code his records server shows ([codes], #438). It is a screen of theirs, so the app needs no camera permission
+ * and sees no picture, only what the code says. Google Play fetches it when the app is installed (the manifest asks), or at the first try.
  */
 class GoogleBarcodeScanner internal constructor(private val google: () -> GmsBarcodeScanner) : BarcodeScanner {
     override fun scan(onScan: (Scan) -> Unit) {
@@ -27,6 +27,10 @@ class GoogleBarcodeScanner internal constructor(private val google: () -> GmsBar
         private val FOOD = GmsBarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E, Barcode.FORMAT_ITF)
 
-        fun of(context: Context): GoogleBarcodeScanner = context.applicationContext.let { app -> GoogleBarcodeScanner { GmsBarcodeScanning.getClient(app, FOOD.build()) } }
+        fun of(context: Context) = reading(context, FOOD)
+
+        fun codes(context: Context) = reading(context, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE))
+
+        private fun reading(context: Context, formats: GmsBarcodeScannerOptions.Builder) = context.applicationContext.let { app -> GoogleBarcodeScanner { GmsBarcodeScanning.getClient(app, formats.build()) } }
     }
 }

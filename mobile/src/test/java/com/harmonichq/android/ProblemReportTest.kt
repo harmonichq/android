@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.sync.Pairing
 import com.jwoglom.pumpx2.pump.PumpState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,18 +37,21 @@ class ProblemReportTest {
     private lateinit var sparkyFitness: SparkyFitnessLogin
     /** No Claude key, unless a test keeps one. */
     private lateinit var claude: ClaudeKey
+    /** No records server, unless a test keeps one. */
+    private lateinit var records: RecordsPairing
 
     @Before
     fun noTandemSource() {
         tandemSource = TandemSourceLogin(dir.root) { error("no key needed") }
         sparkyFitness = SparkyFitnessLogin(dir.root) { error("no key needed") }
         claude = ClaudeKey(dir.root) { error("no key needed") }
+        records = RecordsPairing(dir.root) { error("no key needed") }
     }
 
     private fun log(name: String, vararg lines: String) = File(context.filesDir, name).writeText(lines.joinToString("\n"))
 
     private fun report(): String {
-        val zip = ZipFile(problemReport(context, tandemSource, sparkyFitness, claude))
+        val zip = ZipFile(problemReport(context, tandemSource, sparkyFitness, claude, records))
         return zip.entries().toList().joinToString("\n") { zip.getInputStream(it).bufferedReader().readText() }
     }
 
@@ -59,10 +63,12 @@ class ProblemReportTest {
         tandemSource = TandemSourceLogin(dir.root) { key }.apply { save("someone@example.invalid", "made-up-password") }
         sparkyFitness = SparkyFitnessLogin(dir.root) { key }.apply { save(SparkyFitnessLogin.Login("https://food.example.invalid:8443/sparky", "madeupSparkyKey")) }
         claude = ClaudeKey(dir.root) { key }.apply { save("madeupClaudeKey") }
+        records = RecordsPairing(dir.root) { key }.apply { save(Pairing("https://records.example.invalid", "madeupRecordsKey".padEnd(43, 'k'))) }
         log(
             "debugLog-MUA.txt",
             "12:00:01 I no answer from food.example.invalid with madeupSparkyKey",
             "12:00:01 I Claude said no to madeupClaudeKey",
+            "12:00:01 I no answer from records.example.invalid with ${"madeupRecordsKey".padEnd(43, 'k')}",
             "12:00:01 I mobile sendMessage: /to-server/set-pairing-code 417256",
             "12:00:02 W invalid-pairing-code with code: 417256",
             "12:00:03 I enterPairingCode: 417256 SHORT_6CHAR",
@@ -74,7 +80,7 @@ class ProblemReportTest {
 
         val text = report()
 
-        listOf("417256", "a1b2c3d4e5f6g7h8", "0f0e0d0c0b0a", "someone@example.invalid", "made-up-password", "madeuptoken123", "food.example.invalid", "madeupSparkyKey", "madeupClaudeKey")
+        listOf("417256", "a1b2c3d4e5f6g7h8", "0f0e0d0c0b0a", "someone@example.invalid", "made-up-password", "madeuptoken123", "food.example.invalid", "madeupSparkyKey", "madeupClaudeKey", "records.example.invalid", "madeupRecordsKey")
             .forEach { assertFalse("$it is in the report", it in text) }
         assertTrue("12:00:06 I pump connected" in text)
         assertTrue("12:00:08 I cgm reading" in text)

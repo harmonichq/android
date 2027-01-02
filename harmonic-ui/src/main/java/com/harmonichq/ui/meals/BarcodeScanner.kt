@@ -10,7 +10,7 @@ fun interface BarcodeScanner {
 
 /** How a scan ended. */
 sealed interface Scan {
-    /** The number of the first barcode it read. */
+    /** The number of the first barcode it read, or what the code says. */
     data class Code(val digits: String) : Scan
     /** He closed it. */
     data object Closed : Scan

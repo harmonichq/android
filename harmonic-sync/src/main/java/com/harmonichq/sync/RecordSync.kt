@@ -6,6 +6,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.CancellationException
 import java.util.zip.GZIPInputStream
 
 /** Answers a query of the history: each row's columns in order, as Long, Double, String or null. */
@@ -38,12 +39,22 @@ sealed interface Pass {
  * [files] is the app's folder of files. Passes are run one at a time.
  */
 class RecordSync(private val records: Records, private val files: File, private val server: RecordsServer, private val now: () -> Instant = Instant::now) {
+    private var wanted: () -> Boolean = { true }
+
+    private fun lacks(offered: Map<String, String>): List<String> = asked { server.lacks(offered) }
+    private fun take(parts: Map<String, List<String>>) = asked { server.take(parts) }
+    private fun <T> asked(request: () -> T): T = if (wanted()) request() else throw CancellationException()
+
     /** The digests of the days of decisions that are over, by their file as it was: reading years of them again every day is for nothing. */
     private val settled = HashMap<String, Pair<Pair<Long, Long>, Map<String, String>>>()
 
-    /** Brings the server up to date with the last days, or with [all] with everything. It blocks, and throws only when the phone's own records cannot be read. */
+    /**
+     * Brings the server up to date with the last days, or with [all] with everything. It blocks, and throws only when the phone's own records cannot be read, and
+     * CancellationException once [goOn] says no, which it asks before each request: nothing is sent after that.
+     */
     @Synchronized
-    fun pass(all: Boolean): Pass {
+    fun pass(all: Boolean, goOn: () -> Boolean = { true }): Pass {
+        wanted = goOn
         val first = records.read(::first) ?: return Pass.NoHistory
         // The records' own times are the phone's clock or the pump's, in some zone: a day either way covers them.
         val until = LocalDateTime.ofInstant(now(), ZoneOffset.UTC).plusDays(1)
@@ -68,7 +79,7 @@ class RecordSync(private val records: Records, private val files: File, private 
     /** Offers parts by their digests and sends those the server lacks, as they are by then. One that cannot be read now is left for a later pass. Returns how many were sent. */
     private fun send(offered: Map<String, String>, lines: (String) -> List<String>?): Int {
         if (offered.isEmpty()) return 0
-        val lacking = server.lacks(offered)
+        val lacking = lacks(offered)
         var batch = LinkedHashMap<String, List<String>>()
         var size = 0
         var sent = 0
@@ -78,20 +89,20 @@ class RecordSync(private val records: Records, private val files: File, private 
             batch[part] = of
             size += of.sumOf { it.length }
             if (size >= BATCH) {
-                server.take(batch)
+                take(batch)
                 batch = LinkedHashMap()
                 size = 0
             }
         }
-        if (batch.isNotEmpty()) server.take(batch)
+        if (batch.isNotEmpty()) take(batch)
         return sent
     }
 
     /** The tables that go whole, all as they were at one moment, and in one request: the analysis reads them together. */
     private fun sendWhole(): Int {
         val lines = records.read { query -> TABLES.filter { it.cut == Cut.WHOLE }.associate { it.name to it.read(query, null, null).map(::line) } }
-        val lacking = server.lacks(lines.mapValues { digest(it.value) })
-        if (lacking.isNotEmpty()) server.take(lines.filterKeys { it in lacking })
+        val lacking = lacks(lines.mapValues { digest(it.value) })
+        if (lacking.isNotEmpty()) take(lines.filterKeys { it in lacking })
         return lacking.size
     }
 
