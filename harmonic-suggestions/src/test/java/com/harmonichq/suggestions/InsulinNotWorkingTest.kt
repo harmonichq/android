@@ -23,6 +23,9 @@ internal data class NotWorkingLimits(
     }
 }
 
+/** The pump was stopped, or refilled, [from] one moment [until] another: the same one for a refill. */
+internal data class Interruption(val from: Instant, val until: Instant = from)
+
 /** How far glucose should have come down and how far it did, in mg/dL: under zero when it rose. */
 internal data class Falls(val expected: Double, val seen: Double)
 
@@ -31,8 +34,8 @@ internal data class Falls(val expected: Double, val seen: Double)
  * docs/research/insulin-not-working.md). It cannot tell a failing site from a day when insulin does less.
  */
 internal object InsulinNotWorking {
-    /** The falls at [inputs]' newest reading when they say so; null when they do not, or it cannot be known. [interrupted] are the stops of the pump and the refills. */
-    fun at(inputs: SuggestionInputs, limits: NotWorkingLimits, interrupted: List<Instant> = emptyList()): Falls? {
+    /** The falls at [inputs]' newest reading when they say so; null when they do not, or it cannot be known. [interrupted] are the pump's stops and refills. */
+    fun at(inputs: SuggestionInputs, limits: NotWorkingLimits, interrupted: List<Interruption> = emptyList()): Falls? {
         val readings = inputs.glucose.sortedBy { it.time }
         val newest = readings.lastOrNull() ?: return null
         val from = newest.time - limits.highFor
@@ -40,9 +43,10 @@ internal object InsulinNotWorking {
         val during = readings.drop(first)
         if (during.any { !it.accepted || it.mgdl <= NotWorkingLimits.HIGH }) return null
         if (from - during.first().time > LONGEST_GAP || during.zipWithNext().any { (a, b) -> b.time - a.time > LONGEST_GAP }) return null
-        if (inputs.carbs.any { it.time > newest.time - limits.noCarbsFor } || interrupted.any { it > from && it <= inputs.now }) return null
+        if (inputs.carbs.any { it.time > newest.time - limits.noCarbsFor }) return null
 
         val start = during.first()
+        if (interrupted.any { it.until >= start.time && it.from <= newest.time }) return null
         val factor = Scheduled.at(inputs.now, inputs.profile)?.correctionFactor ?: return null
         fun left(bolus: Bolus, at: Instant) = if (at < bolus.time) bolus.units else ForecastSuggestion.acting(bolus, at)
         val expected = inputs.boluses.filter { it.time <= newest.time }.sumOf { left(it, start.time) - left(it, newest.time) } * factor
@@ -72,7 +76,7 @@ class InsulinNotWorkingTest {
         settings = SuggestionLimits(10.0),
     )
 
-    private fun at(inputs: SuggestionInputs, interrupted: List<Instant> = emptyList()) = InsulinNotWorking.at(inputs, LIMITS, interrupted)
+    private fun at(inputs: SuggestionInputs, interrupted: List<Interruption> = emptyList()) = InsulinNotWorking.at(inputs, LIMITS, interrupted)
 
     @Test
     fun highAndSteadyAfterACorrection_isNotWorking() {
@@ -102,8 +106,10 @@ class InsulinNotWorkingTest {
 
     @Test
     fun aStopOrARefill_isNotJudged() {
-        assertNull(at(failedSite, listOf(ago(60))))
-        assertNotNull(at(failedSite, listOf(ago(130))))
+        assertNull(at(failedSite, listOf(Interruption(ago(60))))) // A refill.
+        assertNull(at(failedSite, listOf(Interruption(ago(130), ago(60)))))
+        assertNull(at(failedSite, listOf(Interruption(ago(150), now + Duration.ofMinutes(10)))))
+        assertNotNull(at(failedSite, listOf(Interruption(ago(180), ago(130)))))
     }
 
     @Test
