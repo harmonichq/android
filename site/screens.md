@@ -58,13 +58,12 @@ Always there, and silent.
 
 ## Glucose
 
-Every bolus and every basal change against glucose, for any day in the pump's history. The Insulin card splits the day's total: Set basal is what your profile alone would have given, and Control-IQ is what it added or, below zero, held back.
+Every bolus and every basal change against glucose, for any day in the pump's history. A bar has how much of the day was low, in range and high. Tap a kind of event or a pattern, such as Correction or Late bolus, and the list and the chart show only those, with what they add up to. For Control-IQ that counts the basal it added above your profile, less what it held back.
 
 A bolus or moment that counted toward a pattern carries its cause in the list, such as Late bolus. A low or a rise that needs explaining becomes a [short question]({{ site.baseurl }}{% link insights.md %}#the-questions-on-glucose). Tap carbs you logged to change or remove them.
 
 <div class="screens" markdown="0">
 {% include screen.html file="RealMomentPictureTests/day_real.png" alt="Glucose" caption="55 g bolused at 11:37 AM, marked Late: glucose was already climbing." %}
-{% include screen.html file="RealMomentPictureTests/day_real_chart.png" alt="Glucose's chart opened" caption="The same day with the chart opened." %}
 {% include screen.html file="RealMomentPictureTests/day_real_low.png" alt="Glucose asks about a low" caption="A low of 55 at 5:49 PM. Glucose asks whether carbs were eaten for it." %}
 </div>
 

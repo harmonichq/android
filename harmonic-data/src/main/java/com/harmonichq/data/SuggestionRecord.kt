@@ -35,8 +35,7 @@ object SuggestionRecord {
 
     /**
      * [day] with each bolus that was a delivered suggestion marked: the same amount, given within
-     * [MATCH_MS] after it was sent, and their units moved from the Insulin card's Correction to
-     * Suggested. The day's times are the phone's wall clock's, which [clock] places in time.
+     * [MATCH_MS] after it was sent. The day's times are the phone's wall clock's, which [clock] places in time.
      */
     fun mark(day: DayAnswer, delivered: List<Pair<Long, Int>>, clock: PumpClock, now: Instant): DayAnswer {
         if (delivered.isEmpty()) return day
@@ -45,12 +44,7 @@ object SuggestionRecord {
             val match = delivered.any { (sent, h) -> at.any { it - sent in -MATCH_MS..MATCH_MS } && abs((b.insulin * 100).roundToInt() - h) <= 1 }
             if (match && (b.carbs ?: 0.0) <= 0.0) b.copy(suggested = true) else b
         }
-        val units = boluses.filter { it.suggested }.sumOf { it.insulin }
-        val totals = day.timeline.insulinTotals?.let {
-            // The engine's Correction is its own sum: never let the phone's take it below zero.
-            it.copy(correction = (it.correction - units).coerceAtLeast(0.0), suggested = it.suggested + units)
-        }
-        return day.copy(timeline = day.timeline.copy(boluses = boluses, insulinTotals = totals))
+        return day.copy(timeline = day.timeline.copy(boluses = boluses))
     }
 
     /** A delivered suggestion and its bolus are at most this far apart. */

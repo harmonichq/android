@@ -130,7 +130,7 @@ def write_day(midnight, answer, prompt):
         return lines([call("Cgm", at(c["t"]), num(c["bg"])) for c in readings if c["bg"] is not None], indent)
 
     line, totals = answer["timeline"], answer["timeline"]["insulin_totals"]
-    boluses = [call("Bolus", at(b["t"]), num(b["insulin"]), num(b["carbs"]), num(b["bg"]), yes(b["extended"])) for b in line["boluses"]]
+    boluses = [call("Bolus", at(b["t"]), num(b["insulin"]), num(b["carbs"]), num(b["bg"]), yes(b["extended"]), *(["controlIq = true"] if b["control_iq"] else [])) for b in line["boluses"]]
     basal = [call("Basal", at(b["t"]), text(b["delivery_type"]), num(b["duration_mins"]), num(b["basal_rate"]), num(b["profile_basal_rate"])) for b in line["basal"]]
     events = [call("PumpEvent", at(e["t"]), text(e["event_type"]), num(e["duration_mins"])) for e in line["pump_events"]]
     sleep = [call("Span", at(s["start"]), at(s["end"])) for s in line["sleep_windows"]]
@@ -156,13 +156,14 @@ fun realDay(): DayAnswer = DayAnswer(
         basal = basal,
         pumpEvents = {listed(events)},
         sleepWindows = {listed(sleep)},
-        insulinTotals = {call("InsulinTotals", *(num(totals[k]) for k in ("basal", "meal", "correction", "control_iq_bolus", "total", "basal_programmed")))},
+        insulinTotals = {call("InsulinTotals", *(num(totals[k]) for k in ("basal", "total", "basal_programmed")))},
     ),
     carbEntries = listOf(),
     findings = listOf(
 {lines(findings, ' ' * 8)}
     ),
     profileRateBefore = {num(answer.get("profile_rate_before"))},
+    glucose = shares(readings),
 )
 
 /** What Day asked that evening about its low. */

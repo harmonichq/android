@@ -13,13 +13,13 @@ fun realDay(): DayAnswer = DayAnswer(
     timeline = Timeline(
         cgm = readings,
         boluses = listOf(
-            Bolus(at("01:03:45"), 0.37, null, 166.0, false), Bolus(at("11:37:38"), 10.79, 55.0, 145.0, false), Bolus(at("16:15:13"), 1.8297, null, 219.0, false),
+            Bolus(at("01:03:45"), 0.37, null, 166.0, false), Bolus(at("11:37:38"), 10.79, 55.0, 145.0, false), Bolus(at("16:15:13"), 1.8297, null, 219.0, false, controlIq = true),
             Bolus(at("18:31:17"), 11.57, 55.0, 173.0, false),
         ),
         basal = basal,
         pumpEvents = listOf(PumpEvent(at("01:06:25"), "User Suspended", 0.0), PumpEvent(at("23:00:17"), "Sleep", 0.0)),
         sleepWindows = listOf(Span(at("00:00:00"), at("09:00:00")), Span(at("23:00:00"), at(1, "00:00:00"))),
-        insulinTotals = InsulinTotals(16.1264, 19.64, 3.09, 1.8297, 40.6861, 17.7087),
+        insulinTotals = InsulinTotals(16.1264, 40.6861, 17.7087),
     ),
     carbEntries = listOf(),
     findings = listOf(
@@ -27,6 +27,7 @@ fun realDay(): DayAnswer = DayAnswer(
         Finding(at("17:49:35"), "low", 55.0, listOf(Lever("over_treated_low", "Over-treated low"))),
     ),
     profileRateBefore = 0.6,
+    glucose = shares(readings),
 )
 
 /** What Day asked that evening about its low. */

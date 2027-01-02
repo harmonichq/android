@@ -40,7 +40,6 @@ import com.harmonichq.ui.tuning.StartCheck
 import com.harmonichq.ui.tuning.ratioOn
 import com.harmonichq.ui.tuning.toPage
 import java.io.File
-import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,11 +81,10 @@ class InsightsPictureTests {
     @Test fun insights_missedMeal() = pattern(Made.missedMeal, "Events")
     /** The same page with text at twice its size, which cuts no count. */
     @Test fun insights_patternLargeText() { RuntimeEnvironment.setFontScale(2f); pattern(Made.patternFirst, "Late bolus") }
-    /** An event's day, and its opened chart. */
+    /** An event's day. */
     @Test fun insights_eventDay() = eventDay()
-    @Test fun insights_eventDayChart() = eventDay { rule.onNodeWithContentDescription("Open the chart").performClick() }
 
-    private fun eventDay(then: () -> Unit = {}) = pattern(Made.patternFirst, "Late bolus") { rule.onNodeWithText("May 25, 1:12 PM", substring = true).performClick(); then() }
+    private fun eventDay() = pattern(Made.patternFirst, "Late bolus") { rule.onNodeWithText("May 25, 1:12 PM", substring = true).performClick() }
 
     private fun pattern(answers: InsightsAnswers, row: String, then: () -> Unit = {}) = insights(answers) {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasAnyDescendant(hasText(row)))

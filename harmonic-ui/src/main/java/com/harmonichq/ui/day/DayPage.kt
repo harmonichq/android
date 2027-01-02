@@ -1,6 +1,7 @@
 package com.harmonichq.ui.day
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -65,7 +68,17 @@ import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 import java.time.LocalDate
 import java.time.LocalDateTime
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.remember
@@ -76,6 +89,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import java.time.YearMonth
@@ -157,8 +174,7 @@ internal class Changing(val entry: CarbEntry) {
 
 /**
  * Day: one day's glucose, insulin and carbs, and the Lows and Rises still to answer
- * (`mockups/now/d1-day.png`, right). The title opens the date picker; the chart's corner button
- * opens it full screen with [onChart]. It keeps the day it shows on screen while the next one is
+ * (`mockups/now/dy1-day.png`). The title opens the date picker. It keeps the day it shows on screen while the next one is
  * answered. Before any answer it shows [Working] while the engine works, and is the bare tab
  * otherwise; over older answers the title bar shows [UpdatingMark] ([DayLink.updating]). A
  * horizontal swipe on the body steps to the previous or next day with data ([DaySwipe]).
@@ -166,7 +182,7 @@ internal class Changing(val entry: CarbEntry) {
  * Opened from Insights it has [onBack] in place of the gear, no questions, and the event it was opened on marked.
  */
 @Composable
-fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: () -> Unit, onBack: (() -> Unit)? = null) {
+fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onBack: (() -> Unit)? = null) {
     val state = link.state
     val wanted = screen.picked ?: state.latest
     LaunchedEffect(wanted) { wanted?.let(link::open) }
@@ -203,38 +219,58 @@ fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: (
             onStep = { screen.stepped = it; screen.picked = it },
             modifier = Modifier.weight(1f),
         ) { shown, modifier ->
-            DayBody(if (shown == 0) day else state.days[if (shown < 0) previous else next], state, screen, onChart, questions = onBack == null, modifier)
+            DayBody(if (shown == 0) day else state.days[if (shown < 0) previous else next], state, screen, questions = onBack == null, modifier)
         }
     }
 }
 
-/** Day's body for [day]: the chart, the questions, the Insulin card and the day's list; [Working] while it is null, still being worked out. */
+/** Day's body for [day]: the chart, the totals, the line of kinds and the list, which has the questions at its top; [Working] while it is null, still being worked out. */
 @Composable
-private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart: () -> Unit, questions: Boolean, modifier: Modifier) {
+private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, questions: Boolean, modifier: Modifier) {
     if (day == null) {
         Working(modifier)
         return
     }
     val mark = screen.mark?.takeIf { it.t.toLocalDate() == day.date }
-    Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-    ) {
-        Box(Modifier.padding(top = 4.dp)) {
-            DayChart(day, state.targetRange, Modifier.fillMaxWidth().height(278.dp), mark)
-            IconButton(onClick = onChart, modifier = Modifier.align(Alignment.TopEnd).offset(x = 14.dp, y = (-16).dp).size(48.dp)) {
-                Icon(DayIcons.Grow, contentDescription = "Open the chart", tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
-            }
+    val events = remember(day) { day.events() }
+    val table = remember(day) { day.table(events) }
+    // The kind or pattern he tapped, on this day alone.
+    var tapped by remember(day.date) { mutableStateOf<String?>(null) }
+    val only = tapped?.takeIf { one -> events.any { it.isOf(one) } }
+    // What the chart points out. It is kept while it fades away.
+    var pointed by remember(day.date) { mutableStateOf<String?>(null) }
+    val shown = remember(day.date) { Animatable(0f) }
+    LaunchedEffect(day.date, only) {
+        if (only != null) {
+            if (pointed != only) shown.snapTo(0f)
+            pointed = only
+            shown.animateTo(1f, tween(350))
+        } else {
+            shown.animateTo(0f, tween(250))
+            pointed = null
         }
-        if (questions) Questions(state.prompts, onOpen = { screen.ask(it, state.prompts) })
-        day.timeline.insulinTotals?.let { InsulinCard(it) }
-        Spacer(Modifier.height(8.dp))
-        val events = remember(day) { day.events() }
-        val marked = mark?.row(events)
-        events.forEach { EventRow(it, marked = it === marked, onCarbs = { entry -> screen.changing = Changing(entry) }) }
-        Spacer(Modifier.height(16.dp))
+    }
+    val scroll = remember(day.date) { ScrollState(0) }
+    val scope = rememberCoroutineScope()
+    Column(modifier.fillMaxSize()) {
+        DayChart(day, state.targetRange, Modifier.padding(horizontal = 20.dp).padding(top = 4.dp).fillMaxWidth().height(250.dp), mark, pointed) { shown.value }
+        Totals(day.glucose, table)
+        if (table.rows.isNotEmpty()) Kinds(table, only, onKind = {
+            tapped = if (it == only) null else it
+            scope.launch { scroll.animateScrollTo(0) }
+        })
+        HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+        // The list alone scrolls, under all of the above.
+        Column(Modifier.testTag(DAY_LIST).weight(1f).verticalScroll(scroll).padding(horizontal = 20.dp)) {
+            if (questions) AnimatedVisibility(only == null) { Questions(state.prompts, onOpen = { screen.ask(it, state.prompts) }) }
+            val marked = mark?.row(events)
+            events.forEach {
+                AnimatedVisibility(only == null || it.isOf(only), enter = fadeIn(tween(300)) + expandVertically(tween(300)), exit = fadeOut(tween(200)) + shrinkVertically(tween(300))) {
+                    EventRow(it, marked = it === marked, onCarbs = { entry -> screen.changing = Changing(entry) })
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
@@ -244,6 +280,12 @@ private fun DayState.withData(): List<LocalDate> =
 
 /** The swipe's test tag: Day's body under the title. */
 internal const val DAY_BODY = "Day body"
+
+/** The test tag of the list, which scrolls by itself. */
+internal const val DAY_LIST = "Day list"
+
+/** The test tag of the line of kinds and patterns. */
+internal const val DAY_KINDS = "Day kinds"
 
 /**
  * Day's body, following a horizontal swipe to [previous] (finger moving right) or [next] (left),
@@ -389,7 +431,7 @@ private fun Questions(prompts: List<Prompt>, onOpen: (String) -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clickable(role = Role.Button) { onOpen(detector) }
-                    .height(52.dp)
+                    .height(40.dp)
                     .padding(start = 16.dp, end = 14.dp)
                     .semantics(mergeDescendants = true) { contentDescription = "$name, $count" },
                 verticalAlignment = Alignment.CenterVertically,
@@ -419,68 +461,104 @@ private fun Triangle(down: Boolean) {
     }
 }
 
+/** The day in one line: a bar of how much of it was low, in range and high, its time in range, its carbs and its insulin. */
+@Composable
+private fun Totals(glucose: GlucoseShares?, table: DayTable) {
+    Row(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (glucose != null) Row(
+            Modifier.weight(1f).clearAndSetSemantics { contentDescription = "In range ${DayText.fixed(glucose.inRange, 1)}%, low ${DayText.fixed(glucose.below, 1)}%, high ${DayText.fixed(glucose.above, 1)}%" },
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(3.dp)), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                listOf(glucose.below to HarmonicColors.GlucoseLow, glucose.inRange to HarmonicColors.GlucoseInRange, glucose.above to HarmonicColors.GlucoseHigh).filter { it.first > 0 }.forEach { (share, color) ->
+                    Box(Modifier.weight(maxOf(share, 3.0).toFloat()).fillMaxHeight().background(color)) // A short low is still seen.
+                }
+            }
+            Text("${DayText.whole(glucose.inRange)}%", style = Figure, maxLines = 1)
+        }
+        table.carbs?.let { Total("Carbs", "$it", "g", Modifier) }
+        table.insulin?.let { Total("Insulin", DayText.hundredths(it), "U", Modifier) }
+    }
+}
+
+@Composable
+private fun Total(name: String, value: String, unit: String, modifier: Modifier) {
+    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(name, style = HarmonicType.Label, maxLines = 1, modifier = Modifier.alignByBaseline())
+        Text(withUnit(value, unit, 13), style = Figure, maxLines = 1, modifier = Modifier.alignByBaseline())
+    }
+}
+
+/** A figure over the list. */
+private val Figure = HarmonicType.Body.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+
 /**
- * The day's insulin: the total, a bar of its parts, and each part's units ([InsulinParts]). Suggested
- * only on a day with one. When Control-IQ held back more than it gave, its part is a negative number and
- * has no piece in the bar, and Basal's piece is shorter by it: the bar is the insulin delivered. "Set basal" says its number is not what was delivered. Where the
- * profile's rate is not known, Basal and Control-IQ print "–" and share one plain piece.
+ * The day's kinds of event and its patterns in one line that scrolls sideways, each with how many. One is
+ * tapped to have only those: the list closes up around them and the chart points them out. [only] is filled, and what it adds
+ * up to stands under the line.
  */
 @Composable
-private fun InsulinCard(t: InsulinTotals) {
-    val units = remember(t) { t.parts() }
-    val parts = listOfNotNull(
-        Part("Set basal", units.basal, DayColors.BasalLow, drawn = units.basalDrawn),
-        Part("Meal", units.meal, HarmonicColors.Meal),
-        Part("Correction", units.correction, DayColors.Correction),
-        Part("Suggested", units.suggested, HarmonicColors.Primary).takeIf { units.suggested > 0 },
-        Part("Control-IQ", units.controlIq, null),
-    )
-    HarmonicCard(Modifier.padding(top = 12.dp)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                Text("Insulin", style = HarmonicType.Secondary, modifier = Modifier.weight(1f).padding(bottom = 3.dp))
-                Text(units(DayText.hundredths(units.total), 22), style = HarmonicType.Body.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
-            }
-            Row(Modifier.padding(top = 10.dp, bottom = 12.dp).fillMaxWidth().height(12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (units.undivided > 0) Box(Modifier.weight(units.undivided.toFloat()).height(12.dp).clip(RoundedCornerShape(3.dp)).background(HarmonicColors.Rule))
-                parts.filter { it.drawn > 0 }.forEach { p ->
-                    Box(Modifier.weight(p.drawn.toFloat()).height(12.dp).clip(RoundedCornerShape(3.dp)).then(if (p.color != null) Modifier.background(p.color) else Modifier)) {
-                        if (p.color == null) Hatch()
-                    }
-                }
-            }
-            if (parts.size <= 4) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { parts.forEach { PartKey(it) } }
-            } else {
-                // Five parts do not fit one row at 360 dp: rows of three, in columns.
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    parts.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth()) {
-                            row.forEach { PartKey(it, Modifier.weight(1f)) }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
+private fun Kinds(table: DayTable, only: String?, onKind: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        val along = rememberScrollState()
+        val scope = rememberCoroutineScope()
+        val before = with(LocalDensity.current) { 40.dp.roundToPx() }
+        // It scrolls before a press counts as a swipe to another day.
+        val touch = LocalViewConfiguration.current
+        CompositionLocalProvider(LocalViewConfiguration provides object : ViewConfiguration by touch { override val touchSlop = touch.touchSlop / 3 }) {
+            Row(Modifier.testTag(DAY_KINDS).fillMaxWidth().horizontalScroll(along).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                table.rows.forEach { row ->
+                    var left by remember { mutableIntStateOf(0) }
+                    Kind(row, picked = row.name == only, onKind = {
+                        onKind(it)
+                        scope.launch { along.animateScrollTo(left - before) } // whole, where the edge cut it
+                    }, Modifier.onPlaced { left = it.positionInParent().x.roundToInt() })
                 }
             }
         }
+        val under = table.rows.firstOrNull { it.name == only }?.let { row ->
+            listOfNotNull(row.units?.let { "${DayText.hundredths(it)} U" }, row.grams?.let { "$it g" }, row.under).joinToString(" · ").ifEmpty { null }
+        }
+        AnimatedVisibility(under != null) { Text(under.orEmpty(), style = HarmonicType.Label, modifier = Modifier.padding(start = 20.dp, top = 4.dp)) }
     }
 }
 
 @Composable
-private fun PartKey(p: Part, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).then(if (p.color != null) Modifier.background(p.color) else Modifier)) {
-                if (p.color == null) Hatch()
-            }
-            Text(p.name, style = HarmonicType.Label)
+private fun Kind(row: DayRow, picked: Boolean, onKind: (String) -> Unit, modifier: Modifier) {
+    val fill by animateColorAsState(if (picked) DayColors.Picked else HarmonicColors.Surface, tween(200))
+    val quiet = if (picked) HarmonicColors.InkBody else HarmonicColors.Meta
+    Row(
+        modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(fill)
+            .clickable(role = Role.Button) { onKind(row.name) }
+            .semantics(mergeDescendants = true) { selected = picked }
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        when (row.of) {
+            DayRow.Of.Insulin -> Swatch(row.name)
+            DayRow.Of.Carbs -> Icon(HarmonicIcons.Carbs, contentDescription = null, tint = HarmonicColors.Meal, modifier = Modifier.size(12.dp))
+            DayRow.Of.Pattern -> Icon(DayIcons.Pattern, contentDescription = null, tint = HarmonicColors.Ink, modifier = Modifier.size(12.dp))
         }
-        Text(p.units?.let(DayText::hundredths) ?: "–", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 2.dp))
+        Text(row.name, style = HarmonicType.Label.copy(color = HarmonicColors.Ink), maxLines = 1)
+        Text("${row.count}", style = HarmonicType.Label.copy(color = quiet))
     }
 }
 
-/** [units] in hundredths, null where they are not known; [drawn], how much of the bar is its. */
-private class Part(val name: String, val units: Int?, val color: Color?, val drawn: Int = units ?: 0)
+/** The color beside [name]. */
+@Composable
+private fun Swatch(name: String) {
+    val color = when (name) {
+        "Meal" -> HarmonicColors.Meal
+        "Pre-bolus" -> DayColors.PreBolus
+        "Suggested" -> HarmonicColors.Primary
+        CONTROL_IQ -> null
+        else -> DayColors.Correction
+    }
+    Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).then(if (color != null) Modifier.background(color) else Modifier)) { if (color == null) Hatch() }
+}
 
 /** Control-IQ's stripes: light and dark, slanting up to the right. */
 @Composable
@@ -500,36 +578,27 @@ private fun Hatch() {
 @Composable
 internal fun EventRow(e: DayEvent, marked: Boolean = false, onCarbs: (CarbEntry) -> Unit) {
     val (icon, tint) = glyph(e)
-    val grams = when (e) {
-        is DayEvent.Meal -> e.carbs
-        is DayEvent.Carbs -> e.grams
-        else -> null
-    }
-    val insulin = when (e) {
-        is DayEvent.Meal -> e.insulin
-        is DayEvent.Correction -> e.insulin
-        is DayEvent.PreBolus -> e.insulin
-        else -> null
-    }
+    val grams = e.food
+    val insulin = e.units
     val quiet = if (marked) HarmonicColors.InkBody else HarmonicColors.Meta
     Column(if (marked) Modifier.semantics { selected = true }.drawBehind { drawRoundRect(DayColors.Picked, Offset(-10.dp.toPx(), 0f), Size(size.width + 20.dp.toPx(), size.height), CornerRadius(12.dp.toPx())) } else Modifier) {
         // A pattern's first cause is its name.
         val under = e.under.drop(if (e is DayEvent.Pattern) 1 else 0)
         val entry = (e as? DayEvent.Carbs)?.takeIf { it.changeable }?.entry
         Row(
-            Modifier.fillMaxWidth().then(if (entry != null) Modifier.clickable(role = Role.Button, onClickLabel = "Change") { onCarbs(entry) } else Modifier).heightIn(min = (48 + 16 * maxOf(0, under.size - 1)).dp).padding(vertical = if (under.isEmpty()) 0.dp else 6.dp),
+            Modifier.fillMaxWidth().then(if (entry != null) Modifier.clickable(role = Role.Button, onClickLabel = "Change") { onCarbs(entry) } else Modifier).heightIn(min = 36.dp).padding(vertical = if (under.isEmpty()) 0.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(DayText.time(e.t), style = HarmonicType.Secondary.copy(color = if (marked) HarmonicColors.Ink else HarmonicColors.Meta), modifier = Modifier.width(80.dp), maxLines = 1)
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                Text(e.name, style = HarmonicType.Body.copy(fontSize = 15.sp), maxLines = 1)
-                under.forEach { Text(it, style = HarmonicType.Label.copy(lineHeight = 16.sp, color = quiet)) }
+                Text(e.name, style = HarmonicType.Body.copy(fontSize = 15.sp, lineHeight = 19.sp), maxLines = 1)
+                under.forEach { Text(it, style = HarmonicType.Label.copy(lineHeight = 15.sp, color = quiet)) }
             }
             if (grams != null) Text("${DayText.whole(grams)} g", style = HarmonicType.Secondary.copy(color = quiet), modifier = Modifier.padding(end = if (entry != null) 8.dp else 16.dp))
             if (entry != null) Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
             if (e is DayEvent.PreBolus && e.minutes != null) Text("${e.minutes} min", style = HarmonicType.Secondary, modifier = Modifier.padding(end = 16.dp))
-            if (insulin != null) Text(units(DayText.fixed(insulin, 2), 15, quiet), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+            if (insulin != null) Text(withUnit(DayText.fixed(insulin, 2), "U", 15, quiet), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
         }
         HorizontalDivider(thickness = 1.dp, color = if (marked) Color.Transparent else HarmonicColors.Rule)
     }
@@ -544,8 +613,8 @@ internal fun glyph(e: DayEvent): Pair<ImageVector, Color> = when (e) {
     is DayEvent.Pattern -> DayIcons.Pattern to HarmonicColors.Ink
 }
 
-/** "1.86 U", the unit plain and in [quiet]. */
-private fun units(number: String, size: Int, quiet: Color = HarmonicColors.Meta) = buildAnnotatedString {
+/** "1.86 U", the [unit] plain and in [quiet]. */
+private fun withUnit(number: String, unit: String, size: Int, quiet: Color = HarmonicColors.Meta) = buildAnnotatedString {
     append(number)
-    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = quiet, fontSize = if (size >= 22) 15.sp else size.sp)) { append(" U") }
+    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = quiet, fontSize = size.sp)) { append(" $unit") }
 }

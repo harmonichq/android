@@ -6,7 +6,10 @@ import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.SleepSchedule
 import com.harmonichq.analysis.rows.WallTime
 import com.harmonichq.analysis.rules.Span
+import com.harmonichq.analysis.rules.falseLows
 import com.harmonichq.analysis.rules.minutesSince
+import com.harmonichq.analysis.rules.summary
+import com.harmonichq.analysis.rules.without
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
@@ -35,7 +38,7 @@ internal fun dayChart(store: Rows, day: Long): Map<String, Any?> {
             "boluses" to placed("bolus_events", boluses.filter { it.delivered }) { it.t }.map { (bolus, place) ->
                 at(bolus.t, place) + mapOf(
                     "insulin" to bolus.units, "carbs" to bolus.carbs, "bg" to bolus.bg,
-                    "extended" to bolus.isExtended, "control_iq" to (bolus.automatic == true),
+                    "extended" to bolus.isExtended, "control_iq" to (bolus.automatic == true), "corrected" to bolus.units!! - foodUnits(bolus),
                 ) + laterPart(bolus)
             },
             "basal" to placed("basal_events", basal) { it.t }.map { (record, place) ->
@@ -49,10 +52,7 @@ internal fun dayChart(store: Rows, day: Long): Map<String, Any?> {
             },
             "sleep_windows" to sleep(history.latestSnapshot?.sleep.orEmpty(), span).map { mapOf("start" to "${it.start}", "end" to "${it.end}") },
             "insulin_totals" to totals?.let {
-                mapOf(
-                    "basal" to it.basal, "meal" to it.meal, "correction" to it.correction, "control_iq_bolus" to it.controlIq,
-                    "total" to it.total, "basal_programmed" to it.programmed,
-                )
+                mapOf("basal" to it.basal, "total" to it.total, "basal_programmed" to it.programmed)
             },
         ) + if (lived == null) emptyMap() else mapOf(
             "stretches" to lived.stretches.map { mapOf("start" to "${it.span.start}", "end" to "${it.span.end}", "before" to it.before, "after" to it.after) },
@@ -62,7 +62,16 @@ internal fun dayChart(store: Rows, day: Long): Map<String, Any?> {
         },
         // The profile's rate as the day began, for a suspend with no rate of its own that runs over midnight.
         "profile_rate_before" to history.programmedBasalBefore(span.start),
+        "glucose" to glucose(store, span),
     )
+}
+
+/** How much of [span]'s readings were in range, below it and above it, as Overview counts them; null with none. A low that was not real is left out. */
+private fun glucose(store: Rows, span: Span): Map<String, Any?>? {
+    // A day on either side, for a false low that runs over midnight.
+    val around = History(store, span.start - 1.days, span.end + 1.days)
+    val readings = around.readings().let { it.without(falseLows(it, around.promptResponses)) }.filter { it.t >= span.start && it.t < span.end }
+    return summary(readings.mapNotNull { it.bg }).takeIf { it.n > 0 }?.let { mapOf("in_range" to it.inRange, "below" to it.below, "above" to it.above) }
 }
 
 /** How the later part of an extended [bolus] went: the minutes it took, or that it runs. Nothing where that part is not known (#324). */

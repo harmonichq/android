@@ -10,7 +10,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.floor
 
 /**
  * One row of the day's list and one mark on its chart, as the website's Day sorts the engine's
@@ -20,7 +19,7 @@ import kotlin.math.floor
  * unless a bolus sits in the same minute, which then carries the habits' titles itself.
  */
 internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
-    class Meal(t: LocalDateTime, val insulin: Double, val carbs: Double, val habits: List<String>, stretch: Int = 0, val extended: String? = null) : DayEvent(t, stretch)
+    class Meal(t: LocalDateTime, val insulin: Double, val carbs: Double, val habits: List<String>, stretch: Int = 0, val extended: String? = null, val corrected: Double = 0.0) : DayEvent(t, stretch)
     class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false, stretch: Int = 0, val controlIq: Boolean = false, val extended: String? = null) : DayEvent(t, stretch)
     /** [minutes] to its meal, or null when it ended without one. */
     class PreBolus(t: LocalDateTime, val insulin: Double, val minutes: Int?, stretch: Int = 0) : DayEvent(t, stretch)
@@ -48,6 +47,13 @@ internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
 
     /** Each habit it counted toward. */
     val causes: List<String> get() = when (this) { is Meal -> habits; is Correction -> habits; is Pattern -> habits; else -> emptyList() }
+
+    /** The units it gave, and the grams it was for; null where it has none. */
+    val units: Double? get() = when (this) { is Meal -> insulin; is Correction -> insulin; is PreBolus -> insulin; else -> null }
+    val food: Double? get() = when (this) { is Meal -> carbs; is Carbs -> grams; else -> null }
+
+    /** Whether the row [name] of the day's table counts it. */
+    fun isOf(name: String) = this.name == name || name in causes
 }
 
 /**
@@ -81,7 +87,7 @@ internal fun DayAnswer.events(): List<DayEvent> {
         val counted = habits.remove(minute(b.t, b.stretch))?.second.orEmpty()
         val carbs = b.carbs
         if (b.preBolus) DayEvent.PreBolus(b.t, b.insulin, b.minutes, b.stretch)
-        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted, b.stretch, b.laterPart) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested, b.stretch, b.controlIq, b.laterPart)
+        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted, b.stretch, b.laterPart, b.corrected) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested, b.stretch, b.controlIq, b.laterPart)
     }
     val patterns = habits.values.map { (f, titles) -> DayEvent.Pattern(f.t, titles, f.stretch) }
     val logged = carbEntries.map { DayEvent.Carbs(it) }
@@ -90,40 +96,56 @@ internal fun DayAnswer.events(): List<DayEvent> {
 }
 
 /**
- * The Insulin card's parts in hundredths of a unit, as printed; they add up to [total]. [basal] is what
- * the pump profile's own rates would have delivered, and [controlIq] its automatic boluses plus the basal
- * given above the profile, less what was held back, as the chart draws it: a suspend holds back the whole
- * rate, whoever suspended, and time with no pump record counts for neither. Both are null where the
- * profile's rate is not known, and [undivided] is then the two together.
+ * A kind of event or a pattern of the day by its [name] in the list: how many there were ([count]), and the grams and hundredths
+ * of a unit they add up to. [units] is null for one that has none, or where how much is not known. [under] is what it is made of.
  */
-internal class InsulinParts(val total: Int, val basal: Int?, val meal: Int, val correction: Int, val suggested: Int, val controlIq: Int?, val undivided: Int) {
-    /** Basal's piece of the bar: less what Control-IQ held back beyond all it gave. */
-    val basalDrawn: Int get() = (basal ?: 0) + minOf(controlIq ?: 0, 0)
+internal class DayRow(val name: String, val of: Of, val count: Int, val grams: Int? = null, val units: Int? = null, val under: String? = null) {
+    enum class Of { Insulin, Carbs, Pattern }
 }
 
-internal fun InsulinTotals.parts(): InsulinParts {
-    val whole = hundredths(total)
-    val programmed = basalProgrammed
-    return if (programmed == null) {
-        val (undivided, meal, correction, suggested) = split(whole, basal + controlIqBolus, meal, correction, suggested)
-        InsulinParts(whole, null, meal, correction, suggested, null, undivided)
-    } else {
-        val (profile, meal, correction, suggested, controlIq) = split(whole, programmed, meal, correction, suggested, controlIqBolus + basal - programmed)
-        InsulinParts(whole, profile, meal, correction, suggested, controlIq, 0)
-    }
-}
+/** The day's kinds of event and its patterns, its [carbs] in grams and its [insulin] in hundredths of a unit; null on a day with no record of any. */
+internal class DayTable(val rows: List<DayRow>, val carbs: Int?, val insulin: Int?)
 
-private fun hundredths(units: Double): Int = BigDecimal.valueOf(units).movePointRight(2).setScale(0, RoundingMode.HALF_UP).toInt()
+internal const val CONTROL_IQ = "Control-IQ"
 
 /**
- * [units] in hundredths that add up to [whole]: each rounded down, and those with the most cut off rounded up instead. A part
- * a hair under a whole hundredth, as sums of doubles are, is that hundredth.
+ * [events] of the day by what the list calls them, then by the patterns they counted toward. Control-IQ is its automatic boluses
+ * plus the basal given above the pump profile, less what was held back, as the chart draws it: a suspend holds back the whole
+ * rate, whoever suspended, and time with no pump record counts for neither.
  */
-private fun split(whole: Int, vararg units: Double): List<Int> {
-    val down = units.map { floor(it * 100 + 1e-6).toInt() }
-    val up = units.indices.sortedByDescending { units[it] * 100 - down[it] }.take((whole - down.sum()).coerceAtLeast(0))
-    return down.mapIndexed { i, n -> if (i in up) n + 1 else n }
+internal fun DayAnswer.table(events: List<DayEvent>): DayTable {
+    val totals = timeline.insulinTotals
+    val rows = events.groupBy { it.name }.mapNotNull { (name, of) ->
+        when {
+            of[0] is DayEvent.Carbs -> DayRow(name, DayRow.Of.Carbs, of.size, of.grams())
+            of[0].units == null -> null
+            name == CONTROL_IQ -> {
+                val boluses = of.sumOf { it.units!! }
+                val own = hundredths(boluses)
+                val all = totals?.basalProgrammed?.let { hundredths(boluses + totals.basal - it) }
+                DayRow(name, DayRow.Of.Insulin, of.size, units = all, under = "Boluses ${DayText.hundredths(own)}, basal ${all?.let { DayText.hundredths(it - own) } ?: "–"}")
+            }
+            else -> {
+                val units = hundredths(of.sumOf { it.units!! })
+                val corrected = hundredths(of.sumOf { (it as? DayEvent.Meal)?.corrected ?: 0.0 })
+                DayRow(name, DayRow.Of.Insulin, of.size, of.grams(), units, if (corrected > 0) "Food ${DayText.hundredths(units - corrected)}, correction ${DayText.hundredths(corrected)}" else null)
+            }
+        }
+    }
+    val patterns = events.flatMap { it.causes }.groupingBy { it }.eachCount().map { (name, count) -> DayRow(name, DayRow.Of.Pattern, count) }
+    // The everyday ones first, then the patterns, then what few days have.
+    val (everyday, rest) = rows.partition { it.name in EVERYDAY }
+    return DayTable(
+        everyday.sortedBy { EVERYDAY.indexOf(it.name) } + patterns + rest,
+        if (totals == null && rows.isEmpty()) null else rows.sumOf { it.grams ?: 0 }, totals?.let { hundredths(it.total) },
+    )
 }
+
+private val EVERYDAY = listOf("Meal", "Correction", CONTROL_IQ)
+
+private fun List<DayEvent>.grams(): Int? = mapNotNull { it.food }.takeIf { it.isNotEmpty() }?.let { DayText.whole(it.sum()).toInt() }
+
+private fun hundredths(units: Double): Int = BigDecimal.valueOf(units).movePointRight(2).setScale(0, RoundingMode.HALF_UP).toInt()
 
 /** The unanswered prompts of one detector, in served order. */
 internal fun List<Prompt>.open(detector: String? = null) = filter { it.answer == null && (detector == null || it.detector == detector) }
