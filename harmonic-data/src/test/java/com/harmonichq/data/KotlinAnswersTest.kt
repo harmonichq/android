@@ -36,7 +36,9 @@ class KotlinAnswersTest {
     @Test
     fun dayIsAsPythonsWas() = ofEachStore { store, python ->
         val day = LocalDate.parse(python("status").getString("latest_data_day"))
-        assertSame(EngineJson.day(day, python("day")), EngineJson.day(day, kotlin(dayShown(store, day.toEpochDay()))))
+        // The time in range and what corrected are Kotlin's alone.
+        val now = EngineJson.day(day, kotlin(dayShown(store, day.toEpochDay()))).let { it.copy(glucose = null, timeline = it.timeline.copy(boluses = it.timeline.boluses.map { b -> b.copy(corrected = 0.0) })) }
+        assertSame(EngineJson.day(day, python("day")), now)
         assertSame(EngineJson.frame(python("status")).prompts, EngineJson.frame(kotlin(dayFrame(store, WallTime.of(day.plusDays(1).atStartOfDay())))).prompts)
         val month = YearMonth.from(day)
         assertSame(EngineJson.navigator(python("navigator")), EngineJson.navigator(kotlin(dayPicker(store, month))))

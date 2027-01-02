@@ -119,9 +119,6 @@ class PatternPageTest {
         // The gear and Day's questions are the Day tab's.
         rule.onNodeWithContentDescription("Settings").assertDoesNotExist()
         rule.onNodeWithText("Lows").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Open the chart").performClick()
-        rule.onNodeWithContentDescription("1:12 PM marked", substring = true).assertExists()
-        rule.onNodeWithContentDescription("Close").performClick()
         back()
         rule.onNode(hasText("Late bolus") and hasText("19")).assertIsSelected()
         back()
@@ -192,25 +189,6 @@ class PatternPageTest {
         tap("May 25, 1:12 PM")
         saved.emulateSavedInstanceStateRestore()
         rule.onNodeWithContentDescription("1:12 PM marked", substring = true).assertExists()
-    }
-
-    /** Restored with the chart open, nothing under it has asked for the day yet. */
-    @Test
-    fun theOpenedChartIsRestoredWithItsDay() {
-        val saved = StateRestorationTester(rule)
-        var day = FakeDay(dayState(day = counted()))
-        saved.setContent { HarmonicApp(insights = FakeInsights(Made.patternFirst), tuning = FakeTuning(), day = day) }
-        rule.onNodeWithContentDescription("Insights").performClick()
-        row("Late bolus")
-        tap("May 25, 1:12 PM")
-        rule.onNodeWithContentDescription("Open the chart").performClick()
-        rule.waitForIdle()
-        day = FakeDay(DayState(today = SUNDAY, latest = SUNDAY)).also { it.later[SUNDAY] = counted() }
-        saved.emulateSavedInstanceStateRestore()
-        rule.runOnUiThread { day.answerLater(SUNDAY) }
-        rule.onNodeWithContentDescription("Close").assertExists()
-        rule.onNodeWithContentDescription("1:12 PM marked", substring = true).assertExists()
-        assertEquals(listOf(SUNDAY), day.opened)
     }
 
     /** The pattern goes while an event's day slides over its page: the day stays, and Back from it leaves the page too. */

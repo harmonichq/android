@@ -85,9 +85,6 @@ class RealMomentPictureTests {
     @Test fun notification_collapsed_inRange() = notification(easingDown, collapsed = true)
 
     @Test fun day_real() = shell("Glucose") { HarmonicApp(pump = FakePump(Made.connected), day = FakeDay(dayState(prompts = emptyList(), day = realDay()))) }
-    @Test fun day_real_chart() = shell("Glucose", { rule.onNodeWithContentDescription("Open the chart").performClick() }) {
-        HarmonicApp(pump = FakePump(Made.connected), day = FakeDay(dayState(prompts = emptyList(), day = realDay())))
-    }
     @Test fun day_real_low() = shell("Glucose, 1 waiting", { rule.onNodeWithText("Lows").performClick() }) {
         HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), pump = FakePump(Made.connected), day = FakeDay(dayState(prompts = listOf(realLow()), day = realDay())))
     }

@@ -80,6 +80,7 @@ data class DayState(
  * One day, from three engine answers for 00:00 to 24:00 of [date]: `GET /api/timeline`,
  * `GET /api/carbs` and the `findings` of `GET /api/model-view`. [profileRateBefore] is the pump profile's
  * rate (U/h) last reported before the day, null where there is none or the day was worked out without it.
+ * [glucose] is null for a day with no readings.
  */
 data class DayAnswer(
     val date: LocalDate,
@@ -87,7 +88,11 @@ data class DayAnswer(
     val carbEntries: List<CarbEntry>,
     val findings: List<Finding>,
     val profileRateBefore: Double? = null,
+    val glucose: GlucoseShares? = null,
 )
+
+/** How much of a day's readings were in range, below it and above it, in percent, as Trends counts them. */
+data class GlucoseShares(val inRange: Double, val below: Double, val above: Double)
 
 /**
  * Every time below is the pump's wall clock, as the engine serves it ("YYYY-MM-DD HH:MM:SS").
@@ -120,6 +125,7 @@ data class Cgm(val t: LocalDateTime, val bg: Double, val stretch: Int = 0)
  * suggestion. [preBolus]: it was a pre-bolus, [minutes] before its Finish, or null when no meal followed.
  * [controlIq]: Control-IQ gave it by itself. [extended]: some of it was to come later, which took [laterMinutes];
  * while it runs, [running], [insulin] is what it has given so far. With neither, the later part is not known (#324).
+ * [corrected] is how much of [insulin] was to correct, and not for food.
  */
 data class Bolus(
     val t: LocalDateTime,
@@ -134,6 +140,7 @@ data class Bolus(
     val controlIq: Boolean = false,
     val laterMinutes: Int? = null,
     val running: Boolean = false,
+    val corrected: Double = 0.0,
 )
 
 /** One basal row: what Control-IQ delivered ([basalRate], U/h) against the pump profile's rate. */
@@ -156,21 +163,11 @@ data class PumpEvent(val t: LocalDateTime, val eventType: String, val durationMi
 data class Span(val start: LocalDateTime, val end: LocalDateTime)
 
 /**
- * The day's insulin in units. [basal] (all delivered as basal), [meal], [correction], [suggested] and
- * [controlIqBolus] add up to [total]. The engine serves four; the phone moves delivered suggestions out
- * of [correction] into [suggested]. [basalProgrammed] is outside the total: what the pump profile's rates
- * would have delivered over the very records [basal] is counted from, or null when one of them has no
- * known rate.
+ * The day's insulin in units: [total], of which [basal] was delivered as basal and the rest as the day's boluses.
+ * [basalProgrammed] is outside the total: what the pump profile's rates would have delivered over the very
+ * records [basal] is counted from, or null when one of them has no known rate.
  */
-data class InsulinTotals(
-    val basal: Double,
-    val meal: Double,
-    val correction: Double,
-    val controlIqBolus: Double,
-    val total: Double,
-    val basalProgrammed: Double?,
-    val suggested: Double = 0.0,
-)
+data class InsulinTotals(val basal: Double, val total: Double, val basalProgrammed: Double?)
 
 /** A carb log entry; [grams] is null when he did not know how much. [note] says who asked for it, or nothing. */
 data class CarbEntry(val id: Long, val t: LocalDateTime, val grams: Double?, val certainty: String, val source: String, val note: String? = null, val stretch: Int = 0) {

@@ -2,6 +2,7 @@ package com.harmonichq.data
 
 import com.harmonichq.ui.day.Bolus
 import com.harmonichq.ui.day.Cgm
+import com.harmonichq.ui.day.GlucoseShares
 import com.harmonichq.ui.day.CurvePoint
 import com.harmonichq.ui.day.Stretch
 import com.harmonichq.ui.day.TargetRange
@@ -79,6 +80,9 @@ class EngineJsonTest {
         made.getJSONObject("timeline").getJSONArray("boluses").getJSONObject(1).put("extended", true).put("running", true)
         assertEquals(true to null, EngineJson.day(LocalDate.of(2024, 6, 30), made).timeline.boluses[1].let { it.running to it.laterMinutes })
 
+        made.put("glucose", JSONObject("""{"in_range": 77.4, "below": 1.9, "above": 20.7}""")).getJSONObject("timeline").getJSONArray("boluses").getJSONObject(2).put("corrected", 0.8)
+        EngineJson.day(LocalDate.of(2024, 6, 30), made).let { assertEquals(GlucoseShares(77.4, 1.9, 20.7) to 0.8, it.glucose to it.timeline.boluses[2].corrected) }
+
         val day = EngineJson.day(LocalDate.of(2024, 6, 30), read("day.json"))
         assertEquals(288, day.timeline.cgm.size)
         assertEquals(Cgm(LocalDateTime.of(2024, 6, 30, 0, 0), 122.7), day.timeline.cgm[0])
@@ -94,7 +98,6 @@ class EngineJsonTest {
         assertEquals("algorithmDelivery", day.timeline.basal[0].deliveryType)
         val totals = day.timeline.insulinTotals!!
         assertEquals(19.56000000000007, totals.total, 0.0)
-        assertEquals(0.48, totals.controlIqBolus, 0.0)
         assertEquals(0.6, day.profileRateBefore!!, 0.0)
         // The profile's own rates over the day's records, as the chart draws them.
         assertEquals(day.timeline.basal.sumOf { it.profileBasalRate!! * it.durationMins!! / 60 }, totals.basalProgrammed!!, 1e-9)

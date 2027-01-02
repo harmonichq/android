@@ -35,9 +35,6 @@ day.timeline.cgm[].stretch
 day.timeline.cgm[].t
 day.timeline.insulin_totals.basal ~
 day.timeline.insulin_totals.basal_programmed ~
-day.timeline.insulin_totals.control_iq_bolus ~
-day.timeline.insulin_totals.correction ~
-day.timeline.insulin_totals.meal ~
 day.timeline.insulin_totals.total ~
 day.timeline.pump_events[].duration_mins
 day.timeline.pump_events[].event_type

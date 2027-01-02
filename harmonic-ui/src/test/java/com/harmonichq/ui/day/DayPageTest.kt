@@ -15,6 +15,11 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -69,12 +74,12 @@ class DayPageTest {
         rule.waitForIdle()
         assertEquals(SUNDAY.minusDays(1), link.opened.last())
         rule.onNodeWithText("Sun, May 25").assertExists()
-        rule.onNodeWithText("62.4", substring = true).assertExists()
+        rule.onNodeWithText("50.50", substring = true).assertExists()
 
         link.answerLater(SUNDAY.minusDays(1))
         rule.waitForIdle()
         rule.onNodeWithText("Sat, May 24").assertExists()
-        rule.onNodeWithText("49.3", substring = true).assertExists()
+        rule.onNodeWithText("32.45", substring = true).assertExists()
     }
 
     @Test fun theTabCountsEveryQuestionLeft() {
@@ -110,15 +115,6 @@ class DayPageTest {
         rule.onNodeWithText("False low").assertDoesNotExist()
         rule.onNodeWithText("Not sure").performClick()
         assertEquals(listOf(RISE_THU to PromptAnswer.NotSure), link.answers)
-    }
-
-    @Test fun theChartOpensFullScreenAndCloses() {
-        open(dayState())
-        rule.onNodeWithContentDescription("Open the chart").performClick()
-        rule.onNodeWithText("Late bolus").assertExists()
-        rule.onNodeWithText("Pump profile").assertExists()
-        rule.onNodeWithContentDescription("Close").performClick()
-        rule.onNodeWithText("Insulin").assertExists()
     }
 
     @Test fun aDayTheClockMovedOnListsItsDosesInTheOrderLived() {
@@ -164,73 +160,141 @@ class DayPageTest {
     @Test fun aRoundsCarbsAreItsOwn() {
         val day = sunday(logged = true)
         open(dayState(day = day.copy(carbEntries = day.carbEntries.map { it.copy(note = CarbEntry.ROUND_NOTE + "r1") })))
-        rule.onNodeWithText("Carb-rise test").performScrollTo().assertIsDisplayed()
+        listed("Carb-rise test").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun aPreBolusIsItsOwnRowWithTheMinutesToItsMeal() {
         open(dayState(day = sunday(preBolus = 18)))
-        rule.onNodeWithText("Pre-bolus").performScrollTo().assertIsDisplayed()
+        listed("Pre-bolus").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("18 min").assertIsDisplayed()
     }
 
     @Test fun aPreBolusWithNoMealShowsNoMinutes() {
         open(dayState(day = sunday(preBolus = -1)))
-        rule.onNodeWithText("Pre-bolus").performScrollTo().assertIsDisplayed()
+        listed("Pre-bolus").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("18 min").assertDoesNotExist()
     }
 
-    @Test fun theInsulinCardCountsSuggestedBolusesApartFromCorrection() {
+    @Test fun suggestedBolusesCountApartFromCorrection() {
         open(dayState(day = sunday(suggested = true)))
-        rule.onNodeWithText("3.90").assertIsDisplayed()
-        rule.onAllNodesWithText("Suggested").assertCountEquals(2)
-        rule.onNodeWithText("0.30").assertIsDisplayed()
+        row("Correction", "2").assertExists()
+        row("Suggested", "1").assertExists()
     }
 
     @Test fun aDayWithNoSuggestedBolusHasNoSuggestedPart() {
         open(dayState())
-        rule.onNodeWithText("4.20").assertIsDisplayed()
+        row("Correction", "3").assertExists()
         rule.onNodeWithText("Suggested").assertDoesNotExist()
     }
 
-    /** The Insulin card's printed figures for a day of [totals]: Set basal, Meal, Correction, Control-IQ and the total, in that order. */
-    private fun card(totals: InsulinTotals, vararg printed: String) {
+    private fun chart() = rule.onNodeWithContentDescription("Glucose, insulin and carbs", substring = true)
+
+    /** [words] in the day's list, and not in the line of kinds over it. */
+    private fun listed(words: String) = rule.onAllNodes(hasText(words) and !isSelectable()).onLast()
+    private fun row(vararg words: String) = rule.onNode(words.map { hasText(it) }.reduce { a, b -> a and b })
+
+    /** What is under Control-IQ, picked, on a day with [basal] U delivered where the profile had [programmed], and [boluses] U of its own boluses. */
+    private fun controlIq(basal: Double, programmed: Double?, boluses: Double, printed: String) {
         val day = sunday()
-        open(dayState(day = day.copy(timeline = day.timeline.copy(insulinTotals = totals, boluses = emptyList()))))
-        val left = { text: String -> rule.onAllNodesWithText(text).fetchSemanticsNodes().map { it.boundsInRoot.left } }
-        listOf("Set basal", "Meal", "Correction", "Control-IQ").zip(printed.toList()).forEach { (name, units) ->
-            // A figure starts at its label's square, a little left of the label's words.
-            val label = left(name).single()
-            assertTrue("$units under $name", left(units).any { label - it in 0f..with(rule.density) { 16.dp.toPx() } })
+        open(dayState(day = day.copy(findings = emptyList(), timeline = day.timeline.copy(insulinTotals = InsulinTotals(basal, basal + boluses, programmed), boluses = listOf(Bolus(SUNDAY.atTime(12, 0), boluses, null, null, false, controlIq = true))))))
+        row("Control-IQ", "1").performClick()
+        rule.onNodeWithText(printed).assertIsDisplayed()
+    }
+
+    @Test fun whatWasGivenAboveTheProfileIsControlIqs() = controlIq(29.4, 20.4, 6.8, "15.80 U · Boluses 6.80, basal 9.00")
+    @Test fun whatWasHeldBackComesOffControlIqsBoluses() = controlIq(18.0, 20.4, 6.8, "4.40 U · Boluses 6.80, basal −2.40")
+    @Test fun moreHeldBackThanGivenIsANegativeNumber() = controlIq(15.329, 17.742, 1.0, "−1.41 U · Boluses 1.00, basal −2.41")
+    @Test fun withTheProfilesRateUnknownControlIqsBasalIsNotGiven() = controlIq(29.4, null, 6.8, "Boluses 6.80, basal –")
+    /** A sum of the same deliveries in floating point: a hair under the profile's. */
+    @Test fun basalAsTheProfileHasItIsZeroAndNotMinusZero() = controlIq(14.399999999999988, 14.4, 1.0, "1.00 U · Boluses 1.00, basal 0.00")
+
+    @Test fun controlIqIsNotThereOnADayItGaveNoBolus() {
+        open(dayState(prompts = emptyList()))
+        rule.onNodeWithText("Control-IQ").assertDoesNotExist()
+    }
+
+    @Test fun aKindHasHowManyAndWhatTheyAddUpToOnceItIsPicked() {
+        open(dayState(prompts = emptyList(), day = everything()))
+        row("Carbs", "188 g").assertExists() // 123 g with boluses, 50 g logged and a round's 15 g
+        row("Insulin", "53.18 U").assertExists()
+        for ((name, count, under) in listOf(
+            Triple("Meal", "5", "17.41 U · 123 g · Food 16.56, correction 0.85"), Triple("Correction", "7", "4.19 U"), Triple("Control-IQ", "2", "9.38 U · Boluses 0.48, basal 8.90"),
+            Triple("Late bolus", "2", null), Triple("Stacked corrections", "1", null),
+            Triple("Pre-bolus", "1", "1.50 U"), Triple("Suggested", "1", "0.30 U"), Triple("Carbs", "1", "50 g"), Triple("Carb-rise test", "1", "15 g"),
+        )) {
+            row(name, count).performScrollTo().performClick()
+            if (under != null) rule.onNode(hasText(under) and !hasAnyAncestor(hasTestTag(DAY_LIST))).assertIsDisplayed()
         }
-        rule.onNodeWithText(printed.last()).assertExists()
     }
 
-    @Test fun basalIsTheProfilesAndWhatWasGivenAboveItIsControlIqs() =
-        card(InsulinTotals(29.4, 22.1, 4.2, 6.8, 62.5, 20.4), "20.40", "22.10", "4.20", "15.80", "62.50 U")
-
-    @Test fun whatWasHeldBackComesOffControlIqsBoluses() =
-        card(InsulinTotals(18.0, 22.1, 4.2, 6.8, 51.1, 20.4), "20.40", "22.10", "4.20", "4.40", "51.10 U")
-
-    @Test fun moreHeldBackThanGivenIsANegativeNumber() =
-        card(InsulinTotals(15.329, 28.75, 5.33, 0.0, 49.409, 17.742), "17.74", "28.75", "5.33", "−2.41", "49.41 U")
-
-    @Test fun aDaySuspendedThroughoutHasNoBasalDrawn() =
-        card(InsulinTotals(0.0, 5.0, 0.0, 0.0, 5.0, 20.4), "20.40", "5.00", "0.00", "−20.40", "5.00 U")
-
-    @Test fun withTheProfilesRateUnknownNeitherBasalNorControlIqIsGiven() =
-        card(InsulinTotals(29.4, 22.1, 4.2, 6.8, 62.5, null), "–", "22.10", "4.20", "–", "62.50 U")
-
-    @Test fun thePartsAsPrintedAddUpToTheTotalAsPrinted() {
-        // Each rounded by itself reads 10.00, 1.00, 1.00 and 3.00, one hundredth short of 15.01.
-        card(InsulinTotals(13.0032, 1.0034, 1.0034, 0.0, 15.01, 10.0), "10.00", "1.01", "1.00", "3.00", "15.01 U")
+    @Test fun theListScrollsByItself() {
+        open(dayState(prompts = listOf(LOW_SAT), day = everything()))
+        val chart = chart().getBoundsInRoot()
+        rule.onNodeWithTag(DAY_LIST).performTouchInput { swipe(bottomCenter, topCenter, durationMillis = 300) }
+        rule.waitForIdle()
+        rule.onNodeWithText("4:10 AM").assertIsNotDisplayed()
+        assertEquals(chart, chart().getBoundsInRoot())
+        row("Correction", "7").assertIsDisplayed().performClick()
+        rule.onNodeWithText("8:20 AM").assertIsDisplayed() // from its top again
+        rule.onNodeWithText("Lows").assertDoesNotExist()
     }
 
-    @Test fun controlIqOffAllDayIsZeroAndNotMinusZero() =
-        // A sum of the same deliveries in floating point: a hair under the profile's.
-        card(InsulinTotals(14.399999999999988, 5.0, 0.0, 0.0, 19.399999999999988, 14.4), "14.40", "5.00", "0.00", "0.00", "19.40 U")
+    @Test fun theKindsScrollWithoutChangingTheDay() {
+        open(dayState(prompts = emptyList(), day = everything()).let { it.copy(days = it.days + (SUNDAY.minusDays(1) to saturday())) })
+        rule.onNodeWithTag(DAY_KINDS).performTouchInput { swipe(centerRight, centerLeft, durationMillis = 300) }
+        rule.waitForIdle()
+        row("Carb-rise test", "1").assertIsDisplayed()
+        rule.onNodeWithTag(DAY_KINDS).performTouchInput { swipe(centerLeft, centerRight, durationMillis = 300) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Sun, May 25").assertExists()
+    }
+
+    @Test fun aSwipeBesideAFewKindsDoesNotChangeTheDay() {
+        open(dayState(prompts = emptyList(), day = sunday().copy(findings = emptyList())).let { it.copy(days = it.days + (SUNDAY.minusDays(1) to saturday())) })
+        rule.onNodeWithTag(DAY_KINDS).performTouchInput { swipe(centerRight, center, durationMillis = 300) }
+        rule.onNodeWithTag(DAY_KINDS).performTouchInput { swipe(center, centerRight, durationMillis = 300) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Sun, May 25").assertExists()
+    }
+
+    private val times = listOf("6:55 AM", "1:12 PM", "3:22 PM", "9:20 PM", "10:40 PM")
+    private fun listed() = times.filter { rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun aTappedKindLeavesItsEventsAloneUntilItIsTappedAgain() {
+        open(dayState(prompts = emptyList(), day = everything()))
+        row("Late bolus", "2").performScrollTo().performClick()
+        assertEquals(listOf("1:12 PM", "9:20 PM"), listed())
+        row("Correction", "7").performScrollTo().performClick()
+        assertEquals(listOf("3:22 PM"), listed())
+        row("Correction", "7").performScrollTo().performClick()
+        assertEquals(times, listed())
+    }
+
+    @Test fun anotherDayIsNotFiltered() {
+        val link = open(dayState(prompts = emptyList(), day = everything()).let { it.copy(days = it.days + (SUNDAY.minusDays(1) to saturday())) })
+        row("Correction", "7").performScrollTo().performClick()
+        drag(0.2f, 0.9f)
+        rule.waitForIdle()
+        assertEquals(SUNDAY.minusDays(1), link.opened.last())
+        rule.onNodeWithText("6:55 AM").assertExists()
+    }
+
+    @Test fun theDaysTimeInRangeIsABar() {
+        open(dayState(prompts = emptyList(), day = sunday().copy(glucose = GlucoseShares(77.4, 1.9, 20.7))))
+        rule.onNodeWithContentDescription("In range 77.4%, low 1.9%, high 20.7%").assertIsDisplayed()
+    }
+
+    @Test fun withNoInsulinDataTheCarbsStandAlone() {
+        val day = sunday(logged = true)
+        open(dayState(prompts = emptyList(), day = day.copy(findings = emptyList(), glucose = null, timeline = day.timeline.copy(cgm = emptyList(), boluses = emptyList(), basal = emptyList(), insulinTotals = null))))
+        rule.onAllNodes(hasText("Carbs") and hasText("16 g")).assertCountEquals(2) // the day's, and its one entry's
+        row("Carbs", "1").assertExists()
+        rule.onNodeWithText("Insulin").assertDoesNotExist()
+        rule.onNodeWithContentDescription("In range", substring = true).assertDoesNotExist()
+    }
 
     private fun drag(from: Float, to: Float) = rule.onNodeWithTag(DAY_BODY).performTouchInput {
-        swipe(Offset(width * from, centerY), Offset(width * to, centerY), durationMillis = 400)
+        swipe(Offset(width * from, height * 0.25f), Offset(width * to, height * 0.25f), durationMillis = 400)
     }
 
     @Test fun aSwipeRightStepsToThePreviousDay() {
@@ -244,7 +308,7 @@ class DayPageTest {
         link.answerLater(SUNDAY.minusDays(1))
         rule.waitForIdle()
         rule.onNodeWithText("Processing data").assertDoesNotExist()
-        rule.onNodeWithText("49.30", substring = true).assertExists()
+        rule.onNodeWithText("32.45", substring = true).assertExists()
     }
 
     @Test fun aSwipeLeftStepsToTheNextDay() {
@@ -278,14 +342,14 @@ class DayPageTest {
         val days = LookedUp(mapOf(SUNDAY to sunday().counted(sunday), SUNDAY.minusDays(1) to saturday().counted(saturday)))
         open(dayState().copy(days = days))
         val body = rule.onNodeWithTag(DAY_BODY)
-        body.performTouchInput { down(Offset(width * 0.2f, centerY)); moveBy(Offset(width * 0.1f, 0f)) }
-        val left = rule.onNodeWithText("49.30", substring = true).getBoundsInRoot().left
+        body.performTouchInput { down(Offset(width * 0.2f, height * 0.25f)); moveBy(Offset(width * 0.1f, 0f)) }
+        val left = rule.onNodeWithText("32.45", substring = true).getUnclippedBoundsInRoot().left
         val built = Triple(days.times, sunday.times, saturday.times)
         repeat(5) {
             body.performTouchInput { moveBy(Offset(width * 0.05f, 0f)) }
             rule.waitForIdle()
         }
-        assertTrue(rule.onNodeWithText("49.30", substring = true).getBoundsInRoot().left > left + 80.dp)
+        assertTrue(rule.onNodeWithText("32.45", substring = true).getUnclippedBoundsInRoot().left > left + 80.dp)
         assertEquals(built, Triple(days.times, sunday.times, saturday.times))
         body.performTouchInput { cancel() }
     }
@@ -340,13 +404,13 @@ class DayPageTest {
         open(DayState(today = SUNDAY))
         rule.onNodeWithContentDescription("Settings").assertExists()
         rule.onNodeWithText("Insulin").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Open the chart").assertDoesNotExist()
+        chart().assertDoesNotExist()
     }
 
     /** Day with [bunched]'s mistyped 50 g open in its panel. */
     private fun openCarbs(): FakeDay {
         val link = open(dayState(prompts = emptyList(), day = bunched()))
-        rule.onNodeWithText("50 g").performScrollTo().performClick()
+        listed("50 g").performScrollTo().performClick()
         rule.onNodeWithText("Sun, May 25, 11:40 AM · 50 g").assertExists()
         return link
     }
@@ -365,7 +429,7 @@ class DayPageTest {
         rule.waitForIdle()
         assertEquals(listOf(5.0, 15.0), link.logged())
         rule.onNodeWithText("Change").assertDoesNotExist()
-        rule.onNodeWithText("5 g").assertExists()
+        row("Carbs", "143 g").assertExists() // The head follows at once.
     }
 
     @Test fun loggedCarbsAreRemovedOnceItIsConfirmed() {
@@ -423,7 +487,7 @@ class DayPageTest {
     @Test fun carbsOfABolusOrARoundDoNotOpen() {
         open(dayState(prompts = emptyList(), day = bunched()))
         for (row in listOf("13 g", CARB_RISE_TEST)) {
-            rule.onNodeWithText(row).performScrollTo().performClick()
+            listed(row).performScrollTo().performClick()
             rule.onNodeWithText("Remove").assertDoesNotExist()
         }
     }

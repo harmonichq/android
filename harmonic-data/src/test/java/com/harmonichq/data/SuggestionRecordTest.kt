@@ -2,7 +2,6 @@ package com.harmonichq.data
 
 import com.harmonichq.ui.day.Bolus
 import com.harmonichq.ui.day.DayAnswer
-import com.harmonichq.ui.day.InsulinTotals
 import com.harmonichq.ui.day.Timeline
 import com.harmonichq.clock.PumpClock
 import org.junit.Assert.assertEquals
@@ -18,7 +17,7 @@ class SuggestionRecordTest {
     private val clock = PumpClock.unmeasured(zone)
     private val sent = LocalDateTime.of(2026, 5, 25, 10, 20).atZone(zone).toInstant().toEpochMilli()
 
-    private fun day(vararg b: Bolus, totals: InsulinTotals? = null) = DayAnswer(LocalDate.of(2026, 5, 25), Timeline(emptyList(), b.toList(), emptyList(), emptyList(), emptyList(), totals), emptyList(), emptyList())
+    private fun day(vararg b: Bolus) = DayAnswer(LocalDate.of(2026, 5, 25), Timeline(emptyList(), b.toList(), emptyList(), emptyList(), emptyList(), null), emptyList(), emptyList())
 
     @Test fun theSuggestionsBolusIsMarked() {
         val day = day(
@@ -29,18 +28,6 @@ class SuggestionRecordTest {
         )
         val marked = SuggestionRecord.mark(day, listOf(sent to 30), clock, Instant.ofEpochMilli(sent + 3_600_000)).timeline.boluses.map { it.suggested }
         assertEquals(listOf(true, false, false, false), marked)
-    }
-
-    @Test fun theSuggestionsUnitsLeaveCorrectionForSuggested() {
-        val day = day(
-            Bolus(LocalDateTime.of(2026, 5, 25, 10, 21), 0.30, null, null, false),
-            Bolus(LocalDateTime.of(2026, 5, 25, 12, 0), 1.10, null, null, false),
-            totals = InsulinTotals(basal = 20.0, meal = 10.0, correction = 1.40, controlIqBolus = 2.0, total = 33.40, basalProgrammed = null),
-        )
-        val totals = SuggestionRecord.mark(day, listOf(sent to 30), clock, Instant.ofEpochMilli(sent + 3_600_000)).timeline.insulinTotals!!
-        assertEquals(1.10, totals.correction, 1e-9)
-        assertEquals(0.30, totals.suggested, 1e-9)
-        assertEquals(33.40, totals.total, 1e-9)
     }
 
     /** The phone asked a pump on UTC-7 for its time every five minutes, changing zone at [change] (#181). */

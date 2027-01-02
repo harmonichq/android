@@ -96,7 +96,7 @@ fun sunday(until: LocalTime? = null, logged: Boolean = false, suggested: Boolean
         Bolus(at(13 + 12 / 60.0), 6.40, 45.0, 96.0, false),
         // With [preBolus], one 3.08 U before the 1:12 PM meal, that many minutes before it, or -1 for one that met no meal.
         *listOfNotNull(preBolus?.let { Bolus(at(13 + 12 / 60.0 - maxOf(it, 18) / 60.0), 3.08, null, 212.0, false, preBolus = true, minutes = it.takeIf { m -> m >= 0 }) }).toTypedArray(),
-        Bolus(at(14 + 50 / 60.0), 2.85, 20.0, 205.0, false),
+        Bolus(at(14 + 50 / 60.0), 2.85, 20.0, 205.0, false, corrected = 0.85),
         Bolus(at(16 + 20 / 60.0), 1.10, 0.0, 218.0, false),
         Bolus(at(18 + 35 / 60.0), 4.20, 30.0, 170.0, false),
         Bolus(at(21 + 20 / 60.0), 2.10, 15.0, 172.0, false),
@@ -123,15 +123,20 @@ fun sunday(until: LocalTime? = null, logged: Boolean = false, suggested: Boolean
             basal = basal,
             pumpEvents = pumpEvents,
             sleepWindows = listOf(Span(date.atStartOfDay(), at(7.0)), Span(at(23.0), date.plusDays(1).atStartOfDay())),
-            insulinTotals = if (suggested) {
-                InsulinTotals(basal = 29.3, meal = 22.1, correction = 3.9, controlIqBolus = 6.8, total = 62.4, basalProgrammed = 20.4, suggested = 0.3)
-            } else {
-                InsulinTotals(basal = 29.3, meal = 22.1, correction = 4.2, controlIqBolus = 6.8, total = 62.4, basalProgrammed = 20.4)
-            },
+            insulinTotals = totals(boluses),
         ),
         carbEntries = carbs,
         findings = listOf(Finding(at(13 + 10 / 60.0), "meal", 92.0, listOf(Lever("late-bolus", "Late bolus")))),
+        glucose = shares(cgm),
     )
+}
+
+/** The insulin of a day of [boluses], with [basal] U of basal where the pump's profile had 20.4 U. */
+fun totals(boluses: List<Bolus>, basal: Double = 29.3) = InsulinTotals(basal, basal + boluses.sumOf { it.insulin }, 20.4)
+
+internal fun shares(cgm: List<Cgm>): GlucoseShares {
+    val percent = { n: Int -> Math.round(1000.0 * n / cgm.size) / 10.0 }
+    return GlucoseShares(percent(cgm.count { it.bg in 70.0..180.0 }), percent(cgm.count { it.bg < 70 }), percent(cgm.count { it.bg > 180 }))
 }
 
 /**
@@ -165,8 +170,9 @@ fun bunched(): DayAnswer = sunday(logged = true).let { s ->
     fun at(h: Int, m: Int) = SUNDAY.atTime(h, m)
     val own = listOf(22 to 0.40, 25 to 0.35, 28 to 0.30, 31 to 0.25, 34 to 0.20).map { (m, units) -> Bolus(at(15, m), units, null, null, false) }
     val controlIq = listOf(at(4, 10) to 0.24, at(16, 20) to 0.24).map { (t, units) -> Bolus(t, units, null, null, false, controlIq = true) }
+    val boluses = (s.timeline.boluses.filter { it.t != at(16, 20) } + own + controlIq).sortedBy { it.t }
     s.copy(
-        timeline = s.timeline.copy(boluses = (s.timeline.boluses.filter { it.t != at(16, 20) } + own + controlIq).sortedBy { it.t }),
+        timeline = s.timeline.copy(boluses = boluses, insulinTotals = totals(boluses)),
         carbEntries = listOf(s.carbEntries.single().copy(grams = 50.0), CarbEntry(2, at(20, 5), 15.0, "exact", "manual", CarbEntry.ROUND_NOTE + "r")),
     )
 }
@@ -183,7 +189,7 @@ fun saturday(): DayAnswer {
             boluses = s.timeline.boluses.take(3).map { it.copy(t = shift(it.t)) },
             basal = s.timeline.basal.map { it.copy(t = shift(it.t)) },
             sleepWindows = s.timeline.sleepWindows.map { Span(shift(it.start), shift(it.end)) },
-            insulinTotals = InsulinTotals(27.9, 14.6, 2.7, 4.1, 49.3, 20.4),
+            insulinTotals = totals(s.timeline.boluses.take(3), 27.9),
         ),
         carbEntries = emptyList(),
         findings = emptyList(),
@@ -261,3 +267,22 @@ fun dayState(prompts: List<Prompt> = listOf(LOW_SAT), day: DayAnswer = sunday())
     navigator = navigator(),
     prompts = prompts,
 )
+
+/**
+ * A day with every kind of row, made up: the clustered day with a low at 5:30 PM, a pre-bolus, a suggestion, two meals with a
+ * late bolus and one pattern of its own.
+ */
+fun everything(): DayAnswer = bunched().let { s ->
+    val cgm = s.timeline.cgm.map { r ->
+        val h = r.t.hour + r.t.minute / 60.0
+        val deep = when { h in 16.6..17.75 -> (h - 16.6) / 1.15; h in 17.75..18.9 -> (18.9 - h) / 1.15; else -> 0.0 }
+        r.copy(bg = Math.round(r.bg + (61 - r.bg) * deep * deep * (3 - 2 * deep)).toDouble())
+    }
+    val boluses = (s.timeline.boluses + Bolus(SUNDAY.atTime(18, 12), 1.50, null, 66.0, false, preBolus = true, minutes = 23) + Bolus(SUNDAY.atTime(22, 40), 0.30, null, null, false, suggested = true)).sortedBy { it.t }
+    fun finding(h: Int, m: Int, kind: String, title: String) = Finding(SUNDAY.atTime(h, m), kind, null, listOf(Lever(title, title)))
+    s.copy(
+        timeline = s.timeline.copy(cgm = cgm, boluses = boluses, insulinTotals = totals(boluses)),
+        findings = listOf(finding(13, 12, "meal", "Late bolus"), finding(17, 45, "low", "Stacked corrections"), finding(21, 20, "meal", "Late bolus")),
+        glucose = shares(cgm),
+    )
+}

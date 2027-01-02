@@ -11,6 +11,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 /** The edges of the rules, which a history seldom lands on. That they give Python's answers is the comparison's to show. */
 class DayTest {
@@ -53,6 +56,42 @@ class DayTest {
             store.add("bolus_events", "t" to t("0$n:00:00"), "insulin" to row.first, "bolus_options" to row.second, "extended" to row.third)
         }
         assertEquals(listOf(true to false, false to true, false to false, false to true), store.chart().rows("boluses").map { it["control_iq"] to it["extended"] })
+    }
+
+    @Test
+    fun aBolusSaysHowMuchOfItWasToCorrect() {
+        val store = Database()
+        fun add(at: String, units: Double, carbs: Double?, food: Double?, correction: Double?) =
+            store.add("bolus_events", "t" to t(at), "insulin" to units, "carbs" to carbs, "food_insulin" to food, "correction_insulin" to correction)
+        add("01:00:00", 4.0, 40.0, 3.0, 1.0)
+        add("02:00:00", 2.0, 40.0, 3.0, 1.0) // Stopped halfway.
+        add("03:00:00", 3.0, 30.0, null, null)
+        add("04:00:00", 1.5, null, null, null)
+        assertEquals(listOf(1.0, 0.5, 0.0, 1.5), store.chart().rows("boluses").map { it["corrected"] })
+    }
+
+    @Test
+    fun aDaysTimeInRangeIsOfItsOwnReadings() {
+        val store = Database()
+        assertNull(store.chart()["glucose"])
+        store.reading("2026-12-02 23:55:00", 60.0)
+        store.reading(t("09:00:00"), null)
+        assertNull("none with a value", store.chart()["glucose"])
+        for ((n, bg) in listOf(69.0, 70.0, 120.0, 180.0, 181.0, 250.0, 100.0, 110.0).withIndex()) store.reading(t("10:${10 + 5 * n}:00"), bg)
+        assertEquals(mapOf("in_range" to 62.5, "below" to 12.5, "above" to 25.0), store.chart()["glucose"])
+    }
+
+    /** It fell from 11:20 PM and came back by 12:20 AM, and its answer is on the day before. */
+    @Test
+    fun aLowThatWasNotRealIsNotInEitherDaysTimeInRange() {
+        val store = Database()
+        val low = listOf(110.0, 110.0, 110.0, 110.0, 100.0, 80.0, 60.0, 50.0, 50.0, 50.0, 60.0, 80.0, 100.0, 110.0, 110.0, 110.0, 110.0, 110.0, 110.0, 110.0)
+        val start = WallTime(0) + day.minusDays(1).toEpochDay().toInt().days + 23.hours
+        for ((n, bg) in low.withIndex()) store.reading("${start + (5 * n).minutes}", bg)
+        fun below() = listOf(day.minusDays(1), day).map { (store.chart(it)["glucose"] as Map<*, *>)["below"] as Double > 0 }
+        assertEquals(listOf(true, false), below())
+        store.add("prompt_responses", "detector" to "low", "anchor_t" to "2026-12-02 23:40:00", "answer" to "false-low", "answered_at" to t("08:00:00"))
+        assertEquals(listOf(false, false), below())
     }
 
     /** #324: over, stopped or running, with its later part, and one whose later part is not known. */

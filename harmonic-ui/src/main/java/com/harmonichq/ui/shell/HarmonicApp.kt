@@ -57,7 +57,6 @@ import com.harmonichq.ui.components.BottomBar
 import com.harmonichq.ui.components.LocalGearBadge
 import com.harmonichq.ui.components.NavRail
 import com.harmonichq.ui.components.Tab
-import com.harmonichq.ui.day.DayChartPage
 import com.harmonichq.ui.day.DayHost
 import com.harmonichq.ui.day.DayLink
 import com.harmonichq.ui.day.DayPage
@@ -152,7 +151,6 @@ private const val GLOSSARY = "glossary"
 private const val BACKUP = "backup"
 private const val DEXCOM = "dexcom"
 private const val PAIR_SENSOR = "pair-sensor"
-private const val DAY_CHART = "day-chart"
 private const val SETTING = "tuning-setting/{setting}"
 private const val TEST = "tuning-test/{test}"
 private const val READINGS = "tuning-readings/{setting}/{minute}"
@@ -165,7 +163,6 @@ private const val PATTERN = "insights-pattern/{subject}/{cause}"
 /** A pattern's page with no cause chosen. */
 private const val ALL = "all"
 private const val EVENT_DAY = "insights-day"
-private const val EVENT_CHART = "insights-day-chart"
 private const val TANDEM_SOURCE = "tandem-source"
 private const val SPARKY_FITNESS = "sparky-fitness"
 private const val CANDY = "candy"
@@ -194,7 +191,7 @@ private const val FORECAST = "forecast"
  * Now's reading and its "Pump not connected" each open Devices, so Back returns to Now.
  * Its Forecast row, and the suggestion's and Carbs needed's cards, open the Forecast page.
  *
- * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
+ * [day] feeds Day, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
  * [insights] feeds Insights; its Snoozed opens its page, with Back. A pattern opens its own, and each of its events its day in
  * [day], which leaves the Day tab on the day it shows. So does each setting on its Tuning tab, and that
@@ -220,7 +217,7 @@ private const val FORECAST = "forecast"
  * row, shown with [dexcom], reads Share's newest reading's age or the account's state and
  * opens the Dexcom Share page. Its Tandem Source
  * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs put a meal together through, with [scanner] for its barcodes, its Claude row [claude], which finds past meals in his words there and shows only while SparkyFitness is connected, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Backup row, shown with [backup], opens his backups (#452), which open by themselves at the start after a restore. Its Glossary opens the glossary; Send a problem report calls
- * [onProblemReport]. [onTab] hears which tab is on screen (the Day chart counts as Day; a page of
+ * [onProblemReport]. [onTab] hears which tab is on screen (an event's day counts as Day; a page of
  * no tab, such as Settings, is null).
  *
  * Opening a page slides it in from the right over the page it opens from, and Back slides it out
@@ -285,8 +282,8 @@ fun HarmonicApp(
         val route = entry?.destination?.route
         // A setting, all it opens, Snoozed, a pattern and its event's day sit inside Insights, under its tab bar (u2-open, u3-more).
         val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in InTuning || route in listOf(SNOOZED, PATTERN, EVENT_DAY) }
-        // The tab on screen, the Day chart and an event's day counting as Day, for the engine to compute for first.
-        val shownTab = if (route in listOf(DAY_CHART, EVENT_DAY, EVENT_CHART)) Tab.Day else tab
+        // The tab on screen, an event's day counting as Day, for the engine to compute for first.
+        val shownTab = if (route == EVENT_DAY) Tab.Day else tab
         LaunchedEffect(shownTab) { onTab(shownTab) }
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         val questions = day.state.prompts.count { it.answer == null }
@@ -333,7 +330,7 @@ fun HarmonicApp(
                                             now, pump, panels, onSettings, onDevices = onDevices,
                                             onForecast = { navController.navigate(FORECAST) },
                                         )
-                                        Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
+                                        Tab.Day -> DayPage(day, dayScreen, onSettings)
                                         Tab.Food -> {
                                             FoodPage(foodScreen, now, meals ?: MealLink.None, foodOn, panels, onSettings)
                                             LaunchedEffect(foodGone) { if (foodGone) navController.popBackStack(Tab.Now.name, inclusive = false) }
@@ -455,9 +452,6 @@ fun HarmonicApp(
                                     MutePage(suggestions, onBack = { navController.popBackStack() })
                                 }
                             }
-                            page(DAY_CHART) {
-                                DayChartPage(day, dayScreen, onClose = { navController.popBackStack() })
-                            }
                             val back = { navController.popBackStack(); Unit }
                             fun tests() = tests(
                                 tuning, basalHeld = { basalHeld(insights.answers?.let(InsightsModel::of), tuning.state) }, carbRiseTest, rounds, roundPanels, overnight, askAtBedtime,
@@ -487,8 +481,7 @@ fun HarmonicApp(
                             page(PATTERN) { entry ->
                                 PatternPage(entry.named("subject"), entry.named("cause").takeIf { it != ALL }, insights, back, onEvent = { eventDay = DayScreen.on(it); navController.navigate(EVENT_DAY) })
                             }
-                            page(EVENT_DAY) { DayPage(day, eventDay, onSettings, onChart = { navController.navigate(EVENT_CHART) }, onBack = back) }
-                            page(EVENT_CHART) { DayChartPage(day, eventDay, onClose = back) }
+                            page(EVENT_DAY) { DayPage(day, eventDay, onSettings, onBack = back) }
                             page(SNOOZED) { SnoozedPage(insights, tuning, onBack = back) }
                             if (backup != null) {
                                 page(BACKUP) {
@@ -570,8 +563,6 @@ private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == 
     in InTuning -> Place(Tab.Insights, InTuning.getValue(route!!))
     SNOOZED, PATTERN -> Place(Tab.Insights, 1)
     EVENT_DAY -> Place(Tab.Insights, 2)
-    EVENT_CHART -> Place(Tab.Insights, 3)
-    DAY_CHART -> Place(Tab.Day, 1)
     FORECAST -> Place(Tab.Now, 1)
     SETTINGS -> Place(null, 1)
     BEFORE_YOU_PAIR, PAIR_SENSOR -> Place(null, 3)

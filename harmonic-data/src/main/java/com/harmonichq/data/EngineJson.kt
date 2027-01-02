@@ -8,6 +8,7 @@ import com.harmonichq.ui.day.CurvePoint
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.DayNavigator
 import com.harmonichq.ui.day.Finding
+import com.harmonichq.ui.day.GlucoseShares
 import com.harmonichq.ui.day.InsulinTotals
 import com.harmonichq.ui.day.Lever
 import com.harmonichq.ui.day.NavigatorDay
@@ -170,11 +171,12 @@ internal object EngineJson {
         return DayAnswer(
             date = date,
             profileRateBefore = o.num("profile_rate_before"),
+            glucose = o.optJSONObject("glucose")?.let { GlucoseShares(it.getDouble("in_range"), it.getDouble("below"), it.getDouble("above")) },
             timeline = Timeline(
                 cgm = t.getJSONArray("cgm").objects().mapNotNull(::cgm),
                 boluses = t.getJSONArray("boluses").objects().map {
                     Bolus(time(it.getString("t")), it.getDouble("insulin"), it.num("carbs"), it.num("bg"), it.getBoolean("extended"), stretch = it.optInt("stretch"), controlIq = it.optBoolean("control_iq"),
-                        laterMinutes = it.num("later_mins")?.roundToInt(), running = it.optBoolean("running"))
+                        laterMinutes = it.num("later_mins")?.roundToInt(), running = it.optBoolean("running"), corrected = it.num("corrected") ?: 0.0)
                 },
                 basal = t.getJSONArray("basal").objects().map {
                     Basal(time(it.getString("t")), it.str("delivery_type"), it.num("duration_mins"), it.num("basal_rate"), it.num("profile_basal_rate"), it.optInt("stretch"))
@@ -184,10 +186,7 @@ internal object EngineJson {
                 },
                 sleepWindows = t.getJSONArray("sleep_windows").objects().map { Span(time(it.getString("start")), time(it.getString("end"))) },
                 insulinTotals = t.optJSONObject("insulin_totals")?.let {
-                    InsulinTotals(
-                        it.getDouble("basal"), it.getDouble("meal"), it.getDouble("correction"),
-                        it.getDouble("control_iq_bolus"), it.getDouble("total"), it.num("basal_programmed"),
-                    )
+                    InsulinTotals(it.getDouble("basal"), it.getDouble("total"), it.num("basal_programmed"))
                 },
                 // Only on a day the phone's clock changed (`lived.py`).
                 stretches = t.optJSONArray("stretches")?.objects()?.map {
