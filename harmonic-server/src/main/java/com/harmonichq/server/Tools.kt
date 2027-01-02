@@ -166,7 +166,7 @@ private fun Double.finite() = takeIf { it.isFinite() }
 private fun query(store: Store, sql: String): String {
     if (!Regex("\\s*(SELECT|WITH)\\b.*", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).matches(sql)) throw CannotAnswer("Only one SELECT is answered")
     val (columns, rows) = try {
-        store.query(sql, MOST_ROWS + 1, SECONDS)
+        store.query(sql, MOST_ROWS + 1, MOST_TEXT, SECONDS) ?: throw CannotAnswer("Other queries are still running")
     } catch (e: SQLException) {
         throw CannotAnswer(if ("interrupt" in e.message.orEmpty().lowercase()) "The query ran for more than $SECONDS seconds" else e.message ?: "The query failed")
     }
