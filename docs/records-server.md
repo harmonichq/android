@@ -64,3 +64,9 @@ A reading can be some ten minutes old at the server. Claude is told to look at i
 ## Changing what is sent
 
 A change to `TABLES`, `FILES`, how they are cut or how a row is written needs a higher `FORMAT`. The server refuses another format, and the phone says to update the app or the server.
+
+## On the phone
+
+`HarmonicRecords` (`com.harmonichq.android`) pairs the phone and runs `RecordSync` while `CommService` runs: after the history is written, at most every four minutes, and everything once a day. A failed try waits longer each time, up to an hour. It reads the history on threads of its own, so no write waits for it. Nothing that sends a pump command may depend on it.
+
+The address and key are in one encrypted file in the app's no-backup folder. They are in no backup, do not go to a new phone, and a problem report removes them. Disconnect ends a sync that is running and deletes them; the server keeps what it has.

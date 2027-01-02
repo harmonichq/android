@@ -10,6 +10,7 @@ import com.harmonichq.sync.Records
 import com.harmonichq.sync.RecordsServer
 import com.harmonichq.ui.meals.BarcodeScanner
 import com.harmonichq.ui.meals.Scan
+import com.harmonichq.ui.settings.RecordsState
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,9 +29,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import javax.crypto.KeyGenerator
 
@@ -51,13 +55,19 @@ class HarmonicRecordsTest {
     private var now = Instant.parse("2026-03-14T12:00:00Z")
     private var scanned: Scan = Scan.Code(code)
     private val asked = CopyOnWriteArrayList<String>()
+    private val parts = CopyOnWriteArrayList<String>()
     @Volatile private var status = 200
+
+    /** Holds every answer back until it is counted down. */
+    @Volatile private var slow: CountDownLatch? = null
 
     private val server = object : NanoHTTPD("127.0.0.1", 0) {
         override fun serve(session: IHTTPSession): Response {
             val body = ByteArray(session.headers["content-length"]!!.toInt()).also { java.io.DataInputStream(session.inputStream).readFully(it) }
             val parts = JsonParser.parseString(GZIPInputStream(body.inputStream()).reader().readText()).asJsonObject["parts"].asJsonObject
+            this@HarmonicRecordsTest.parts += parts.keySet()
             asked += "${session.headers["authorization"]} ${session.uri} ${parts.size() > 0}"
+            slow?.await(10, TimeUnit.SECONDS)
             val said = object : Response.IStatus { override fun getDescription() = "$status made-up"; override fun getRequestStatus() = status }
             return newFixedLengthResponse(said, "application/json", """{"lacking":[]}""")
         }
@@ -67,12 +77,13 @@ class HarmonicRecordsTest {
     @After fun stop() { scope.cancel(); server.stop() }
 
     private val history = object : Records {
-        override fun <T> read(work: (Query) -> T): T = work(Query { sql, _ -> if ("min(" in sql && "cgm_readings" in sql) listOf(listOf("2026-03-13 08:00:00")) else if ("min(" in sql) listOf(listOf(null)) else emptyList() })
+        override fun <T> read(work: (Query) -> T): T = work(Query { sql, _ -> if ("min(" in sql && "cgm_readings" in sql) listOf(listOf("2026-02-01 08:00:00")) else if ("min(" in sql) listOf(listOf(null)) else emptyList() })
     }
 
     private fun records(io: CoroutineScope = CoroutineScope(Dispatchers.Unconfined)) = HarmonicRecords(
         kept, marks, BarcodeScanner { it(scanned) },
         { RecordsServer("http://127.0.0.1:${server.listeningPort}", it.key) }, { RecordSync(history, dir.root, it) { now } }, writes, io, { it() }, { now },
+        clock = { System.nanoTime() / 1_000_000 }, every = Duration.ofMillis(50),
     )
 
     @Test
@@ -115,15 +126,94 @@ class HarmonicRecordsTest {
         assertEquals(0, asked.size)
         records.scan()
         until { records.state.last != null }
-        assertTrue(asked.any { it.endsWith("/v1/offer true") })
+        passAfterAWrite()
         records.disconnect()
         until { kept.read() == null }
         Thread.sleep(300)
         val before = asked.size
         writes.value++
-        Thread.sleep(1_500)
+        Thread.sleep(600)
         assertEquals(before, asked.size)
         assertNull(records.state.server)
+    }
+
+    @Test
+    fun disconnectingEndsAPassThatIsRunning() {
+        val records = records(scope)
+        records.scan()
+        until { records.state.server != null }
+        slow = CountDownLatch(1)
+        val before = asked.size
+        records.sync()
+        until { asked.size == before + 1 }
+        records.disconnect()
+        slow!!.countDown()
+        until { kept.read() == null }
+        Thread.sleep(300)
+        assertEquals("one pass has many requests", before + 1, asked.size)
+        assertEquals(RecordsState(), records.state)
+        assertTrue(marks.all.isEmpty())
+    }
+
+    @Test
+    fun withNothingWrittenNothingIsSentAndAFailureIsTriedAgainLater() {
+        val records = records(scope)
+        records.scan()
+        until { records.state.server != null }
+        scope.launch { records.follow() }
+        until { records.state.last != null }
+        Thread.sleep(300)
+        val before = asked.size
+        Thread.sleep(500)
+        assertEquals(before, asked.size)
+        status = 502
+        passAfterAWrite()
+        until { records.state.trouble == "Couldn't connect" }
+        status = 200
+        until { records.state.trouble == null }
+    }
+
+    @Test
+    fun everythingIsSentOnceADayAndElseTheLastDays() {
+        val records = records()
+        records.scan()
+        fun days(): Int { asked.clear(); parts.clear(); records.sync(); return parts.filter { it.startsWith("cgm_readings/") }.size }
+        val all = days()
+        assertTrue(days() < all)
+        now += Duration.ofDays(1)
+        assertTrue(days() >= all)
+    }
+
+    @Test
+    fun theServiceEndingEndsTheSync() {
+        val records = records(scope)
+        records.scan()
+        until { records.state.server != null }
+        val service = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val following = service.launch { records.follow() }
+        until { records.state.last != null }
+        service.cancel()
+        until { following.isCompleted }
+        val before = asked.size
+        writes.value++
+        Thread.sleep(400)
+        assertEquals(before, asked.size)
+    }
+
+    @Test
+    fun aKeyThatCannotBeReadDoesNotLeaveItSyncing() {
+        val records = records()
+        records.scan()
+        File(dir.root, RecordsPairing.FILE).writeText("damaged")
+        records.sync()
+        assertFalse(records.state.syncing)
+        assertEquals("Couldn't connect", records.state.trouble)
+    }
+
+    private fun passAfterAWrite() {
+        val before = asked.size
+        writes.value++
+        until { asked.size > before }
     }
 
     @Test

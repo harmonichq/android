@@ -16,7 +16,7 @@ He connects the phone to his own server by scanning the code it shows, and sees 
 ## States
 
 - Trying a scanned code: the button reads "Connecting" and is dark. Nothing is kept until the server has answered.
-- Trouble is one amber line over the page: "Can't reach the server", "Couldn't connect", "Update the app or the server", "Wrong code", "Code expired" (a newer one replaced it) or "Scanner not ready".
+- Trouble is one amber line over the page: "Can't reach the server", "Couldn't connect", "Update the app or the server", "Wrong code", "Code expired" (a newer one replaced it), "Couldn't read the history" or "Scanner not ready".
 - The phone's key has ended: amber "Not connected. Scan a new code." and Scan code in the place of Sync now.
 - Syncing when he asks: the button reads "Syncing" and is dark.
 - Nothing sent yet: Last sync reads "None yet". Nothing for a day: Last sync is amber.

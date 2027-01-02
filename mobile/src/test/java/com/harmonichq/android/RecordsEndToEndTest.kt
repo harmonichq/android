@@ -12,6 +12,7 @@ import com.harmonichq.sync.Pass
 import com.harmonichq.sync.RecordsServer
 import com.harmonichq.sync.SyncFailure
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +24,9 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** The app's own history, in Android's SQLite, sent to the server as it runs at his home (#438). Every value is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -38,7 +42,7 @@ class RecordsEndToEndTest {
     @Test
     fun theHistoryArrivesAndWhatChangesAfterIt() = Store(File(dir.root, "records.sqlite")).use { store ->
         RecordsHttp(store, 0, log = {}).use { http ->
-            fun here(sql: String) = store.read { it.rows(sql, emptyList()) }
+            fun here(sql: String) = store.query(sql, most = 100, text = 10_000, seconds = 5)!!.second
             val entry = runBlocking { HarmonicData.logCarbs(context, Instant.now().toEpochMilli(), 15.0, "made up") }
             val recent = LocalDateTime.now(ZoneId.systemDefault()).minusHours(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
             for (t in listOf("2026-03-01 00:00:00", "2026-03-31 23:55:00", recent)) onPhone("INSERT INTO cgm_readings (t, bg) VALUES ('$t', 120.5)")
@@ -50,8 +54,19 @@ class RecordsEndToEndTest {
             assertEquals(Pass.Done(0), sync.pass(all = true))
 
             runBlocking { HarmonicData.changeCarbs(context, entry, 20.0) }
-            assertEquals(Pass.Done(1), sync.pass(all = false))
+            // The month's carbs, and the history's two counts of its changes.
+            assertEquals(Pass.Done(3), sync.pass(all = false))
+            assertEquals(Pass.Done(0), sync.pass(all = false))
             assertEquals(listOf(listOf<Any?>(20.0)), here("SELECT grams FROM carb_entries"))
+
+            // A pass that waits for the server holds up no write.
+            val reached = CountDownLatch(1)
+            val goOn = CountDownLatch(1)
+            val passing = thread { sync.pass(all = true) { reached.countDown(); goOn.await(20, TimeUnit.SECONDS) } }
+            assertEquals(true, reached.await(20, TimeUnit.SECONDS))
+            runBlocking { withTimeout(5_000) { HarmonicData.logCarbs(context, Instant.now().toEpochMilli(), 5.0, "made up too") } }
+            goOn.countDown()
+            passing.join()
 
             store.newKey(Who.PHONE)
             assertEquals(Pass.Stopped(SyncFailure.KeyRefused), sync.pass(all = false))
