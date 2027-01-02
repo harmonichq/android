@@ -207,7 +207,7 @@ enum class Mealtime(val type: String, words: String? = null) {
 /** [meals] he has eaten, the last first, and the [failure] that kept some from being read. [foods] are the ids of all the foods he had in them, and in those left out for a missing figure. */
 data class Past(val meals: List<PastMeal>, val failure: MealFailure? = null, val foods: Set<String> = emptySet())
 
-/** The foods he has saved: [own], and those typed in there with a [branded] restaurant or maker. Whole menus are loaded that way, and nothing there tells a dish of one from a food he typed in himself (#471). */
+/** The foods he has saved: [own], and those typed in there with a [branded] restaurant or maker. He can have many under one restaurant, and nothing there tells a restaurant's dish from a food he typed in himself (#471). */
 data class Library(val own: List<Ingredient> = emptyList(), val branded: List<Ingredient> = emptyList()) {
     /** All of the restaurant or maker [brand]. */
     fun of(brand: String) = (own + branded).filter { it.brand.equals(brand, ignoreCase = true) }
