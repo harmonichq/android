@@ -1,0 +1,66 @@
+name: Records server
+
+# The server that runs at his home (docs/records-server.md). A pull request that touches it is tested, and its image built and run as it is there.
+# Publishing an image is a person's own act, by a manual run on main.
+on:
+  pull_request:
+    paths:
+      - 'harmonic-server/**'
+      - 'harmonic-sync/**'
+      - 'harmonic-analysis/**'
+      - 'harmonic-suggestions/**'
+      - 'harmonic-forecast/**'
+      - 'harmonic-clock/**'
+      - 'harmonic-data/src/main/java/com/harmonichq/data/store/**'
+      - '.github/workflows/records-server.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the image, as this commit and as release (main only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/harmonichq/harmonic-records
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+      - run: touch local.properties
+      - name: Test and build
+        run: ./gradlew --no-daemon :harmonic-sync:test :harmonic-server:test :harmonic-suggestions:test :harmonic-server:installDist
+      - name: Build the image
+        run: docker build -f harmonic-server/Dockerfile -t "$IMAGE:${{ github.sha }}" .
+      - name: Run it as it runs at his home
+        run: harmonic-server/try-image.sh "$IMAGE:${{ github.sha }}"
+      - name: Publish
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:release"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:release"

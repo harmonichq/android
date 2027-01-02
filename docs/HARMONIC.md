@@ -59,6 +59,10 @@ Nothing of the app's goes to a cloud backup. A new phone set up from the old one
 
 Backup, in Settings, is his own (#452): once a day, and when he asks, a copy of the history and settings goes to a folder he chose, in Google Drive or anywhere Android's folder picker reaches. It holds what goes to a new phone, less the pump's pairing and passwords, and is not encrypted. Restoring one saves the phone's own data to the folder first, then replaces it as the app restarts. No bolus is suggested until the pump has been asked for the newer records. See [ADR 452](adr/adr-452-drive-backup.md) and [the page](design/backup.md).
 
+## His own records server
+
+A server at his home can keep a copy of his records, for Claude to read over his own network (#438). Nothing is sent until the phone is paired with it. The server cannot change a record on the phone, and no part of it can reach a dose. See [`records-server.md`](records-server.md) and [ADR 438](adr/adr-438-records-server.md).
+
 ## ADR 45 — ControlX2 is a framework the app imports
 
 Decided 2026-12-17. Connor: "Shouldn't we just treat it like a framework that we're importing?"

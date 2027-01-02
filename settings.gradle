@@ -52,3 +52,6 @@ include ':harmonic-forecast'
 include ':harmonic-analysis'
 // Harmonic: a meal in words, estimated and kept by his SparkyFitness server (#410). It cannot dose.
 include ':harmonic-meals'
+// Harmonic: his records sent to his own server, and that server, which Claude reads (#438). Neither can dose.
+include ':harmonic-sync'
+include ':harmonic-server'

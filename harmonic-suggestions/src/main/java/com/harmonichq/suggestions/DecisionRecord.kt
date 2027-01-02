@@ -120,7 +120,7 @@ data class Decision(
 
 /**
  * Every [Decision], in [folder]: a file of JSON lines for each UTC day, compressed once the day is over. Nothing here
- * deletes a decision. The files hold health data: they never leave the phone but for a new one or by his own copying,
+ * deletes a decision. The files hold health data: they never leave the phone but for a new one, by his own copying or to his own records server (#438),
  * and an error from here is to be logged without its text.
  */
 class DecisionRecord(private val folder: File) {
@@ -144,20 +144,6 @@ class DecisionRecord(private val folder: File) {
             if (decision == null) unreadable++ else each(decision)
         }
         unreadable
-    }
-
-    private fun decision(line: String): Decision? {
-        val saved = JsonParser.parseString(line).asJsonObject
-        if (saved["version"].asInt == 1) saved.muted()
-        return json.fromJson(saved, Decision::class.java)
-    }
-
-    /** A line of version 1, with what was quiet then: a suggested bolus, unless the pump had said that its Sleep was off. */
-    private fun JsonObject.muted() {
-        val moment = getAsJsonObject("moment") ?: return
-        val quiet = moment["sleep"]?.asBoolean != false
-        val said = getAsJsonObject("worked")?.getAsJsonObject("said")?.takeIf { it["is"].asString == Standing.Answered::class.java.simpleName }
-        listOfNotNull(moment, said?.getAsJsonObject("value")).forEach { it.addProperty("quiet", quiet) }
     }
 
     private fun plain(day: LocalDate) = File(folder, "$day$PLAIN")
@@ -208,6 +194,21 @@ class DecisionRecord(private val folder: File) {
     }
 
     companion object {
+        /** One line of the record, of any version. It throws on what is no line of it. */
+        fun decision(line: String): Decision? {
+            val saved = JsonParser.parseString(line).asJsonObject
+            if (saved["version"].asInt == 1) saved.muted()
+            return json.fromJson(saved, Decision::class.java)
+        }
+
+        /** A line of version 1, with what was quiet then: a suggested bolus, unless the pump had said that its Sleep was off. */
+        private fun JsonObject.muted() {
+            val moment = getAsJsonObject("moment") ?: return
+            val quiet = moment["sleep"]?.asBoolean != false
+            val said = getAsJsonObject("worked")?.getAsJsonObject("said")?.takeIf { it["is"].asString == Standing.Answered::class.java.simpleName }
+            listOfNotNull(moment, said?.getAsJsonObject("value")).forEach { it.addProperty("quiet", quiet) }
+        }
+
         private const val PLAIN = ".jsonl"
         private const val PACKED = ".jsonl.gz"
 
